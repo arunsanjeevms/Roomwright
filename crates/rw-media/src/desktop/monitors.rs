@@ -37,3 +37,20 @@ unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, _: *mut RECT, list: LPA
     monitors.extend(describe(monitor));
     true.into()
 }
+
+/// Returns `None` for a monitor that has just been unplugged.
+fn describe(monitor: HMONITOR) -> Option<MonitorInfo> {
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    // SAFETY: `cbSize` tells Windows that this is the longer kind of structure.
+    let found = unsafe { GetMonitorInfoW(monitor, (&raw mut info).cast::<MONITORINFO>()) };
+    let RECT { left, top, right, bottom } = info.monitorInfo.rcMonitor;
+    (found.as_bool() && right > left && bottom > top).then(|| MonitorInfo {
+        name: device_name(&info.szDevice),
+        left,
+        top,
+        width: right.abs_diff(left),
+        height: bottom.abs_diff(top),
+        primary: info.monitorInfo.dwFlags & PRIMARY != 0,
+    })
+}
