@@ -90,3 +90,51 @@ fn the_error_bound_notices_a_missed_step() {
         assert!(next.worst_block > 3.0 * JPEG_BOUND.worst_block, "step {step}: {next:?}");
     }
 }
+
+#[test]
+fn a_lost_packet_is_noticed_and_repaired() {
+    let source = TestPattern::new(12, 640, 360);
+    let mut encoder = DeltaEncoder::new();
+    let mut link = Link { sequence: 0 };
+    let mut canvas = Canvas::new(640 * 360);
+    let mut refresh = false;
+    for step in 0..30 {
+        let frame = source.frame_at(step);
+        let payload = encoder.encode(&frame, QUALITY, refresh).unwrap().unwrap();
+        let packet = link.carry(&frame, payload);
+        if step % 7 == 3 {
+            continue;
+        }
+        let applied = canvas.apply(&packet).unwrap();
+        refresh = applied == Applied::NeedsRefresh;
+        assert_eq!(refresh, step % 7 == 4 && step > 0, "step {step}");
+        if !refresh {
+            assert_alike(&frame, canvas.frame().unwrap(), JPEG_BOUND, &format!("step {step}"));
+        }
+    }
+}
+
+#[test]
+fn a_protected_period_shows_as_a_state_and_the_picture_returns() {
+    let mut source = TestPattern::new(4, 640, 360).paused().protected_during(3..6);
+    let mut encoder = DeltaEncoder::new();
+    let mut link = Link { sequence: 0 };
+    let mut canvas = Canvas::new(640 * 360);
+    for step in 0..9 {
+        let grab = source.next_frame(MonitorChoice::Primary, Duration::ZERO).unwrap();
+        let frame = source.frame_at(step);
+        let payload = match grab {
+            Grab::Frame(frame) => encoder.encode(&frame, QUALITY, false).unwrap().unwrap(),
+            Grab::Blocked(state) => MediaPayload::State(state),
+            Grab::Unchanged => panic!("step {step} should differ"),
+        };
+        canvas.apply(&link.carry(&frame, payload)).unwrap();
+        if (3..6).contains(&step) {
+            assert_eq!(canvas.state(), ScreenState::Protected);
+        } else {
+            assert_eq!(canvas.state(), ScreenState::Live);
+            assert_alike(&frame, canvas.frame().unwrap(), JPEG_BOUND, &format!("step {step}"));
+        }
+        source.advance(1);
+    }
+}
