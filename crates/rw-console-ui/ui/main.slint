@@ -367,7 +367,13 @@ export component MainWindow inherits Window {
 
                     Menu {
                         MenuItem { title: @tr("Look at screen"); enabled: root.selection.online > 0; activated => { root.look(); } }
+                        MenuItem { title: @tr("Help with mouse and keyboard"); enabled: root.selection.online > 0 && root.selection.count == 1; activated => { root.take-control(); } }
                         MenuItem { title: @tr("Save a picture"); enabled: root.selection.online > 0; activated => { root.save-picture(); } }
+                        MenuSeparator { }
+                        MenuItem { title: root.audience.eyes-up ? @tr("End eyes up") : @tr("Eyes up"); enabled: root.selection.online > 0; activated => { root.toggle-eyes-up(); } }
+                        MenuItem { title: root.audience.locked ? @tr("Unlock mouse and keyboard") : @tr("Lock mouse and keyboard"); enabled: root.selection.online > 0; activated => { root.toggle-lock(); } }
+                        MenuItem { title: @tr("Send a message…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.write); } }
+                        MenuItem { title: @tr("Ask a question…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.ask); } }
                         MenuSeparator { }
                         MenuItem { title: @tr("Rename…"); enabled: root.selection.count == 1; activated => { root.open(SheetKind.rename); } }
                         MenuItem { title: @tr("Move to a group…"); activated => { root.open(SheetKind.regroup); } }
