@@ -44,3 +44,50 @@ pub struct H264Encoder {
     settings: H264Settings,
     open: Option<Open>,
 }
+
+struct Open {
+    transform: Transform,
+    /// The size of the frames, not of the pictures the encoder is given.
+    size: (u32, u32),
+    frames: i64,
+}
+
+impl H264Encoder {
+    /// Always succeeds. Whether H.264 works shows with the first frame, or with
+    /// `probe`.
+    pub fn new(settings: H264Settings) -> Self {
+        Self { settings, open: None }
+    }
+
+    /// Changes the bitrate from the next frame on, to follow the network. That
+    /// frame is a key frame, so don't do this for small differences.
+    ///
+    /// Windows' encoder accepts a new bitrate while it runs, but measurements show
+    /// that it then keeps to the old one. Starting over is what works.
+    pub fn set_bitrate(&mut self, bitrate: u32) {
+        let bitrate = bitrate.max(1);
+        if self.settings.bitrate != bitrate {
+            self.settings.bitrate = bitrate;
+            self.open = None;
+        }
+    }
+
+    /// Starts with a key frame, and sends another on request or when the size
+    /// changes. Returns `None` if the encoder needs more before it gives anything.
+    /// After an error, the next frame starts a new stream.
+    pub fn encode(
+        &mut self,
+        frame: &Frame,
+        force_key: bool,
+    ) -> Result<Option<MediaPayload>, MediaError> {
+        frame.check()?;
+        let mut open = match self.open.take() {
+            Some(open) if open.size == frame.size() => open,
+            _ => Open::new(frame.size(), self.settings)?,
+        };
+        let data = open.encode(frame, force_key, self.settings)?;
+        self.open = Some(open);
+        Ok((!data.is_empty())
+            .then(|| MediaPayload::H264 { key: has_key_frame(&data), data: Bytes::from(data) }))
+    }
+}
