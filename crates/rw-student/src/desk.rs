@@ -574,3 +574,33 @@ impl Desk {
         });
     }
 }
+
+/// Does something slow without holding up the desk.
+fn aside(reply: Answering, work: impl FnOnce() -> Result<Reply, Refusal> + Send + 'static) {
+    spawn_blocking(move || {
+        let _ = reply.send(work());
+    });
+}
+
+fn tidy(mut status: StudentStatus) -> StudentStatus {
+    status.idle_seconds -= status.idle_seconds % IDLE_STEP;
+    status
+}
+
+fn take_snapshot(platform: &dyn Platform, monitor: MonitorChoice) -> Result<Reply, Refusal> {
+    let failed = |error: &dyn fmt::Display| Refusal::Failed(error.to_string());
+    let mut source = platform.open_screen().map_err(|e| failed(&e))?;
+    // The first call can report "unchanged" while capture is still starting.
+    for _ in 0..10 {
+        match source.next_frame(monitor, Duration::from_millis(100)).map_err(|e| failed(&e))? {
+            Grab::Frame(frame) => {
+                let picture = jpeg::encode(&frame, SNAPSHOT_QUALITY).map_err(|e| failed(&e))?;
+                return Ok(Reply::Snapshot(picture));
+            }
+            Grab::Blocked(ScreenState::NoUser) => return Err(Refusal::NoUser),
+            Grab::Blocked(ScreenState::Protected) => return Err(Refusal::ProtectedScreen),
+            Grab::Blocked(_) | Grab::Unchanged => {}
+        }
+    }
+    Err(Refusal::Failed("the screen could not be captured".into()))
+}
