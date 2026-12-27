@@ -34,4 +34,109 @@ export component LookWindow inherits Window {
     default-font-size: Theme.body;
 
     property <bool> has-picture: root.picture.width > 0 && root.state == DeskState.live;
+
+    VerticalLayout {
+        Rectangle {
+            height: 52px;
+            background: Theme.panel;
+
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 14px;
+                spacing: 8px;
+                cross-axis-alignment: center;
+
+                IconButton { icon: Icons.chevron-left; label: @tr("Previous student"); enabled: root.has-previous; clicked => { root.previous(); } }
+                IconButton { icon: Icons.chevron-right; label: @tr("Next student"); enabled: root.has-next; clicked => { root.next(); } }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    padding-left: 4px;
+                    Heading { text: root.student; font-size: 15px; overflow: elide; }
+                    Fine { text: root.note; overflow: elide; }
+                }
+
+                if root.monitors.length > 1: Select {
+                    width: 170px;
+                    label: @tr("Monitor");
+                    options: root.monitors;
+                    current <=> root.monitor;
+                    chosen => { root.options-changed(); }
+                }
+
+                Segmented {
+                    label: @tr("Picture detail");
+                    options: [@tr("Light"), @tr("Balanced"), @tr("Sharp")];
+                    current <=> root.sharpness;
+                    chosen => { root.options-changed(); }
+                }
+
+                Segmented {
+                    label: @tr("Size");
+                    options: [@tr("Fit"), @tr("Actual size")];
+                    current: root.actual-size ? 1 : 0;
+                    chosen(index) => { root.actual-size = index == 1; }
+                }
+
+                PushButton { icon: Icons.snapshot; text: @tr("Save a picture"); enabled: root.has-picture; clicked => { root.save-picture(); } }
+            }
+        }
+
+        Rule { }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            if root.has-picture && !root.actual-size: Image {
+                x: 12px;
+                y: 12px;
+                width: parent.width - 24px;
+                height: parent.height - 24px;
+                source: root.picture;
+                image-fit: contain;
+            }
+
+            if root.has-picture && root.actual-size: ScrollView {
+                width: 100%;
+                height: 100%;
+                content-width: max(self.visible-width, shot.width);
+                content-height: max(self.visible-height, shot.height);
+                shot := Image {
+                    source: root.picture;
+                    // One picture dot per screen dot, whatever the scaling.
+                    width: self.source.width * 1phx;
+                    height: self.source.height * 1phx;
+                    image-rendering: pixelated;
+                }
+            }
+
+            if !root.has-picture: VerticalLayout {
+                alignment: center;
+                spacing: 10px;
+                HorizontalLayout {
+                    alignment: center;
+                    Glyph { source: States.icon(root.state); size: 44px; colorize: States.marker(root.state); }
+                }
+                Heading { horizontal-alignment: center; text: States.label(root.state); }
+            }
+        }
+
+        Rule { }
+
+        Rectangle {
+            height: 30px;
+            background: Theme.panel;
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Glyph { source: Icons.look; size: 16px; colorize: Theme.soft; }
+                Fine { horizontal-stretch: 1; text: @tr("The student can see that you are looking."); overflow: elide; }
+                Fine { text: root.rate; }
+            }
+        }
+    }
 }
