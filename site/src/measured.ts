@@ -1,0 +1,19 @@
+/**
+ * What `cargo run --release -p xtask -- e2e --students 30 --release` measured.
+ * TEST_REPORT.md has the complete result.
+ */
+export const measured = {
+  date: "28 December 2026",
+  machine: "Windows 11 laptop with 8 processor threads",
+  /** Milliseconds until it was done at all 30 student PCs. */
+  connect: 140,
+  pictures: 39,
+  lock: 1.4,
+  question: 0.8,
+  /** Percent of the whole processor, and megabytes. */
+  processor: 0.1,
+  memory: 21,
+  student: { processor: 0.03, memory: 8 },
+};
+
+export const release = { version: "0.1.0", size: "28 MB" };
