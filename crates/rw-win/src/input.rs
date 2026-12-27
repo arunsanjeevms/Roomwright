@@ -328,3 +328,57 @@ unsafe extern "system" fn on_mouse(code: i32, message: WPARAM, data: LPARAM) -> 
     // SAFETY: passes on exactly what came in.
     unsafe { CallNextHookEx(None, code, message, data) }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn monitor(left: i32, top: i32, width: u32, height: u32, primary: bool) -> MonitorInfo {
+        MonitorInfo { name: String::new(), left, top, width, height, primary }
+    }
+
+    /// The pixel that Windows would pick for a place on the whole desktop.
+    fn pixel(at: (i32, i32), monitors: &[MonitorInfo]) -> (i64, i64) {
+        let [left, top, right, bottom] = bounds(monitors.iter()).unwrap();
+        let place = |part: i32, start, end| start + (i64::from(part) * (end - start)) / 65536;
+        (place(at.0, left, right), place(at.1, top, bottom))
+    }
+
+    #[test]
+    fn clicks_land_on_the_dot_the_teacher_sees() {
+        let monitors = [monitor(0, 0, 1920, 1080, true), monitor(-1280, 200, 1280, 1024, false)];
+        let part = |dot: u32, size: u32| ((dot * 65536 + size / 2) / size) as u16;
+        for (x, y) in [(0, 0), (1, 1), (959, 541), (1919, 1079)] {
+            let seen = (part(x, 1920), part(y, 1080));
+            let at = on_desktop(seen, MonitorChoice::Primary, &monitors);
+            let (dx, dy) = pixel(at, &monitors);
+            assert!(
+                (dx - i64::from(x)).abs() <= 1 && (dy - i64::from(y)).abs() <= 1,
+                "{x},{y}: {dx},{dy}"
+            );
+        }
+        let second = on_desktop((32768, 32768), MonitorChoice::Index(1), &monitors);
+        assert_eq!(pixel(second, &monitors), (-640, 712));
+        let all = on_desktop((0, 0), MonitorChoice::All, &monitors);
+        assert_eq!(pixel(all, &monitors), (-1280, 0));
+        // A monitor that has just been unplugged doesn't break anything.
+        let gone = on_desktop((0, 0), MonitorChoice::Index(5), &monitors);
+        assert_eq!(pixel(gone, &monitors), (-1280, 0));
+        assert_eq!(on_desktop((7, 8), MonitorChoice::Primary, &[]).0.signum(), 1);
+    }
+
+    #[test]
+    fn held_keys_and_buttons_are_let_go() {
+        let monitors = [monitor(0, 0, 800, 600, true)];
+        let mut injector = Injector::default();
+        let mut plan = |event| injector.plan(event, MonitorChoice::Primary, &monitors).len();
+        assert_eq!(plan(InputEvent::Key { key: CONTROL, down: true }), 1);
+        assert_eq!(plan(InputEvent::Key { key: 0x43, down: true }), 1);
+        assert_eq!(plan(InputEvent::Key { key: 0x43, down: false }), 1);
+        assert_eq!(plan(InputEvent::Key { key: 0x43, down: false }), 0, "it is up already");
+        let down = InputEvent::Button { button: PointerButton::Left, down: true, x: 0, y: 0 };
+        assert_eq!(plan(down), 2);
+        assert_eq!(plan(InputEvent::ReleaseAll), 2, "Ctrl and the left button");
+        assert_eq!(plan(InputEvent::ReleaseAll), 0);
+    }
+}
