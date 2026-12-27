@@ -129,4 +129,54 @@ export component MainWindow inherits Window {
         root.sheet = SheetKind.none;
         board.focus();
     }
+
+    MenuBar {
+        Menu {
+            title: @tr("Room");
+            MenuItem { title: @tr("Add student PCs…"); enabled: root.free; shortcut: @keys(Control + N); activated => { root.open(SheetKind.add-pcs); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Settings…"); enabled: root.free; shortcut: @keys(Control + ","); activated => { root.open(SheetKind.settings); } }
+            MenuItem { title: @tr("Action log…"); enabled: root.free; activated => { root.open(SheetKind.action-log); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Close Roomwright"); activated => { root.quit(); } }
+        }
+
+        Menu {
+            title: @tr("View");
+            MenuItem { title: @tr("Seating plan"); checkable: true; checked: !root.grid; shortcut: @keys(Control + "1"); activated => { root.grid = false; root.view-changed(); } }
+            MenuItem { title: @tr("Grid"); checkable: true; checked: root.grid; shortcut: @keys(Control + "2"); activated => { root.grid = true; root.arranging = false; root.view-changed(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Larger pictures"); shortcut: @keys(Control + "="); activated => { board.zoom-step(1.2); } }
+            MenuItem { title: @tr("Smaller pictures"); shortcut: @keys(Control + "-"); activated => { board.zoom-step(1 / 1.2); } }
+            MenuItem { title: @tr("Fit everyone"); shortcut: @keys(Control + "0"); activated => { root.fit(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Refresh now"); shortcut: @keys(F5); activated => { root.refresh(); } }
+            MenuItem { title: @tr("Pause pictures"); checkable: true; checked: root.paused; shortcut: @keys(Control + P); activated => { root.paused = !root.paused; root.pause-changed(root.paused); } }
+            MenuItem { title: @tr("Only connected PCs"); checkable: true; checked: root.only-connected; activated => { root.only-connected = !root.only-connected; root.filter-changed(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Side panel"); checkable: true; checked: root.side-panel; shortcut: @keys(F9); activated => { root.side-panel = !root.side-panel; } }
+            MenuItem { title: @tr("Full screen"); checkable: true; checked: root.full-screen; shortcut: @keys(F11); activated => { root.full-screen = !root.full-screen; } }
+        }
+
+        Menu {
+            title: @tr("Desks");
+            MenuItem { title: @tr("Choose everyone"); enabled: root.free && root.desks.length > 0; activated => { root.select-all(); } }
+            MenuItem { title: @tr("Choose nobody"); enabled: root.chosen; activated => { root.select-none(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Look at screen"); enabled: root.reachable; activated => { root.look(); } }
+            MenuItem { title: @tr("Save a picture"); enabled: root.reachable; shortcut: @keys(Control + S); activated => { root.save-picture(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Rename…"); enabled: root.one-chosen; shortcut: @keys(F2); activated => { root.open(SheetKind.rename); } }
+            MenuItem { title: @tr("Move to a group…"); enabled: root.chosen; shortcut: @keys(Control + G); activated => { root.open(SheetKind.regroup); } }
+            MenuItem { title: @tr("Remove…"); enabled: root.chosen; activated => { root.open(SheetKind.remove); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Arrange desks"); checkable: true; checked: root.arranging; enabled: root.free && !root.grid; activated => { root.arranging = !root.arranging; } }
+            MenuItem { title: @tr("Line desks up in rows"); enabled: root.free && !root.grid && root.desks.length > 1; activated => { root.tidy-plan(); } }
+        }
+
+        Menu {
+            title: @tr("Help");
+            MenuItem { title: @tr("About Roomwright"); enabled: root.free; activated => { root.open(SheetKind.about); } }
+        }
+    }
 }
