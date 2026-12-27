@@ -9,6 +9,8 @@ pub mod folders;
 pub mod input;
 pub mod network;
 pub mod place;
+pub mod programs;
+pub mod resources;
 pub mod secrets;
 pub mod service;
 pub mod session;
