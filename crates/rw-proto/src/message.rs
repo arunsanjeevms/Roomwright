@@ -205,3 +205,30 @@ pub enum ToConsole {
     Event(StudentEvent),
     Media(MediaPacket),
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unknown_command_still_reveals_which_request_it_was() {
+        let id = RequestId(41);
+        let unknown = SealedCommand(Bytes::from_static(&[0xEE, 0x01, 0x02]));
+        let bytes = crate::encode(&ToStudent::Request { id, command: unknown }).unwrap();
+        let Ok(ToStudent::Request { id: seen, command }) = crate::decode(&bytes) else {
+            panic!("the request itself must decode");
+        };
+        assert_eq!(seen, id);
+        assert!(command.open().is_err());
+    }
+
+    #[test]
+    fn known_commands_round_trip() {
+        let command = Command::Look(LookCommand::Refresh(StreamId(3)));
+        let sealed = SealedCommand::new(&command).unwrap();
+        assert_eq!(sealed.open().unwrap(), command);
+        assert_eq!(command.required_role(), Role::Viewer);
+        assert_eq!(command.audit_name(), "look.refresh");
+        assert!(command.is_routine());
+    }
+}
