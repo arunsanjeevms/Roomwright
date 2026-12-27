@@ -483,6 +483,16 @@ impl Desk {
                 let event = StudentEvent::Answered { id, answer: answer.clone() };
                 self.finish_letter(id, event, |kept| kept.letter.accepts(&answer));
             }
+            StudentAction::CloseShared => {
+                let sharer = self.sharer().filter(|(_, _, share)| share.can_close);
+                if let Some(session) = sharer.map(|(session, _, _)| session)
+                    && let Some(console) = self.attached.get_mut(&session)
+                {
+                    console.share = None;
+                    console.port.send_event(StudentEvent::Share(ShareEvent::Closed));
+                }
+            }
+            StudentAction::UseShared(_) => {}
         }
     }
 
@@ -646,7 +656,7 @@ impl Desk {
             matches!(kept.letter.kind, LetterKind::Message { lock_input: true, .. })
                 && self.attached.contains_key(&kept.session)
         });
-        let locking_console = consoles.iter().find(|(_, console)| console.hold.lock_input);
+        let locking_console = consoles.iter().find(|(_, console)| console.locks_input());
         Scene {
             watching,
             locked_by: locking_console
