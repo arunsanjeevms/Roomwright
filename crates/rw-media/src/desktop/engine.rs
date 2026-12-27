@@ -299,4 +299,45 @@ impl<P: Platform> Engine<P> {
         }
         Ok(())
     }
+
+    /// Waits until one of the chosen screens changes.
+    fn refresh(&mut self, chosen: Range<usize>, wait: Duration) -> WindowsResult<()> {
+        let deadline = self.platform.now() + wait;
+        let before = self.changes;
+        loop {
+            let left = deadline.saturating_duration_since(self.platform.now());
+            // Windows can only wait for one screen, so several take turns.
+            let turn = if chosen.len() == 1 { left } else { left.min(TURN) };
+            for index in chosen.clone() {
+                let turn = if self.changes == before { turn } else { Duration::ZERO };
+                self.refresh_one(index, turn)?;
+            }
+            if self.changes != before || self.platform.now() >= deadline {
+                return Ok(());
+            }
+        }
+    }
+
+    fn refresh_one(&mut self, index: usize, wait: Duration) -> WindowsResult<()> {
+        let Some(open) = &mut self.screens[index].open else {
+            return Ok(());
+        };
+        if open.capture.refresh(wait)? {
+            self.changes += 1;
+            open.changed = self.changes;
+        }
+        if open.changed == 0 && self.platform.now() - open.since >= FIRST_PICTURE {
+            return Err(DXGI_ERROR_WAIT_TIMEOUT.into());
+        }
+        Ok(())
+    }
+
+    /// Whether there is a complete picture that this choice hasn't been given.
+    fn has_news(&self, choice: MonitorChoice, chosen: Range<usize>) -> bool {
+        let seen = self.seen.get(&choice).copied().unwrap_or(0);
+        let changed = |screen: &Screen| screen.open.as_ref().map_or(0, |open| open.changed);
+        let screens = &self.screens[chosen];
+        screens.iter().all(|screen| changed(screen) > 0)
+            && screens.iter().any(|screen| changed(screen) > seen)
+    }
 }
