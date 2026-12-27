@@ -1,0 +1,53 @@
+// Covers a monitor while the teacher has everyone's attention.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Glyph } from "@rw/controls.slint";
+
+export component EyesUpWindow inherits Window {
+    in property <string> text;
+    in property <string> from;
+
+    title: @tr("Eyes up");
+    icon: Icons.mark;
+    no-frame: true;
+    always-on-top: true;
+    // The same whatever the theme: a dark board that is easy to look away from.
+    background: #16232c;
+    default-font-family: Theme.font;
+
+    property <length> unit: min(root.width / 24, root.height / 14);
+
+    VerticalLayout {
+        // Its own place, because the sizes inside follow the window's.
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        padding: root.unit * 2;
+        alignment: center;
+        spacing: root.unit;
+
+        HorizontalLayout {
+            alignment: center;
+            Glyph { source: Icons.eyes-up; size: root.unit * 2.4; colorize: #8bb8f7; }
+        }
+
+        Words {
+            text: root.text;
+            color: #f3f6f8;
+            font-size: root.unit * 1.5;
+            font-weight: 700;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            accessible-role: AccessibleRole.text;
+        }
+
+        Words {
+            text: root.from;
+            color: #a6b4be;
+            font-size: root.unit * 0.6;
+            horizontal-alignment: center;
+        }
+    }
+}
