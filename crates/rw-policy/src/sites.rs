@@ -241,4 +241,47 @@ impl SitePolicy {
             None => Verdict::Allowed,
         }
     }
+
+    /// The same rules in the form that browsers can enforce by themselves.
+    pub fn browser_lists(&self) -> BrowserLists {
+        let mut lists = BrowserLists::default();
+        if self.allows_every_address() {
+            return lists;
+        }
+        lists.allow.extend(self.redirect_target().map(|place| place.to_string()));
+        let entries = match self.mode {
+            ListMode::Open | ListMode::BlockListed => &mut lists.block,
+            ListMode::OnlyListed | ListMode::BlockAll => {
+                lists.block.push("*".to_owned());
+                &mut lists.allow
+            }
+        };
+        if self.mode != ListMode::BlockAll {
+            let room = MAX_BROWSER_ENTRIES - entries.len();
+            entries.extend(self.patterns.iter().take(room).map(ToString::to_string));
+            lists.dropped = self.patterns.len().saturating_sub(room);
+        }
+        lists
+    }
+
+    pub fn is_unrestricted(&self) -> bool {
+        self.allows_every_address() && !self.has_keywords()
+    }
+
+    pub(crate) fn has_keywords(&self) -> bool {
+        self.keywords.iter().any(|keyword| !keyword.trim().is_empty())
+    }
+
+    /// How many different sites are listed, however many parts of each.
+    pub(crate) fn listed_sites(&self) -> usize {
+        self.patterns.iter().map(|pattern| &pattern.0.host).collect::<HashSet<_>>().len()
+    }
+
+    fn allows_every_address(&self) -> bool {
+        match self.mode {
+            ListMode::Open => true,
+            ListMode::BlockListed => self.patterns.is_empty(),
+            ListMode::OnlyListed | ListMode::BlockAll => false,
+        }
+    }
 }
