@@ -47,6 +47,7 @@ pub(crate) struct Session {
     pending: Arc<Mutex<Pending>>,
     next_request: Arc<AtomicU32>,
     wall_logged: Arc<AtomicBool>,
+    capabilities: Capabilities,
 }
 
 /// A command that is on its way, in the order it was submitted.
@@ -59,7 +60,7 @@ pub(crate) struct Submitted {
 }
 
 impl Session {
-    fn new(name: String, sender: LinkSender) -> Self {
+    fn new(name: String, sender: LinkSender, capabilities: Capabilities) -> Self {
         let (outbox, mut waiting) = mpsc::unbounded_channel::<Vec<u8>>();
         let link = sender.clone();
         tokio::spawn(async move {
@@ -77,7 +78,21 @@ impl Session {
             pending: Arc::default(),
             next_request: Arc::default(),
             wall_logged: Arc::default(),
+            capabilities,
         }
+    }
+
+    /// The number of this connection.
+    pub(crate) fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub(crate) fn link(&self) -> LinkSender {
+        self.sender.clone()
+    }
+
+    pub(crate) fn capabilities(&self) -> Capabilities {
+        self.capabilities
     }
 
     pub(crate) fn close(&self) {
@@ -244,7 +259,7 @@ pub(crate) async fn serve(
         return false;
     }
 
-    let session = Session::new(hello.name, sender);
+    let session = Session::new(hello.name, sender, hello.capabilities);
     if !shared.register(key, &session) {
         session.close();
         return false;
