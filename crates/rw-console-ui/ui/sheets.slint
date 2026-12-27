@@ -327,4 +327,44 @@ export component SettingsSheet inherits Sheet {
             }
         }
     }
+
+    monitors := CheckRow {
+        text: @tr("Show every monitor a student has, not only the main one");
+        checked: root.initial.all-monitors;
+    }
+
+    Rule { }
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            listen := CheckRow {
+                text: @tr("Let student PCs connect to this console");
+                note: @tr("Turn this on when a firewall or VPN stops the console from reaching them.");
+                checked: root.initial.listen;
+            }
+        }
+
+        Field {
+            title: @tr("Port");
+            port := TextField { width: 90px; label: parent.title; text: root.initial.port; enabled: listen.checked; }
+        }
+    }
+
+    Rule { }
+
+    Field {
+        title: @tr("Colours");
+        HorizontalLayout {
+            alignment: start;
+            theme := Segmented {
+                label: @tr("Colours");
+                options: [@tr("Same as Windows"), @tr("Light"), @tr("Dark")];
+                current: root.initial.theme;
+            }
+        }
+    }
 }
