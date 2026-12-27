@@ -4,7 +4,7 @@
  */
 export const measured = {
   date: "28 December 2026",
-  machine: "Windows 11 laptop with 8 processor threads",
+  machine: "Windows 11 laptop with 8 processor threads, running on its battery",
   /** Milliseconds until it was done at all 30 student PCs. */
   connect: 140,
   pictures: 39,
