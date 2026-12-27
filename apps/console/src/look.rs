@@ -15,6 +15,9 @@ use crate::{
     ui::{DeskState, LookWindow, Theme},
 };
 
+/// How large the window opens, in logical pixels.
+const USUAL_SIZE: (f32, f32) = (1120.0, 760.0);
+
 pub struct Look {
     window: LookWindow,
     pc: Cell<PublicKey>,
@@ -69,6 +72,7 @@ impl Look {
             size: Cell::new((0, 0)),
         };
         look.start(app);
+        (app.around.place_window)(look.window.window(), USUAL_SIZE, None);
         look.window.show()?;
         Ok(look)
     }
