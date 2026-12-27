@@ -108,3 +108,56 @@ async fn one_teacher_at_a_time_has_the_mouse() {
     assert_eq!(second.handle.request(&key, take()).await, Ok(Reply::Done));
     student.sees("the new holder", |w| w.control.as_deref() == Some("Mr Lind")).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_viewer_can_look_but_not_touch() {
+    let (teacher, student, key) = connected(Role::Viewer).await;
+    for command in [
+        Command::Help(HelpCommand::TakeControl(MonitorChoice::Primary)),
+        Command::Help(HelpCommand::Hold(locked())),
+        Command::Help(HelpCommand::GetClipboard),
+        message(1, "Hello", false),
+    ] {
+        let result = teacher.handle.request(&key, command).await;
+        assert_eq!(result, Err(RequestError::Refused(Refusal::NeedsRole(Role::Teacher))));
+    }
+    teacher.handle.send_input(&key, InputEvent::Text('x'));
+    // Answers come in order, so the input above has arrived by now.
+    assert!(teacher.handle.request(&key, message(2, "Hi", false)).await.is_err());
+    assert!(!student.pc.is_locked() && student.pc.pressed().is_empty());
+    assert!(student.pc.scene().letters.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn messages_are_read_and_questions_answered() {
+    let (mut teacher, student, key) = connected(Role::Teacher).await;
+    assert_eq!(
+        teacher.handle.request(&key, message(1, "Save your work", false)).await,
+        Ok(Reply::Done)
+    );
+    assert_eq!(teacher.handle.request(&key, question(2)).await, Ok(Reply::Done));
+    let letters = student.pc.scene().letters;
+    assert_eq!(letters.len(), 2);
+    assert!(letters.iter().all(|letter| letter.from == "Ms Okonkwo" && letter.can_close));
+
+    student.desk.student(StudentAction::Close(MessageId(1)));
+    teacher
+        .wait_for("the message is read", |event| {
+            *event == ConsoleEvent::Closed { pc: key, id: MessageId(1) }
+        })
+        .await;
+
+    // An answer that doesn't fit is ignored, and closing isn't an answer.
+    let answer = Answer { choices: vec![1], text: "and dust".into() };
+    student.desk.student(StudentAction::Answer {
+        id: MessageId(2),
+        answer: Answer { choices: vec![7], text: String::new() },
+    });
+    student.desk.student(StudentAction::Close(MessageId(2)));
+    student.desk.student(StudentAction::Answer { id: MessageId(2), answer: answer.clone() });
+    let event = teacher
+        .wait_for("the answer", |event| matches!(event, ConsoleEvent::Answered { .. }))
+        .await;
+    assert_eq!(event, ConsoleEvent::Answered { pc: key, id: MessageId(2), answer });
+    assert!(student.pc.scene().letters.is_empty());
+}
