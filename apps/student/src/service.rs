@@ -191,3 +191,48 @@ async fn keep_agent(
         }
     }
 }
+
+/// Why an agent ends.
+#[derive(Debug)]
+enum End {
+    ByItself,
+    SomeoneElse,
+    Stopping,
+}
+
+/// Returns once another session is in use than this one, or the service stops.
+/// Without a session, only the latter counts.
+async fn no_longer_wanted(changes: &mut watch::Receiver<u64>, session: Option<u32>) -> End {
+    while changes.changed().await.is_ok() {
+        // Between two sessions there is a moment without any.
+        if session.is_some() && session::in_use().is_some_and(|now| Some(now) != session) {
+            return End::SomeoneElse;
+        }
+    }
+    End::Stopping
+}
+
+/// This PC's key. One that can't be read is never replaced, because every console
+/// would then take this for a different PC.
+fn identity(folder: &Path) -> anyhow::Result<Identity> {
+    let file = SecretFile::new(folder.join("student.rwkey"), "student identity", Scope::Machine);
+    if let Some(stored) = file.load()? {
+        let private = <[u8; 32]>::try_from(stored.as_slice())
+            .map(Zeroizing::new)
+            .ok()
+            .context("this PC's key file has the wrong length")?;
+        return Ok(Identity::from_private(private)?);
+    }
+    let identity = Identity::generate()?;
+    file.create(identity.private_bytes())?;
+    Ok(identity)
+}
+
+/// Where an installed student client keeps its data. Students can't open it.
+pub fn installed_folder() -> anyhow::Result<PathBuf> {
+    let above = folders::program_data()?.join("Roomwright");
+    let folder = above.join("Student");
+    folders::keep_private(&above)?;
+    folders::keep_private(&folder)?;
+    Ok(folder)
+}
