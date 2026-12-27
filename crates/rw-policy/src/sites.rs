@@ -581,4 +581,53 @@ mod tests {
         let block = policy(ListMode::BlockListed, &["example.com"]);
         assert!(block.check_url("file:///C:/worksheet.pdf").is_allowed());
     }
+
+    #[test]
+    fn the_page_students_are_sent_to_stays_open() {
+        let blocked_site = "https://school.example/blocked?from=game";
+        for mode in [ListMode::BlockListed, ListMode::OnlyListed, ListMode::BlockAll] {
+            let mut policy = policy(mode, &["school.example"]);
+            if mode == ListMode::OnlyListed {
+                policy.patterns.clear();
+            }
+            policy.keywords = vec!["games".to_owned()];
+            policy.on_block = OnBlock::Redirect("https://www.school.example/blocked?a=1".into());
+            for url in [blocked_site, "http://www.school.example/blocked/"] {
+                assert!(policy.check_url(url).is_allowed(), "{mode:?} {url}");
+                assert!(policy.check_page(url, "Games are off").is_allowed(), "{mode:?} {url}");
+                assert!(!blocked_in_browser(&policy.browser_lists(), url), "{mode:?} {url}");
+            }
+            assert!(!policy.check_url("https://school.example/other").is_allowed());
+            assert!(!policy.check_page("about:blank", "Games").is_allowed());
+        }
+    }
+
+    #[test]
+    fn a_useless_redirect_opens_nothing() {
+        for target in ["", "not a url", "about:blank", "https://www.com/x"] {
+            let mut policy = policy(ListMode::BlockAll, &[]);
+            policy.on_block = OnBlock::Redirect(target.to_owned());
+            assert!(!policy.check_url("https://example.com/x").is_allowed(), "{target:?}");
+        }
+    }
+
+    fn title_blocked(keyword: &str, title: &str) -> bool {
+        let policy =
+            SitePolicy { keywords: vec![String::new(), keyword.to_owned()], ..Default::default() };
+        !policy.check_title(title).is_allowed()
+    }
+
+    #[test]
+    fn keywords_are_found_at_the_start_of_a_word() {
+        assert!(title_blocked("game", "Free GAMES online"));
+        assert!(title_blocked("  Cool  math ", "Play cool\u{A0}math now"));
+        assert!(title_blocked("unblocked", "Chess-unblocked"));
+        assert!(title_blocked("игры", "Лучшие Игры"));
+        assert!(title_blocked("游戏", "免费小游戏大全"));
+        assert!(title_blocked("an an", "ban an an"));
+        assert!(!title_blocked("sex", "Essex and Middlesex"));
+        assert!(!title_blocked("game", "Endgame"));
+        assert!(!title_blocked("ü", "Mücke"));
+        assert!(!title_blocked("game", "") && !title_blocked(" ", "anything"));
+    }
 }
