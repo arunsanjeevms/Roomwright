@@ -149,3 +149,47 @@ export component PushButton {
 
     if press.focused: FocusRing { }
 }
+
+// A square button with only an icon. `label` names it for screen readers and
+// appears when the pointer rests on it.
+export component IconButton {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> checked;
+    in property <length> size: 34px;
+    in property <color> tint: Theme.ink;
+    callback clicked;
+    forward-focus: press;
+
+    width: root.size;
+    height: root.size;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-checked: root.checked;
+    accessible-action-default => { press.clicked(); }
+
+    Rectangle {
+        border-radius: Theme.corner;
+        background: root.checked ? Theme.blue-wash
+            : !root.enabled ? transparent
+            : press.pressed ? Theme.frame
+            : press.hovered ? Theme.sunken : transparent;
+        animate background { duration: Theme.quick; }
+    }
+
+    Glyph {
+        source: root.icon;
+        colorize: !root.enabled ? Theme.edge : root.checked ? Theme.blue : root.tint;
+    }
+
+    press := Pressable {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+
+    if press.focused: FocusRing { }
+
+    Tooltip { text: @markdown("\{root.label}"); }
+}
