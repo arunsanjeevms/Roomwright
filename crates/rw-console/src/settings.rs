@@ -100,6 +100,47 @@ impl Default for ViewSettings {
     }
 }
 
+/// A question to ask again.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedQuestion {
+    pub text: String,
+    /// Empty if students answer only in their own words.
+    pub choices: Vec<String>,
+    pub several: bool,
+    pub own_words: bool,
+}
+
+/// Keys to press again, as the teacher wrote them down.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeySequence {
+    pub name: String,
+    pub keys: String,
+}
+
+/// What this teacher uses again and again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LessonSettings {
+    pub eyes_up_text: String,
+    /// The latest first, like the questions.
+    pub messages: Vec<String>,
+    pub questions: Vec<SavedQuestion>,
+    pub sequences: Vec<KeySequence>,
+}
+
+impl Default for LessonSettings {
+    fn default() -> Self {
+        Self {
+            eyes_up_text: "Eyes up, please".into(),
+            messages: Vec::new(),
+            questions: Vec::new(),
+            sequences: Vec::new(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ConsoleSettings {
@@ -109,6 +150,7 @@ pub struct ConsoleSettings {
     /// Listens for PCs that have to connect to us. `None` turns that off.
     pub listen_port: Option<u16>,
     pub view: ViewSettings,
+    pub lesson: LessonSettings,
     pub enrolments: Vec<Enrolment>,
     pub pcs: Vec<KnownPc>,
 }
