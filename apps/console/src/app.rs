@@ -16,6 +16,7 @@ use std::{
 use jiff::{Timestamp, tz::TimeZone};
 use rw_console::{
     Colours, ConsoleEvent, ConsoleHandle, LinkState, LoggedAction, Outcome, Place, ViewSettings,
+    WindowPlace,
 };
 use rw_link::discover::{self, FoundPc};
 use rw_proto::{
@@ -43,6 +44,8 @@ const VIEW_PAUSE: Duration = Duration::from_millis(200);
 const TOAST_TIME: Duration = Duration::from_secs(5);
 const SEARCH_TIME: Duration = Duration::from_secs(2);
 const LOG_ROWS: usize = 500;
+/// How large the main window opens, in logical pixels.
+const USUAL_SIZE: (f32, f32) = (1280.0, 800.0);
 /// Picture widths on the board. Going up in steps means that zooming a little
 /// doesn't restart every picture.
 const PICTURE_STEPS: [u16; 6] = [160, 240, 320, 480, 720, 960];
@@ -191,6 +194,8 @@ impl App {
             clock_timer: Timer::default(),
         });
         app.set_up();
+        let before = app.console.settings().view.window;
+        (app.around.place_window)(app.window.window(), USUAL_SIZE, before);
         Ok(app)
     }
 
