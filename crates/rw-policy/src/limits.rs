@@ -479,4 +479,54 @@ mod tests {
             assert_eq!(step, LimitStep::Fine { remaining: Duration::from_secs(50) });
         }
     }
+
+    #[test]
+    fn a_countdown_of_zero_acts_at_once() {
+        let mut student = Student::new();
+        assert_eq!(student.step(&limit(0, 0), 1, true), ACT);
+        assert_eq!(student.step(&limit(0, 0), 1, true), countdown(0));
+    }
+
+    #[test]
+    fn the_countdown_rounds_up_and_ignores_idling() {
+        let limit = limit(0, 3);
+        let mut student = Student::new();
+        assert_eq!(student.timer.step(&limit, &student.clock, 0), countdown(3));
+        assert_eq!(student.timer.step(&limit, &student.clock, 1), countdown(3));
+        assert_eq!(student.timer.step(&limit, &student.clock, 2_999), countdown(1));
+        assert_eq!(student.step(&limit, 3, false), ACT);
+    }
+
+    #[test]
+    fn sleeping_only_pauses_the_countdown() {
+        let limit = limit(0, 600);
+        let mut student = Student::new();
+        student.step(&limit, 0, true);
+        for _ in 0..9 {
+            student.step(&limit, 60, true);
+        }
+        assert_eq!(student.step(&limit, 30, true), countdown(30));
+        assert_eq!(student.step(&limit, 3_600, true), countdown(30));
+        student.restart();
+        assert_eq!(student.step(&limit, 100, true), countdown(30));
+        assert_eq!(student.step(&limit, 30, true), ACT);
+    }
+
+    #[test]
+    fn coming_back_after_the_action_starts_a_short_countdown() {
+        let limit = limit(0, 600);
+        let mut student = Student::new();
+        while student.step(&limit, 60, true) != ACT {}
+        // Locked, then unlocked.
+        assert_eq!(student.step(&limit, 10, false), countdown(0));
+        assert_eq!(student.step(&limit, 10, true), countdown(30));
+        assert_eq!(student.step(&limit, 30, true), ACT);
+        // Signed in again.
+        student.restart();
+        assert_eq!(student.step(&limit, 100, true), countdown(30));
+        assert_eq!(student.step(&limit, 30, true), ACT);
+        // Asleep, and nobody there at first after waking up.
+        assert_eq!(student.step(&limit, 100, false), countdown(0));
+        assert_eq!(student.step(&limit, 10, true), countdown(30));
+    }
 }
