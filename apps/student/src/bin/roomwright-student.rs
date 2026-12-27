@@ -82,3 +82,45 @@ fn main() -> ExitCode {
         }
     }
 }
+
+fn start_log(folder: &std::path::Path) {
+    // Without a log file everything else still works.
+    if let Ok(file) = rw_store::open_log(folder, "student") {
+        let _ = tracing_subscriber::fmt().with_ansi(false).with_writer(Mutex::new(file)).try_init();
+    }
+}
+
+fn as_service() -> anyhow::Result<()> {
+    service::run(SERVICE_NAME, |events| {
+        let work = || {
+            let folder = installed_folder()?;
+            start_log(&folder);
+            let seat = Seat::SignedInUser(Practice::default());
+            run(ServiceOptions { folder, name: None, listen: None, seat }, &events, |_| ())
+        };
+        work().map_err(|error| format!("{error:#}"))
+    })
+    .context("Windows starts this by itself. To try Roomwright out, use the command “try”")
+}
+
+fn try_out(options: TryOptions) -> anyhow::Result<()> {
+    let TryOptions { folder, enrol: file, name, listen, practice, test_picture, simulate } =
+        options;
+    std::fs::create_dir_all(&folder)?;
+    start_log(&folder);
+    if let Some(file) = file {
+        enrol(&folder, &file)?;
+    }
+    let practice = Practice { careful: practice, test_picture };
+    let seat = simulate.map_or(Seat::ThisUser(practice), Seat::MadeUp);
+
+    // Whoever started this ends it by closing its input.
+    let (send, events) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = std::io::stdin().lock().read_to_end(&mut Vec::new());
+        let _ = send.send(ServiceEvent::Stop);
+    });
+    run(ServiceOptions { folder, name, listen, seat }, &events, |service| {
+        println!("Waiting for consoles at {}", service.node().address());
+    })
+}
