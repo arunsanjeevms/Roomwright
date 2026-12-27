@@ -250,6 +250,94 @@ impl<W: ComponentHandle> Actor<'_, W> {
     }
 }
 
+/// A picture made of several windows, one above the other, such as everything
+/// on a PC's screen.
+pub struct Canvas {
+    width: usize,
+    height: usize,
+    pixels: Vec<PremultipliedRgbaColor>,
+}
+
+impl Canvas {
+    pub fn new(width: u32, height: u32) -> Self {
+        let (width, height) = (width as usize, height as usize);
+        Self { width, height, pixels: vec![TargetPixel::from_rgb(0, 0, 0); width * height] }
+    }
+
+    /// Draws a window with its top left corner here. Whatever doesn't fit is left
+    /// out.
+    pub fn draw(
+        &mut self,
+        stage: &Stage,
+        window: &impl ComponentHandle,
+        (left, top): (u32, u32),
+        (width, height): (f32, f32),
+    ) -> Result<(), PlatformError> {
+        let size = PhysicalSize::new(width.round() as u32, height.round() as u32);
+        if window.window().size() != size || !window.window().is_visible() {
+            stage.place(window, width, height, 1.0)?;
+        }
+        let Some(adapter) = stage.adapter(window.window()) else {
+            return Err(PlatformError::Other("the window belongs to another stage".into()));
+        };
+        self.draw_adapter(&adapter, (left as usize, top as usize), size);
+        Ok(())
+    }
+
+    fn draw_adapter(
+        &mut self,
+        adapter: &MinimalSoftwareWindow,
+        (left, top): (usize, usize),
+        size: PhysicalSize,
+    ) {
+        let (width, height) = (size.width as usize, size.height as usize);
+        if width == 0 || height == 0 {
+            return;
+        }
+        adapter.request_redraw();
+        if (left, top, width, height) == (0, 0, self.width, self.height) {
+            adapter.draw_if_needed(|renderer| {
+                renderer.render(&mut self.pixels, width);
+            });
+            return;
+        }
+        // On its own first, because a window that is partly see-through would wipe
+        // out what is below it.
+        let mut own = vec![PremultipliedRgbaColor::background(); width * height];
+        adapter.draw_if_needed(|renderer| {
+            renderer.render(&mut own, width);
+        });
+        for (row, line) in own.chunks_exact(width).enumerate().take(self.height.saturating_sub(top))
+        {
+            let start = (top + row) * self.width;
+            let below =
+                &mut self.pixels[(start + left).min(start + self.width)..start + self.width];
+            for (below, pixel) in below.iter_mut().zip(line) {
+                below.blend(*pixel);
+            }
+        }
+    }
+
+    /// Fills a rectangle. Whatever doesn't fit is left out.
+    pub fn fill(&mut self, (left, top): (u32, u32), (width, height): (u32, u32), rgba: [u8; 4]) {
+        let [red, green, blue, alpha] = rgba;
+        let part = |value: u8| (u16::from(value) * u16::from(alpha) / 255) as u8;
+        let colour =
+            PremultipliedRgbaColor { red: part(red), green: part(green), blue: part(blue), alpha };
+        let columns = (left as usize).min(self.width)..((left + width) as usize).min(self.width);
+        for row in (top as usize).min(self.height)..((top + height) as usize).min(self.height) {
+            let start = row * self.width;
+            let line = &mut self.pixels[start + columns.start..start + columns.end];
+            PremultipliedRgbaColor::blend_slice(line, colour);
+        }
+    }
+
+    /// Blue, green, red and 255 for every pixel, the way screens are captured.
+    pub fn to_bgra(&self) -> Vec<u8> {
+        self.pixels.iter().flat_map(|pixel| [pixel.blue, pixel.green, pixel.red, 255]).collect()
+    }
+}
+
 /// Saves a picture as a PNG file, creating the folder if needed.
 pub fn save_png(path: &Path, picture: &SharedPixelBuffer<Rgba8Pixel>) -> io::Result<()> {
     if let Some(folder) = path.parent() {
