@@ -38,3 +38,50 @@ export component Rule inherits Rectangle {
     height: 1px;
     background: Theme.frame;
 }
+
+// Drawn just outside a control while the keyboard is on it.
+export component FocusRing inherits Rectangle {
+    in property <length> radius: Theme.corner;
+
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: root.radius + 3px;
+        border-width: 2px;
+        border-color: Theme.blue;
+    }
+}
+
+// The part every clickable control shares: pointer, keyboard and focus.
+component Pressable inherits Rectangle {
+    in property <bool> enabled: true;
+    out property <bool> hovered: touch.has-hover;
+    out property <bool> pressed: touch.pressed;
+    out property <bool> focused: keys.has-focus;
+    callback clicked;
+    forward-focus: keys;
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    // Takes no space, so it never steals clicks.
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (!event.repeat && (event.text == " " || event.text == Key.Return)) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    @children
+}
