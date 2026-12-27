@@ -184,3 +184,51 @@ impl Node {
         released(whole).await;
     }
 }
+
+/// Waits until every task has let go of the core and it has been taken apart. The
+/// action log is then on disk and can be opened again.
+async fn released(whole: Weak<()>) {
+    let end = Instant::now() + CLOSE_LIMIT;
+    while whole.strong_count() > 0 {
+        if Instant::now() >= end {
+            tracing::warn!("something is still running after closing");
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+async fn listen(shared: Arc<Shared>, listener: TcpListener) {
+    let places = Arc::new(Semaphore::new(UNPROVEN_LIMIT));
+    let mut sessions = JoinSet::new();
+    loop {
+        while sessions.try_join_next().is_some() {}
+        let Ok(place) = Arc::clone(&places).acquire_owned().await else {
+            return;
+        };
+        match listener.accept().await {
+            Ok((stream, from)) => {
+                let shared = Arc::clone(&shared);
+                sessions.spawn(async move {
+                    let _ = stream.set_nodelay(true);
+                    let secured = rw_link::accept(stream, &shared.identity).await;
+                    drop(place);
+                    let Ok(secured) = secured else { return };
+                    let known = shared.settings().console(&secured.peer()).cloned();
+                    match known {
+                        Some(console) => {
+                            session::serve(shared, secured, console).await;
+                        }
+                        None => {
+                            tracing::warn!(%from, peer = ?secured.peer(), "refused a console that isn't enrolled");
+                        }
+                    }
+                });
+            }
+            Err(error) => {
+                tracing::warn!(%error, "a connection could not be accepted");
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+    }
+}
