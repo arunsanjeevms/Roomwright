@@ -37,3 +37,45 @@ impl Weekday {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "u16", into = "u16")]
 pub struct MinuteOfDay(u16);
+
+impl MinuteOfDay {
+    pub const MAX: Self = Self(1439);
+
+    /// Counts from midnight, so 540 is 09:00.
+    pub fn new(minute: u16) -> Result<Self, OutOfRange> {
+        if minute <= Self::MAX.0 {
+            Ok(Self(minute))
+        } else {
+            Err(OutOfRange { value: minute, max: Self::MAX.0 })
+        }
+    }
+
+    pub fn get(self) -> u16 {
+        self.0
+    }
+}
+
+impl TryFrom<u16> for MinuteOfDay {
+    type Error = OutOfRange;
+
+    fn try_from(minute: u16) -> Result<Self, OutOfRange> {
+        Self::new(minute)
+    }
+}
+
+impl From<MinuteOfDay> for u16 {
+    fn from(minute: MinuteOfDay) -> Self {
+        minute.0
+    }
+}
+
+impl fmt::Display for MinuteOfDay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:02}:{:02}", self.0 / 60, self.0 % 60)
+    }
+}
+
+/// Any of the seven days. Saved as a list of their names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(from = "Vec<Weekday>", into = "Vec<Weekday>")]
+pub struct DaySet(u8);
