@@ -486,3 +486,50 @@ fn settings_are_checked_and_take_effect() {
     assert!(corner.r < 60 && corner.g < 60, "the board is dark now: {corner:?}");
     teacher.close();
 }
+
+#[test]
+fn pictures_stop_when_nobody_needs_them() {
+    let (teacher, students) = Teacher::with_class(2);
+    let window = teacher.app.window();
+    let watched =
+        || students.iter().filter(|student| !student.watching().on_wall.is_empty()).count();
+    teacher.until("both are on the wall", || watched() == 2);
+
+    teacher.click("Pause pictures");
+    teacher.until("pictures stop", || watched() == 0);
+    assert!(teacher.desks().iter().all(|desk| desk.state == DeskState::Paused));
+    teacher.click("Resume pictures");
+    teacher.until("pictures go on", || watched() == 2);
+
+    // Too small to make anything out, so only names are shown.
+    for _ in 0..8 {
+        if window.get_desks_compact() {
+            break;
+        }
+        teacher.click("Smaller pictures");
+    }
+    assert!(window.get_desks_compact());
+    teacher.until("pictures stop again", || watched() == 0);
+    teacher.close();
+}
+
+#[test]
+fn trouble_shows_up_beside_the_board() {
+    let (teacher, students) = Teacher::with_class(2);
+    let window = teacher.app.window();
+    assert_eq!(window.get_needs().row_count(), 0);
+    students[0].pc.change_status(|status| status.screen = ScreenState::Protected);
+    teacher.until("the desk says why there is no picture", || {
+        teacher.desks().iter().any(|desk| desk.state == DeskState::Protected)
+    });
+
+    let mut students = students;
+    let gone = students.pop().unwrap();
+    teacher.runtime.block_on(gone.node.stop());
+    drop(gone.folder);
+    teacher.until("the lost PC is reported", || window.get_needs().row_count() == 1);
+    assert_eq!(window.get_needs().row_data(0).unwrap().title, "LAB-02");
+    assert!(teacher.desks().iter().any(|desk| desk.state == DeskState::Offline));
+    assert_eq!(window.get_connected(), "1 of 2 connected");
+    teacher.close();
+}
