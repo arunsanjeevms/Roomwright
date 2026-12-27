@@ -120,3 +120,46 @@ impl From<Vec<Weekday>> for DaySet {
         days.into_iter().collect()
     }
 }
+
+impl From<DaySet> for Vec<Weekday> {
+    fn from(days: DaySet) -> Self {
+        days.iter().collect()
+    }
+}
+
+/// A stretch of time that repeats every week on the chosen days. It includes the
+/// minute it starts at, but not the one it ends at.
+///
+/// If `end` isn't after `start`, the window runs past midnight and belongs to the
+/// day it starts on: Friday 22:00 to 06:00 ends on Saturday morning. A window
+/// that starts and ends at the same time therefore lasts for 24 hours, so a whole
+/// day is 00:00 to 00:00.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WeeklyWindow {
+    pub days: DaySet,
+    pub start: MinuteOfDay,
+    pub end: MinuteOfDay,
+}
+
+impl WeeklyWindow {
+    fn length(&self) -> u32 {
+        let (start, end) = (u32::from(self.start.0), u32::from(self.end.0));
+        if end > start { end - start } else { end + MINUTES_PER_DAY - start }
+    }
+
+    /// When the window opens, in minutes since the week began.
+    fn openings(&self) -> impl Iterator<Item = u32> {
+        self.days.iter().map(|day| minute_of_week(day, self.start))
+    }
+
+    fn contains(&self, minute: u32) -> bool {
+        self.openings().any(|opening| minutes_until(opening, minute) < self.length())
+    }
+}
+
+/// Active whenever at least one of its windows is.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WeeklySchedule {
+    pub windows: Vec<WeeklyWindow>,
+}
