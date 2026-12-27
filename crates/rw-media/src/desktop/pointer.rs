@@ -117,3 +117,48 @@ impl Rows<'_> {
 fn bit(row: &[u8], x: usize) -> u8 {
     if row[x / 8] & (0x80 >> (x % 8)) == 0 { 0 } else { 255 }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GREY: [u8; 4] = [100, 150, 200, 255];
+
+    fn info(
+        kind: DXGI_OUTDUPL_POINTER_SHAPE_TYPE,
+        width: u32,
+        height: u32,
+        pitch: u32,
+    ) -> DXGI_OUTDUPL_POINTER_SHAPE_INFO {
+        DXGI_OUTDUPL_POINTER_SHAPE_INFO {
+            Type: kind.0 as u32,
+            Width: width,
+            Height: height,
+            Pitch: pitch,
+            ..Default::default()
+        }
+    }
+
+    /// Draws a one-row shape at the left edge of a grey picture.
+    fn drawn(shape: &Shape) -> Vec<[u8; 4]> {
+        let mut frame = Frame::filled(4, 1, GREY).unwrap();
+        shape.draw(&mut frame, (0, 0));
+        frame.pixels.as_chunks().0.to_vec()
+    }
+
+    #[test]
+    fn a_colour_pointer_is_blended_by_its_alpha() {
+        let data = [0, 0, 0, 0, 0, 0, 0, 255, 200, 250, 100, 128, 9, 9, 9, 9];
+        let info = info(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR, 3, 1, 16);
+        let shape = Shape::read(&info, &data).unwrap();
+        assert_eq!(drawn(&shape), [GREY, [0, 0, 0, 255], [150, 200, 150, 255], GREY]);
+    }
+
+    #[test]
+    fn a_masked_pointer_replaces_or_inverts() {
+        let data = [1, 2, 3, 0, 255, 255, 255, 255, 0, 0, 0, 255];
+        let info = info(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR, 3, 1, 12);
+        let shape = Shape::read(&info, &data).unwrap();
+        assert_eq!(drawn(&shape), [[1, 2, 3, 255], [155, 105, 55, 255], GREY, GREY]);
+    }
+}
