@@ -8,7 +8,10 @@ import {
     Segmented, Select, SliderBar, Field, Notice, Sheet
 } from "@rw/controls.slint";
 
-export enum SheetKind { none, add-pcs, rename, regroup, remove, settings, action-log, about, message }
+export enum SheetKind {
+    none, add-pcs, rename, regroup, remove, settings, action-log, about, message,
+    eyes-up, write, ask, sent, keys
+}
 
 export struct FoundPc {
     name: string,
