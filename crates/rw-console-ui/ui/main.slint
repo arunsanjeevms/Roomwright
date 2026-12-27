@@ -94,9 +94,10 @@ export component MainWindow inherits Window {
     callback add-address(address: string);
     callback search-network;
     callback tidy-plan;
+    callback open-practice;
     callback quit;
 
-    title: "Roomwright";
+    title: root.practice ? @tr("Practice class - Roomwright") : "Roomwright";
     icon: Icons.mark;
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -176,6 +177,8 @@ export component MainWindow inherits Window {
 
         Menu {
             title: @tr("Help");
+            MenuItem { title: @tr("Open a practice class"); enabled: root.free && !root.practice; activated => { root.open-practice(); } }
+            MenuSeparator { }
             MenuItem { title: @tr("About Roomwright"); enabled: root.free; activated => { root.open(SheetKind.about); } }
         }
     }
@@ -323,8 +326,11 @@ export component MainWindow inherits Window {
                         Words { horizontal-alignment: center; text: @tr("Add the student PCs you look after. They appear here when they connect."); }
                         HorizontalLayout {
                             alignment: center;
+                            spacing: 10px;
                             PushButton { text: @tr("Add student PCs"); icon: Icons.plus; tone: Tone.primary; clicked => { root.open(SheetKind.add-pcs); } }
+                            if !root.practice: PushButton { text: @tr("Try a practice class"); icon: Icons.group; clicked => { root.open-practice(); } }
                         }
+                        if !root.practice: Fine { horizontal-alignment: center; text: @tr("The practice class is made up. It runs on this PC only, in a window of its own."); }
                     }
                 }
 
@@ -403,8 +409,8 @@ export component MainWindow inherits Window {
                 if root.practice: HorizontalLayout {
                     spacing: 6px;
                     cross-axis-alignment: center;
-                    Glyph { source: Icons.warning; size: 16px; colorize: Theme.orange; }
-                    Fine { text: @tr("Practice mode: disruptive actions are only logged"); font-size: 13px; color: Theme.orange; }
+                    Glyph { source: Icons.group; size: 16px; colorize: Theme.ink; }
+                    Fine { text: @tr("Practice class: these students are made up"); font-size: 13px; color: Theme.ink; }
                 }
 
                 Rectangle { horizontal-stretch: 1; }
