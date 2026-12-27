@@ -42,3 +42,47 @@ pub enum Output {
     /// The output has a new format, which has to be accepted first.
     NewFormat,
 }
+
+impl Transform {
+    pub fn new(class: &GUID) -> std::result::Result<Self, MediaError> {
+        let runtime = Runtime::get()?;
+        // SAFETY: the runtime has set up COM, and the class is an MFT.
+        let transform: Result<IMFTransform> =
+            unsafe { CoCreateInstance(class, None, CLSCTX_INPROC_SERVER) };
+        let create = |transform: IMFTransform| {
+            let settings = transform.cast()?;
+            Ok(Self { runtime, transform, settings, output: None })
+        };
+        transform.and_then(create).map_err(|error: windows::core::Error| {
+            tracing::info!(%error, "Windows' H.264 codec isn't available");
+            MediaError::H264Unavailable
+        })
+    }
+
+    pub fn set(&mut self, setting: &GUID, value: impl Into<VARIANT>) -> Result<()> {
+        // SAFETY: both pointers are valid during the call.
+        unsafe { self.settings.SetValue(setting, &value.into()) }
+    }
+
+    /// A video format to fill in.
+    pub fn video_type(&self, subtype: &GUID) -> Result<IMFMediaType> {
+        let format = self.runtime.media_type()?;
+        // SAFETY: all pointers are valid during the calls.
+        unsafe {
+            format.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+            format.SetGUID(&MF_MT_SUBTYPE, subtype)?;
+        }
+        Ok(format)
+    }
+
+    pub fn set_input(&mut self, format: &IMFMediaType) -> Result<()> {
+        // SAFETY: stream 0 is the only one.
+        unsafe { self.transform.SetInputType(0, format, 0) }
+    }
+
+    pub fn set_output(&mut self, format: &IMFMediaType) -> Result<()> {
+        self.output = None;
+        // SAFETY: stream 0 is the only one.
+        unsafe { self.transform.SetOutputType(0, format, 0) }
+    }
+}
