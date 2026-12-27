@@ -308,3 +308,43 @@ impl SitePolicy {
         self.redirect_target().is_some_and(|target| target.covers(page))
     }
 }
+
+/// Lower case, with single spaces.
+fn simplify(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// Whether `keyword` appears in `text` at the start of a word. Scripts without
+/// capital letters, such as Chinese, may not put spaces between words, so there
+/// it can appear anywhere.
+fn begins_a_word(text: &str, keyword: &str) -> bool {
+    let joins = |c: char| c.is_lowercase() || c.is_ascii_digit();
+    let Some(first) = keyword.chars().next() else {
+        return false;
+    };
+    let mut before = None;
+    text.char_indices().any(|(at, c)| {
+        let mid_word = joins(first) && before.replace(c).is_some_and(joins);
+        !mid_word && text[at..].starts_with(keyword)
+    })
+}
+
+/// Browsers ignore every entry after this many, in each of their two lists.
+const MAX_BROWSER_ENTRIES: usize = 1000;
+
+/// Entries for the `URLBlocklist` and `URLAllowlist` policies, which Chrome,
+/// Edge and other browsers built on Chromium enforce themselves.
+///
+/// They are rougher than [`SitePolicy::check_url`] and don't replace it.
+/// Browsers compare paths as plain text, so there `/games` also covers
+/// `/gamesworld` and misses `/Games`. They can't look for keywords at all.
+///
+/// The entry `*` may block the browser's own new tab page too. Its address
+/// differs between browsers, so whoever writes the policy has to allow it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrowserLists {
+    pub block: Vec<String>,
+    pub allow: Vec<String>,
+    /// How many patterns, counted from the end of the list, didn't fit.
+    pub dropped: usize,
+}
