@@ -349,4 +349,51 @@ impl Board {
             let _ = agent.out.send(message);
         }
     }
+
+    fn pass_on(&mut self, order: Order) {
+        match order {
+            Order::Attach { session, viewer, port } => {
+                let (pictures, delivery) = self.delivery(session, &port);
+                let known = Known {
+                    viewer: viewer.clone(),
+                    port,
+                    pictures,
+                    delivery,
+                    wall: None,
+                    views: HashMap::new(),
+                    hold: Hold::default(),
+                };
+                self.sessions.insert(session, known);
+                self.tell(ToAgent::Attach { session, viewer });
+            }
+            Order::Detach(session) => {
+                self.sessions.remove(&session);
+                self.tell(ToAgent::Detach(session));
+            }
+            Order::Input { session, event } => self.tell(ToAgent::Input { session, event }),
+            Order::Run { session, command, reply } => self.run(session, command, reply),
+            // The student's windows belong to the agent.
+            Order::Student(_) => {}
+        }
+    }
+
+    fn run(&mut self, session: SessionId, command: Command, reply: Answering) {
+        let lasting = self.remember(session, &command);
+        if self.agent.is_none() {
+            // It happens as soon as someone signs in.
+            let _ = reply.send(if lasting { Ok(Reply::Done) } else { Err(Refusal::NoUser) });
+            return;
+        }
+        match SealedCommand::new(&command) {
+            Ok(command) => {
+                let id = self.next;
+                self.next = self.next.wrapping_add(1);
+                self.waiting.insert(id, reply);
+                self.tell(ToAgent::Run { id, session, command });
+            }
+            Err(error) => {
+                let _ = reply.send(Err(Refusal::Failed(error.to_string())));
+            }
+        }
+    }
 }
