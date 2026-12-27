@@ -57,7 +57,12 @@ export component DeskTile inherits Rectangle {
 
     accessible-role: list-item;
     accessible-label: root.desk.name;
-    accessible-description: States.label(root.desk.state) + (root.desk.hand ? ". " + @tr("Hand up") : "") + (root.desk.note != "" ? ". " + root.desk.note : "");
+    accessible-description: States.label(root.desk.state)
+        + (root.desk.hand ? ". " + @tr("Hand up") : "")
+        + (root.desk.controlled ? ". " + @tr("Being helped") : "")
+        + (root.desk.eyes-up ? ". " + @tr("Eyes up") : "")
+        + (root.desk.locked ? ". " + @tr("Locked") : "")
+        + (root.desk.note != "" ? ". " + root.desk.note : "");
     accessible-item-selectable: true;
     accessible-item-selected: root.desk.selected;
     accessible-action-default => { root.pressed(false, false); }
