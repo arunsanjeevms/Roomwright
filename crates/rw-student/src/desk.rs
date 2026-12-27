@@ -158,12 +158,21 @@ fn closing() -> Refusal {
     Refusal::Failed("the student session is closing".into())
 }
 
+/// What a stream of this screen is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Wall,
+    CloseUp,
+    /// To be shown to other students.
+    Class,
+}
+
 struct Stream {
     task: JoinHandle<()>,
     refresh: Arc<Notify>,
     monitor: MonitorChoice,
     interval: Duration,
-    close_up: bool,
+    purpose: Purpose,
 }
 
 impl Drop for Stream {
@@ -454,17 +463,16 @@ impl Desk {
         match command {
             LookCommand::WatchWall(options) => {
                 let interval = Duration::from_millis(u64::from(options.interval_ms));
-                self.open(session, options.stream, options.monitor, interval, false, |s, p, r| {
-                    tokio::spawn(streams::wall(options, s, p, r))
-                })
+                let wanted = (options.stream, options.monitor, interval, Purpose::Wall);
+                self.open(session, wanted, |s, p, r| tokio::spawn(streams::wall(options, s, p, r)))
             }
             LookCommand::OpenView(options) => {
                 let interval = Duration::from_secs(1) / u32::from(options.max_fps.max(1));
-                self.open(session, options.stream, options.monitor, interval, true, |s, p, r| {
-                    tokio::spawn(streams::view(options, s, p, r))
-                })
+                let purpose = if options.for_class { Purpose::Class } else { Purpose::CloseUp };
+                let wanted = (options.stream, options.monitor, interval, purpose);
+                self.open(session, wanted, |s, p, r| tokio::spawn(streams::view(options, s, p, r)))
             }
-            LookCommand::StopWall => self.close(session, |stream| !stream.close_up),
+            LookCommand::StopWall => self.close(session, |stream| stream.purpose == Purpose::Wall),
             LookCommand::CloseView(id) => {
                 self.attached(session)?.streams.remove(&id);
                 Ok(Reply::Done)
@@ -483,10 +491,7 @@ impl Desk {
     fn open(
         &mut self,
         session: SessionId,
-        id: StreamId,
-        monitor: MonitorChoice,
-        interval: Duration,
-        close_up: bool,
+        (id, monitor, interval, purpose): (StreamId, MonitorChoice, Duration, Purpose),
         spawn: impl FnOnce(
             watch::Receiver<streams::Shot>,
             Arc<dyn ConsolePort>,
@@ -500,7 +505,7 @@ impl Desk {
             .or_insert_with(|| Hub::start(Arc::clone(&self.platform), monitor));
         let refresh = Arc::new(Notify::new());
         let task = spawn(hub.shots(), port, Arc::clone(&refresh));
-        let stream = Stream { task, refresh, monitor, interval, close_up };
+        let stream = Stream { task, refresh, monitor, interval, purpose };
         self.attached(session)?.streams.insert(id, stream);
         Ok(Reply::Done)
     }
@@ -565,10 +570,16 @@ impl Desk {
             names.dedup();
             names
         };
+        let used_for = |purpose| {
+            names(&move |console: &Attached| {
+                console.streams.values().any(|stream| stream.purpose == purpose)
+            })
+        };
         let watching = Watching {
             connected: names(&|_| true),
-            on_wall: names(&|a| a.streams.values().any(|s| !s.close_up)),
-            close_up: names(&|a| a.streams.values().any(|s| s.close_up)),
+            on_wall: used_for(Purpose::Wall),
+            close_up: used_for(Purpose::CloseUp),
+            for_class: used_for(Purpose::Class),
             control: self.control.and_then(|(holder, _)| {
                 self.attached.get(&holder).map(|console| console.viewer.name.clone())
             }),
