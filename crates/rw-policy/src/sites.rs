@@ -135,3 +135,49 @@ fn check_name(name: &str) -> Result<(), SitePatternError> {
         Ok(())
     }
 }
+
+/// Whether this is an ending that unrelated websites share, such as `com` or
+/// `co.uk`. The full list of those is long and keeps changing, so this only
+/// knows the kinds that people are likely to type.
+fn is_shared_ending(name: &str) -> bool {
+    const SECOND_LEVELS: [&str; 14] = [
+        "ac", "co", "com", "edu", "go", "gob", "gouv", "gov", "mil", "ne", "net", "or", "org",
+        "sch",
+    ];
+    match name.split_once('.') {
+        None => name != "localhost",
+        Some((second, country)) => country.len() == 2 && SECOND_LEVELS.contains(&second),
+    }
+}
+
+impl fmt::Display for SitePattern {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl TryFrom<String> for SitePattern {
+    type Error = SitePatternError;
+
+    fn try_from(text: String) -> Result<Self, SitePatternError> {
+        Self::parse(&text)
+    }
+}
+
+impl From<SitePattern> for String {
+    fn from(pattern: SitePattern) -> Self {
+        pattern.to_string()
+    }
+}
+
+/// What happens to a page that is blocked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OnBlock {
+    /// Shows the student this message.
+    ShowNotice(String),
+    /// Opens this address instead. That page and anything below it always stay
+    /// open, or the browser would be sent round in circles.
+    Redirect(String),
+    CloseTab,
+}
