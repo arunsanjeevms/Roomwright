@@ -51,7 +51,7 @@ impl Teacher {
     pub async fn resume(folder: TempDir, identity: Identity, listen: Option<SocketAddr>) -> Self {
         let (send, pictures) = mpsc::unbounded_channel();
         let config = ConsoleConfig { folder: folder.path().into(), listen };
-        let media = Arc::new(move |pc, packet| drop(send.send((pc, packet))));
+        let media = Arc::new(move |pc, _, packet| drop(send.send((pc, packet))));
         let (console, events) = Console::start(config, identity, media).await.unwrap();
         let handle = console.handle();
         Self { console, handle, events, pictures, folder }
@@ -79,7 +79,10 @@ impl Teacher {
     }
 
     pub async fn wait_for_link(&mut self, pc: PublicKey, wanted: LinkState) {
-        let is_it = |event: &ConsoleEvent| *event == ConsoleEvent::Link { pc, state: wanted };
+        let is_it = |event: &ConsoleEvent| {
+            matches!(event, ConsoleEvent::Link { pc: whose, state, .. }
+                if *whose == pc && *state == wanted)
+        };
         self.wait_for(&format!("{wanted:?}"), is_it).await;
     }
 
