@@ -163,3 +163,38 @@ impl WeeklyWindow {
 pub struct WeeklySchedule {
     pub windows: Vec<WeeklyWindow>,
 }
+
+impl WeeklySchedule {
+    pub fn is_active(&self, day: Weekday, minute: MinuteOfDay) -> bool {
+        self.is_active_at(minute_of_week(day, minute))
+    }
+
+    /// How long until [`is_active`](Self::is_active) gives another answer, or
+    /// `None` if it never does.
+    pub fn minutes_until_change(&self, day: Weekday, minute: MinuteOfDay) -> Option<u32> {
+        let now = minute_of_week(day, minute);
+        let is_active = self.is_active_at(now);
+        // Only the edge of a window can change the answer, but not every edge
+        // does, because windows may touch or overlap.
+        self.windows
+            .iter()
+            .flat_map(|window| window.openings().flat_map(|at| [at, at + window.length()]))
+            .filter(|&edge| self.is_active_at(edge) != is_active)
+            .map(|edge| minutes_until(now, edge))
+            .min()
+    }
+
+    fn is_active_at(&self, minute: u32) -> bool {
+        self.windows.iter().any(|window| window.contains(minute))
+    }
+}
+
+fn minute_of_week(day: Weekday, minute: MinuteOfDay) -> u32 {
+    day as u32 * MINUTES_PER_DAY + u32::from(minute.0)
+}
+
+/// How long after `from` the week next reaches `to`. Sunday night leads to
+/// Monday morning.
+fn minutes_until(from: u32, to: u32) -> u32 {
+    (to + MINUTES_PER_WEEK - from) % MINUTES_PER_WEEK
+}
