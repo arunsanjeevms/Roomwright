@@ -518,3 +518,22 @@ impl Board {
         }
     }
 }
+
+/// Sends pictures to one console, and tells the agent whenever there is room for
+/// another. A slow console then never holds up the others.
+async fn deliver(
+    session: SessionId,
+    port: Arc<dyn ConsolePort>,
+    mut waiting: mpsc::UnboundedReceiver<MediaPacket>,
+    agent: Option<mpsc::UnboundedSender<ToAgent>>,
+) {
+    while let Some(packet) = waiting.recv().await {
+        while !port.has_room() {
+            tokio::time::sleep(Duration::from_millis(4)).await;
+        }
+        port.send_media(packet);
+        if let Some(agent) = &agent {
+            let _ = agent.send(ToAgent::Room(session));
+        }
+    }
+}
