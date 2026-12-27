@@ -11,9 +11,9 @@ export const measured = {
   lock: 2.5,
   question: 1.9,
   /** Percent of the whole processor, and megabytes. */
-  processor: 0.1,
+  processor: 0.2,
   memory: 21,
-  student: { processor: 0.03, memory: 8 },
+  student: { processor: 0.08, memory: 8 },
 };
 
 export const release = { version: "0.1.0", size: "28 MB" };
