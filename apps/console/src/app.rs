@@ -93,3 +93,44 @@ impl Mailbox {
         std::mem::take(&mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
+
+/// Asks the person where to save a file. Calls back from any thread, with
+/// `None` if they changed their mind.
+pub type AskWhere = Box<dyn Fn(String, Box<dyn FnOnce(Option<PathBuf>) + Send>)>;
+
+/// What the app needs from the PC it runs on, so that tests can stand in.
+pub struct Surroundings {
+    pub ask_where: AskWhere,
+    /// Where to look for PCs: usually every network's broadcast address.
+    pub search_targets: Box<dyn Fn() -> Vec<SocketAddr>>,
+    /// The names and addresses under which student PCs can reach this one.
+    pub own_addresses: Box<dyn Fn() -> Vec<String>>,
+    /// Where saved pictures go unless the settings say otherwise.
+    pub picture_folder: PathBuf,
+    pub zone: TimeZone,
+}
+
+pub struct App {
+    pub(crate) window: MainWindow,
+    pub(crate) console: ConsoleHandle,
+    pub(crate) mailbox: Mailbox,
+    pub(crate) room: RefCell<Room>,
+    look: RefCell<Option<Look>>,
+    pictures: Pictures,
+    around: Surroundings,
+    runtime: Handle,
+
+    images: RefCell<HashMap<PublicKey, Image>>,
+    /// The board pictures asked for right now.
+    walls: RefCell<HashMap<PublicKey, WallOptions>>,
+    /// PCs that have been seen connected, to greet only new ones.
+    known: RefCell<HashSet<PublicKey>>,
+    group_choices: RefCell<Vec<Vec<String>>>,
+    desks: Rc<VecModel<DeskView>>,
+    needs: Rc<VecModel<NeedView>>,
+    was_minimized: Cell<bool>,
+
+    view_timer: Timer,
+    toast_timer: Timer,
+    clock_timer: Timer,
+}
