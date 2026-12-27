@@ -163,4 +163,24 @@ impl Node {
         }
         Ok(Self { shared, address, tasks })
     }
+
+    pub fn address(&self) -> SocketAddr {
+        self.address
+    }
+
+    pub fn public_key(&self) -> PublicKey {
+        self.shared.identity.public()
+    }
+
+    /// Ends every connection, stops accepting new ones, and waits until
+    /// everything is written to disk.
+    pub async fn stop(mut self) {
+        for (_, sender) in self.shared.active().values() {
+            sender.close();
+        }
+        self.tasks.shutdown().await;
+        let whole = Arc::downgrade(&self.shared.whole);
+        drop(self);
+        released(whole).await;
+    }
 }
