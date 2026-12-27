@@ -451,4 +451,44 @@ impl Room {
         }
         Some(at.area(next, self.desks[self.shown[next]].place))
     }
+
+    /// The closest desk in a direction. Being off to the side counts double, so
+    /// moving right prefers the same row.
+    fn nearest(&self, from: usize, direction: Direction) -> Option<usize> {
+        let start = self.desks[self.shown[from]].place;
+        let cost = |place: Place| {
+            let (dx, dy) = (place.x - start.x, place.y - start.y);
+            let (ahead, aside) = match direction {
+                Direction::Left => (-dx, dy),
+                Direction::Right => (dx, dy),
+                Direction::Up => (-dy, dx),
+                _ => (dy, dx),
+            };
+            (ahead > 0.1).then_some(ahead + 2.0 * aside.abs())
+        };
+        self.shown()
+            .enumerate()
+            .filter_map(|(index, desk)| Some((index, cost(desk.place)?)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(index, _)| index)
+    }
+
+    /// Moves the chosen desks and returns every place to save. All desks get
+    /// one, so nobody jumps when a new PC joins.
+    pub fn move_chosen(&mut self, dx: f32, dy: f32) -> Vec<(PublicKey, Place)> {
+        let snap = |value: f32| (value * 4.0).round() / 4.0;
+        for desk in &mut self.desks {
+            if self.chosen.contains(&desk.pc.key) {
+                desk.place = Place { x: snap(desk.place.x + dx), y: snap(desk.place.y + dy) };
+            }
+        }
+        // Keep the plan against the top left corner.
+        let least = |axis: fn(&Desk) -> f32| self.desks.iter().map(axis).fold(0.0, f32::min);
+        let (left, top) = (least(|d| d.place.x), least(|d| d.place.y));
+        for desk in &mut self.desks {
+            desk.place = Place { x: desk.place.x - left, y: desk.place.y - top };
+        }
+        self.refilter();
+        self.places()
+    }
 }
