@@ -180,3 +180,35 @@ fn prompt_path() -> Option<String> {
         .contains(&length)
         .then(|| format!(r"{}\{PROMPT_PROGRAM}", String::from_utf16_lossy(&folder[..length])))
 }
+
+fn program_path(process: u32) -> Result<String> {
+    let mut path = [0u16; LONGEST_PATH];
+    let mut length = LONGEST_PATH as u32;
+    // SAFETY: a new handle is owned from the start. The buffer has `length` places,
+    // and Windows changes that to how many it used.
+    unsafe {
+        let process = Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process)?);
+        let path = PWSTR(path.as_mut_ptr());
+        QueryFullProcessImageNameW(*process, PROCESS_NAME_WIN32, path, &mut length)?;
+    }
+    Ok(super::text(&path[..length as usize]))
+}
+
+/// Looks a process up in the list of all, which needs no rights to the process.
+fn program_name(process: u32) -> Result<Option<String>> {
+    let size = size_of::<PROCESSENTRY32W>() as u32;
+    let mut entry = PROCESSENTRY32W { dwSize: size, ..Default::default() };
+    // SAFETY: a new handle is owned from the start, and `dwSize` tells Windows how
+    // long the entry is.
+    unsafe {
+        let list = Owned::new(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?);
+        let mut found = Process32FirstW(*list, &mut entry);
+        while found.is_ok() {
+            if entry.th32ProcessID == process {
+                return Ok(Some(super::text(&entry.szExeFile)));
+            }
+            found = Process32NextW(*list, &mut entry);
+        }
+    }
+    Ok(None)
+}
