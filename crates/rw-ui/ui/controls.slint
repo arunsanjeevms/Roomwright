@@ -643,3 +643,58 @@ export component Segmented {
 
     if keys.has-focus: FocusRing { }
 }
+
+// One choice from a longer list.
+export component Select {
+    in property <[string]> options;
+    in-out property <int> current;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback chosen(index: int);
+    forward-focus: keys;
+
+    property <length> option-height: 32px;
+
+    min-width: 130px;
+    height: 34px;
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-value: root.options[root.current];
+    accessible-enabled: root.enabled;
+    accessible-expandable: true;
+    accessible-expanded: list.is-open;
+    accessible-action-expand => { list.show(); }
+    accessible-action-default => { list.show(); }
+
+    function pick(index: int) {
+        if (index >= 0 && index < root.options.length && index != root.current) {
+            root.current = index;
+            root.chosen(index);
+        }
+    }
+
+    FieldBox {
+        active: keys.has-focus;
+        enabled: root.enabled;
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+        cross-axis-alignment: center;
+
+        Words {
+            horizontal-stretch: 1;
+            text: root.options[root.current];
+            color: root.enabled ? Theme.ink : Theme.soft;
+            overflow: elide;
+        }
+
+        Glyph {
+            source: Icons.chevron-down;
+            size: 14px;
+            colorize: Theme.soft;
+        }
+    }
+}
