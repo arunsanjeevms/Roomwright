@@ -36,3 +36,32 @@ pub struct GdiCapture {
     opened: Instant,
     looked: Option<Instant>,
 }
+
+impl GdiCapture {
+    pub fn open(monitor: &MonitorInfo) -> Result<Self> {
+        Ok(Self {
+            monitor: monitor.clone(),
+            bitmap: Bitmap::new(monitor.width, monitor.height)?,
+            picture: Vec::new(),
+            opened: Instant::now(),
+            looked: None,
+        })
+    }
+
+    fn copy_screen(&mut self) -> Result<()> {
+        let MonitorInfo { left, top, width, height, .. } = self.monitor;
+        let screen = ScreenDc::get()?;
+        let canvas = self.bitmap.canvas()?;
+        // SAFETY: both contexts are valid until the end of this function.
+        unsafe {
+            let (width, height) = (width as i32, height as i32);
+            BitBlt(canvas.context, 0, 0, width, height, Some(screen.0), left, top, SRCCOPY)?;
+        }
+        // The pointer belongs to some other program and can vanish at any moment.
+        // That is no reason to go without a picture.
+        if let Ok(Some(cursor)) = Cursor::now() {
+            _ = cursor.draw(&canvas, (left, top));
+        }
+        Ok(())
+    }
+}
