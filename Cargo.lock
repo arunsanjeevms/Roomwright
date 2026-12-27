@@ -4598,6 +4598,7 @@ dependencies = [
 name = "rw-console"
 version = "0.2.0"
 dependencies = [
+ "bytes",
  "jiff",
  "rw-link",
  "rw-media",
