@@ -1,0 +1,15 @@
+[package]
+name = "dlltool"
+description = "Writes GNU import libraries without needing an assembler."
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+implib = "0"
+
+[profile.release]
+opt-level = 1
+
+# Kept apart from the main workspace, because that can't build without this.
+[workspace]
