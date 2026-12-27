@@ -119,3 +119,30 @@ impl H264Decoder {
         self.transform.set_output(&format).during("decoding")
     }
 }
+
+fn configure(transform: &mut Transform, (width, height): (u32, u32)) -> WindowsResult<()> {
+    // The encoder takes a yes or no here, but the decoder insists on a number.
+    transform.set(&CODECAPI_AVLowLatencyMode, 1u32)?;
+    let input = transform.video_type(&MFVideoFormat_H264)?;
+    // SAFETY: all pointers are valid during the calls.
+    unsafe {
+        input.SetUINT64(&MF_MT_FRAME_SIZE, pair(width, height))?;
+        input.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+    }
+    transform.set_input(&input)
+}
+
+fn is_nv12(format: &IMFMediaType) -> bool {
+    // SAFETY: the pointer is valid during the call.
+    unsafe { format.GetGUID(&MF_MT_SUBTYPE) }.is_ok_and(|subtype| subtype == MFVideoFormat_NV12)
+}
+
+fn frame_size(format: &IMFMediaType) -> WindowsResult<(u32, u32)> {
+    // SAFETY: the pointer is valid during the call.
+    let size = unsafe { format.GetUINT64(&MF_MT_FRAME_SIZE)? };
+    Ok(((size >> 32) as u32, size as u32))
+}
+
+pub fn is_supported() -> bool {
+    H264Decoder::new(640, 360).is_ok()
+}
