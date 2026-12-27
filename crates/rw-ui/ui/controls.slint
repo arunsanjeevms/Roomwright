@@ -434,3 +434,67 @@ export component TextArea {
         }
     }
 }
+
+export component CheckRow {
+    in property <string> text;
+    in property <string> note;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(checked: bool);
+    forward-focus: press;
+
+    min-height: 30px;
+    vertical-stretch: 0;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-label: root.text;
+    accessible-description: root.note;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { press.clicked(); }
+
+    HorizontalLayout {
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: start;
+            padding-top: 1px;
+
+            box := Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 4px;
+                border-width: root.checked ? 0px : 1.5px;
+                border-color: Theme.edge;
+                background: root.checked ? (root.enabled ? Theme.blue : Theme.edge) : Theme.panel;
+
+                if root.checked: Glyph {
+                    source: Icons.check;
+                    size: 16px;
+                    colorize: Theme.on-marker;
+                }
+
+                if press.focused: FocusRing { radius: 4px; }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+
+            Words {
+                min-height: 22px;
+                text: root.text;
+                color: root.enabled ? Theme.ink : Theme.soft;
+                wrap: word-wrap;
+            }
+
+            if root.note != "": Fine {
+                text: root.note;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
