@@ -74,4 +74,56 @@ impl TestPattern {
     pub fn step(&self) -> u64 {
         self.clock.step()
     }
+
+    /// Draws one step. The same step always gives the same picture.
+    pub fn frame_at(&self, step: u64) -> Frame {
+        let mut frame = Frame {
+            width: self.width,
+            height: self.height,
+            pixels: vec![255; self.width as usize * self.height as usize * crate::BYTES_PER_PIXEL],
+        };
+        self.draw_background(&mut frame);
+        for index in 0..WINDOWS {
+            self.draw_window(&mut frame, index, step);
+        }
+        self.draw_seed(&mut frame);
+        self.draw_taskbar(&mut frame, step);
+        frame
+    }
+
+    /// Steps around the colour wheel by the golden angle, which keeps even
+    /// neighbouring seeds far apart.
+    fn hue(&self) -> f32 {
+        (f64::from(self.seed) * 137.507_764 % 360.0) as f32
+    }
+
+    fn draw_background(&self, frame: &mut Frame) {
+        let bands = self.height.min(48);
+        let edge = |band| (u64::from(self.height) * u64::from(band) / u64::from(bands)) as u32;
+        for band in 0..bands {
+            let shade = 0.75 - 0.35 * band as f32 / bands as f32;
+            let (top, bottom) = (edge(band), edge(band + 1));
+            let colour = hsv(self.hue(), 0.55, shade);
+            Painter(frame).rect(0, top, self.width, bottom - top, colour);
+        }
+    }
+
+    fn draw_window(&self, frame: &mut Frame, index: u64, step: u64) {
+        let mut random = Random(u64::from(self.seed) << 8 | index);
+        let width = random.share(self.width, 24..40);
+        let height = random.share(self.height, 24..40);
+        let left = random.bounce(self.width - width, step);
+        let top = random.bounce(self.height - height, step);
+        let title = (height / 9).max(1);
+        let accent = hsv((self.hue() + 60.0 * (index + 1) as f32) % 360.0, 0.6, 0.6);
+
+        let mut painter = Painter(frame);
+        painter.rect(left, top, width, height, [244, 244, 244, 255]);
+        painter.rect(left, top, width, title, accent);
+        for line in 0..6 {
+            let length = random.share(width, 35..85);
+            let y = top + title * 2 + line * title;
+            painter.rect(left + width / 12, y, length, (title / 2).max(1), [92, 84, 80, 255]);
+        }
+    }
 }
