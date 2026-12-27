@@ -92,3 +92,55 @@ fn a_new_frame_size_starts_a_new_stream() {
         assert!(!encode(&mut encoder, &frame, false).0);
     }
 }
+
+#[test]
+fn the_bitrate_can_change_on_the_way() {
+    if !is_supported() {
+        return;
+    }
+    // Noise is as hard to compress as it gets, so the bitrate decides.
+    let mut seed = 1u32;
+    let mut noise = || {
+        let mut frame = Frame::filled(SIZE.0, SIZE.1, [0, 0, 0, 255]).unwrap();
+        for pixel in frame.pixels.chunks_exact_mut(4) {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            pixel[..3].fill((seed >> 24) as u8);
+        }
+        frame
+    };
+    let mut encoder = H264Encoder::new(H264Settings { bitrate: 8_000_000, ..SETTINGS });
+    let mut bytes = |encoder: &mut H264Encoder| -> usize {
+        (0..30).map(|_| encode(encoder, &noise(), false).1.len()).skip(15).sum()
+    };
+    let high = bytes(&mut encoder);
+    encoder.set_bitrate(1_000_000);
+    let low = bytes(&mut encoder);
+    assert!(low * 3 < high, "{high} bytes became {low}");
+}
+
+/// The size is known before a picture is asked for, so a small packet can't claim
+/// a huge amount of memory for it.
+#[test]
+fn a_stream_of_another_size_is_refused() {
+    if !is_supported() {
+        return;
+    }
+    let (_, packets) = stream(1, &[]);
+    for (width, height) in [(1920, 1080), (160, 90), (320, 240)] {
+        let result = H264Decoder::new(width, height).unwrap().decode(&packets[0]);
+        assert!(matches!(result, Err(MediaError::WrongSize { .. })), "{result:?}");
+    }
+}
+
+#[test]
+fn a_size_no_codec_can_handle_is_an_error() {
+    if !is_supported() {
+        return;
+    }
+    assert!(H264Decoder::new(60_000, 60_000).is_err());
+    let wide = Frame::filled(20_000, 64, [0, 0, 0, 255]).unwrap();
+    let mut encoder = H264Encoder::new(SETTINGS);
+    assert!(encoder.encode(&wide, false).is_err());
+    let fine = Frame::filled(64, 64, [0, 0, 0, 255]).unwrap();
+    assert!(encoder.encode(&fine, false).unwrap().is_some(), "it recovers");
+}
