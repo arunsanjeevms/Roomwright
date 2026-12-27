@@ -332,4 +332,20 @@ impl App {
         let keep = self.window.get_arranging();
         self.with_desk(id, |room, key| room.press(key, control, shift, keep, &at));
     }
+
+    fn desks_moved(&self, dx: f32, dy: f32) {
+        let places = self.change_room(|room| room.move_chosen(dx, dy));
+        self.save_places(&places);
+    }
+
+    fn save_places(&self, places: &[(PublicKey, Place)]) {
+        self.change_settings(|settings| {
+            for pc in &mut settings.pcs {
+                if let Some((_, place)) = places.iter().find(|(key, _)| *key == pc.key) {
+                    pc.place = Some(*place);
+                }
+            }
+        });
+        self.view_changed();
+    }
 }
