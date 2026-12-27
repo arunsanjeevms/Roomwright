@@ -10,6 +10,7 @@ export enum BannerKind { looking, control, locked }
 export component BannerWindow inherits Window {
     in property <string> text;
     in property <BannerKind> kind;
+    out property <length> wanted-width: strip.preferred-width;
 
     title: @tr("Roomwright");
     icon: Icons.mark;
