@@ -273,3 +273,37 @@ component FieldBox inherits Rectangle {
     border-color: root.wrong ? Theme.red : root.active ? Theme.blue : Theme.edge;
     background: root.enabled ? Theme.panel : Theme.sunken;
 }
+
+export component TextField {
+    in-out property <string> text <=> input.text;
+    in property <string> label;
+    in property <string> placeholder;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in property <bool> secret;
+    in property <bool> wrong;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(text: string);
+    callback accepted(text: string);
+    callback cancelled;
+    forward-focus: input;
+
+    public function select-all() {
+        input.select-all();
+    }
+
+    min-width: 120px;
+    height: 34px;
+    accessible-role: text-input;
+    accessible-label: root.label;
+    accessible-value <=> root.text;
+    accessible-placeholder-text: root.placeholder;
+    accessible-enabled: root.enabled;
+    accessible-action-set-value(value) => { root.text = value; root.edited(value); }
+
+    FieldBox {
+        active: input.has-focus;
+        enabled: root.enabled;
+        wrong: root.wrong;
+    }
+}
