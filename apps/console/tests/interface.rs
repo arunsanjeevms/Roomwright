@@ -13,13 +13,13 @@ use std::{
 use i_slint_backend_testing::ElementHandle;
 use jiff::{Timestamp, tz::TimeZone};
 use roomwright_console::{
-    app::{App, Mailbox, Surroundings},
+    app::{App, Mailbox, OpenPractice, Surroundings},
     pictures::Pictures,
     ui::{DeskState, DeskView, SheetKind},
 };
-use rw_console::{Console, ConsoleConfig, ConsoleHandle, ConsoleSettings};
+use rw_console::{Console, ConsoleConfig, ConsoleHandle, ConsoleSettings, KnownPc, Place};
 use rw_link::{EnrolmentFile, Identity, discover};
-use rw_proto::{Capabilities, Role, ScreenState};
+use rw_proto::{Capabilities, PublicKey, Role, ScreenState};
 use rw_store::SettingsFile;
 use rw_student::{Desk, Node, NodeConfig, SimulatedPc, StudentSettings, Watching};
 use rw_ui::offscreen::{Actor, Stage};
@@ -58,10 +58,16 @@ struct Teacher {
 
 impl Teacher {
     fn new() -> Self {
+        Self::open(Vec::new(), false)
+    }
+
+    /// With PCs from an earlier lesson, or in the practice class.
+    fn open(pcs: Vec<KnownPc>, practice: bool) -> Self {
         let folder = TempDir::new().unwrap();
         SettingsFile::new(folder.path().join("console.toml"))
             .save(&ConsoleSettings {
                 display_name: "Ms Okonkwo".into(),
+                pcs,
                 ..ConsoleSettings::default()
             })
             .unwrap();
@@ -91,13 +97,13 @@ impl Teacher {
             }),
             own_addresses: Box::new(|| vec!["127.0.0.1".into()]),
             picture_folder: folder.path().join("Pictures"),
-            open_practice: Some(Box::new({
+            open_practice: (!practice).then(|| -> OpenPractice {
                 let opened = Rc::clone(&practice_opened);
-                move || {
+                Box::new(move || {
                     opened.set(opened.get() + 1);
                     Ok(())
-                }
-            })),
+                })
+            }),
             zone: TimeZone::UTC,
         };
         let handle = runtime.handle().clone();
@@ -583,4 +589,35 @@ fn an_empty_room_offers_a_practice_class() {
     let teacher = Teacher::new();
     teacher.click("Try a practice class");
     assert_eq!(teacher.practice_opened.get(), 1);
+}
+
+/// Opens a room of 40 desks, which is too many for the usual size of a desk.
+fn everyone_is_in_view_at_the_start(practice: bool) -> bool {
+    let pc = |index: u8| KnownPc {
+        key: PublicKey([index + 1; 32]),
+        name: format!("LAB-{index:02}"),
+        nickname: None,
+        address: None,
+        group: Vec::new(),
+        place: Some(Place { x: f32::from(index % 8), y: f32::from(index / 8) }),
+    };
+    let teacher = Teacher::open((0..40).map(pc).collect(), practice);
+    for _ in 0..5 {
+        teacher.breathe();
+    }
+    let window = teacher.app.window();
+    let bottom = window.get_plan_height() * window.get_step_y() + window.get_board_head();
+    let fits = bottom < window.get_visible_height();
+    teacher.close();
+    fits
+}
+
+#[test]
+fn the_practice_class_starts_with_everyone_in_view() {
+    assert!(everyone_is_in_view_at_the_start(true));
+}
+
+#[test]
+fn a_real_room_keeps_the_size_the_teacher_chose() {
+    assert!(!everyone_is_in_view_at_the_start(false));
 }
