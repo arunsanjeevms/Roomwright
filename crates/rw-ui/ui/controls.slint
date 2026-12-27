@@ -551,3 +551,32 @@ export component ToggleSwitch {
 
     if press.focused: FocusRing { radius: root.height / 2; }
 }
+
+// Two to four choices, all visible.
+export component Segmented {
+    in property <[string]> options;
+    in property <[image]> icons;
+    in-out property <int> current;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback chosen(index: int);
+    forward-focus: keys;
+
+    height: 34px;
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    accessible-role: radio-group;
+    accessible-label: root.label;
+
+    function pick(index: int) {
+        if (root.enabled && index != root.current && index >= 0 && index < root.options.length) {
+            root.current = index;
+            root.chosen(index);
+        }
+    }
+
+    Rectangle {
+        border-radius: Theme.corner;
+        background: Theme.sunken;
+    }
+}
