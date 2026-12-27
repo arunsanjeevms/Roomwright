@@ -479,3 +479,17 @@ export component AboutSheet inherits Sheet {
         AboutSlint { }
     }
 }
+
+export component MessageSheet inherits Sheet {
+    in property <string> text;
+    sheet-width: 420px;
+
+    Words { text: root.text; wrap: word-wrap; }
+
+    HorizontalLayout {
+        alignment: end;
+        ok := PushButton { text: @tr("OK"); tone: Tone.primary; clicked => { root.closed(); } }
+    }
+
+    init => { ok.focus(); }
+}
