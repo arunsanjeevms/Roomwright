@@ -300,4 +300,64 @@ impl Desk {
         let settled = self.settle().map_err(Refusal::Failed);
         let _ = reply.send(result.and_then(|done| settled.map(|()| done)));
     }
+
+    fn take_control(
+        &mut self,
+        session: SessionId,
+        monitor: MonitorChoice,
+    ) -> Result<Reply, Refusal> {
+        self.attached(session)?;
+        if let Some((holder, _)) = self.control
+            && holder != session
+            && let Some(other) = self.attached.get(&holder)
+        {
+            let name = &other.viewer.name;
+            return Err(Refusal::Failed(format!("{name} is controlling this PC")));
+        }
+        self.control = Some((session, monitor));
+        Ok(Reply::Done)
+    }
+
+    fn end_control(&mut self, session: SessionId) {
+        if self.control.is_some_and(|(holder, _)| holder == session) {
+            let monitor = self.control.take().map(|(_, monitor)| monitor).unwrap_or_default();
+            self.platform.input(InputEvent::ReleaseAll, monitor);
+        }
+    }
+
+    fn hold(&mut self, session: SessionId, hold: Hold) -> Result<Reply, Refusal> {
+        if hold.eyes_up.as_ref().is_some_and(|text| text.len() > LONGEST_TEXT) {
+            return Err(Refusal::Unsupported);
+        }
+        self.attached(session)?.hold = hold;
+        Ok(Reply::Done)
+    }
+
+    fn talk(&mut self, session: SessionId, command: TalkCommand) -> Result<Reply, Refusal> {
+        let viewer = &self.attached(session)?.viewer;
+        let (owner, from) = (viewer.key, viewer.name.clone());
+        let is_it = |kept: &Kept, id: MessageId| kept.owner == owner && kept.letter.id == id;
+        match command {
+            TalkCommand::Send(letter) => {
+                if !letter.is_valid() {
+                    return Err(Refusal::Unsupported);
+                }
+                let id = letter.id;
+                let kept = Kept { owner, from, letter };
+                if let Some(old) = self.letters.iter_mut().find(|kept| is_it(kept, id)) {
+                    *old = kept;
+                } else if self.letters.iter().filter(|kept| kept.owner == owner).count()
+                    < MOST_LETTERS
+                {
+                    self.letters.push(kept);
+                } else {
+                    let reason = "too many messages are still open on this PC";
+                    return Err(Refusal::Failed(reason.into()));
+                }
+            }
+            TalkCommand::Withdraw(id) => self.letters.retain(|kept| !is_it(kept, id)),
+            TalkCommand::LowerHand => self.raise_hand(false),
+        }
+        Ok(Reply::Done)
+    }
 }
