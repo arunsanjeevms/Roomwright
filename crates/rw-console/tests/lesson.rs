@@ -122,3 +122,51 @@ async fn an_enrolled_pc_joins_shows_its_screen_and_tells_the_student() {
         );
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_console_that_is_not_enrolled_gets_nothing() {
+    let teacher = Teacher::start(None).await;
+    let mut stranger = Teacher::start(None).await;
+    let student = Student::start(1, vec![teacher.enrolment(Role::Teacher).into()]).await;
+
+    let answer = stranger.handle.add_by_address(student.address()).await;
+    assert!(answer.is_err());
+    assert!(stranger.handle.settings().pcs.is_empty());
+    assert!(!stranger.handle.is_online(&student.node.public_key()));
+    assert!(stranger.events.try_recv().is_err(), "it isn't even told the PC's name");
+    assert!(student.pc.watching().connected.is_empty());
+    let look = Command::Look(LookCommand::StopWall);
+    let answer = stranger.handle.request(&student.node.public_key(), look).await;
+    assert_eq!(answer, Err(RequestError::Offline));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pc_with_a_made_up_token_is_refused() {
+    let mut teacher = Teacher::start(None).await;
+    let mut console: EnrolledConsole = teacher.enrolment(Role::Teacher).into();
+    console.token = Some(Token::generate().unwrap());
+    let student = Student::start(4, vec![console]).await;
+
+    let answer = teacher.handle.add_by_address(student.address()).await;
+    assert!(matches!(answer, Err(AddError::NotEnrolled)), "{answer:?}");
+    let refused =
+        |event: &ConsoleEvent| matches!(event, ConsoleEvent::Refused { name } if name == "LAB-04");
+    teacher.wait_for("the refusal", refused).await;
+    assert!(teacher.handle.settings().pcs.is_empty());
+    assert!(student.settings().consoles[0].token.is_some(), "it may still be enrolled properly");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pc_behind_a_firewall_connects_to_the_console() {
+    let mut teacher = Teacher::start(Some(SocketAddr::from(([127, 0, 0, 1], 0)))).await;
+    let mut console: EnrolledConsole = teacher.enrolment(Role::Viewer).into();
+    console.addresses = vec![teacher.handle.listening().unwrap().to_string()];
+    let student = Student::start(5, vec![console]).await;
+
+    let key = student.node.public_key();
+    teacher.wait_for_link(key, LinkState::Online).await;
+    let settings = teacher.handle.settings();
+    assert_eq!(settings.pc(&key).unwrap().address, None, "we can't reach it ourselves");
+    teacher.handle.set_wall(&key, Some(WALL));
+    assert_eq!(teacher.next_picture(WALL.stream).await.0, key);
+}
