@@ -132,3 +132,51 @@ fn session_flags() -> Option<u32> {
     // SAFETY: level 1 is the only kind of data, and the level says it is there.
     Some(unsafe { info.Data.WTSInfoExLevel1.SessionFlags } as u32)
 }
+
+/// A window and the process it belongs to. The process is part of it because
+/// Windows gives the numbers of closed windows to new ones.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Window {
+    handle: isize,
+    process: u32,
+}
+
+impl Window {
+    fn in_front() -> Option<Self> {
+        // SAFETY: the call takes no arguments.
+        Self::identify(unsafe { GetForegroundWindow() })
+    }
+
+    fn identify(window: HWND) -> Option<Self> {
+        let mut process = 0;
+        // SAFETY: `process` is writable. Handles of closed windows are allowed.
+        let thread = unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+        (thread != 0).then_some(Self { handle: window.0 as isize, process })
+    }
+
+    fn is_open(self) -> bool {
+        let window = HWND(self.handle as _);
+        // SAFETY: handles of closed windows are allowed.
+        Self::identify(window) == Some(self) && unsafe { IsWindowVisible(window) }.as_bool()
+    }
+}
+
+/// Whether a process is the prompt that comes with Windows. A student's program of
+/// the same name isn't, or it could be used to hide the screen.
+fn is_administrator_prompt(process: u32) -> bool {
+    match program_path(process) {
+        Ok(path) => prompt_path().is_some_and(|prompt| path.eq_ignore_ascii_case(&prompt)),
+        // The real one refuses to answer ordinary users.
+        Err(_) => program_name(process)
+            .is_ok_and(|name| name.is_some_and(|name| name.eq_ignore_ascii_case(PROMPT_PROGRAM))),
+    }
+}
+
+fn prompt_path() -> Option<String> {
+    let mut folder = [0; LONGEST_PATH];
+    // SAFETY: the buffer is writable for as long as the call takes.
+    let length = unsafe { GetSystemDirectoryW(Some(&mut folder)) } as usize;
+    (1..LONGEST_PATH)
+        .contains(&length)
+        .then(|| format!(r"{}\{PROMPT_PROGRAM}", String::from_utf16_lossy(&folder[..length])))
+}
