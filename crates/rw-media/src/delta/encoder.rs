@@ -188,4 +188,13 @@ mod tests {
             assert!(sent <= whole, "round {round} sent {sent} instead of {whole}");
         }
     }
+
+    #[test]
+    fn a_failed_frame_leaves_the_encoder_as_it_was() {
+        let mut encoder = DeltaEncoder::new();
+        encoder.encode(&desk(), 60, false).unwrap();
+        let broken = Frame { width: 640, height: 360, pixels: vec![0; 7] };
+        assert!(encoder.encode(&broken, 60, false).is_err());
+        assert_eq!(encoder.encode(&desk(), 60, false).unwrap(), None);
+    }
 }
