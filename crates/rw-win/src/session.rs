@@ -122,3 +122,82 @@ impl Drop for Child {
         }
     }
 }
+
+/// Starts a program with pipes for its input and output. With a token it runs
+/// as that user on their desktop, otherwise as this program's own user.
+pub fn start(
+    program: &Path,
+    arguments: &[&str],
+    user: Option<&UserToken>,
+) -> Result<Child, WinError> {
+    let (their_input, our_input) = pipe()?;
+    let (our_output, their_output) = pipe()?;
+    // Only these two are passed on, and nothing else this program has open.
+    let passed_on = [HANDLE(their_input.as_raw_handle()), HANDLE(their_output.as_raw_handle())];
+    for handle in passed_on {
+        // SAFETY: both handles are open.
+        unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT) }
+            .doing("preparing the pipes")?;
+    }
+
+    let attributes = Attributes::passing_on(&passed_on)?;
+    let mut desktop = wide("winsta0\\default");
+    let mut startup = STARTUPINFOEXW { lpAttributeList: attributes.list(), ..Default::default() };
+    startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+    startup.StartupInfo.lpDesktop = PWSTR(desktop.as_mut_ptr());
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    startup.StartupInfo.hStdInput = passed_on[0];
+    startup.StartupInfo.hStdOutput = passed_on[1];
+
+    let file = wide(program);
+    let mut line = command_line(program.as_os_str(), arguments);
+    let how = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT;
+    let mut started = PROCESS_INFORMATION::default();
+    // SAFETY: every pointer is to a value that outlives the call, and the texts
+    // end in a zero. Both handles that come back are owned below.
+    unsafe {
+        let (file, line) = (PCWSTR(file.as_ptr()), Some(PWSTR(line.as_mut_ptr())));
+        match user {
+            None => CreateProcessW(
+                file,
+                line,
+                None,
+                None,
+                true,
+                how,
+                None,
+                PCWSTR::null(),
+                &startup.StartupInfo,
+                &mut started,
+            ),
+            Some(UserToken(token)) => {
+                let token = HANDLE(token.as_raw_handle());
+                let mut environment = std::ptr::null_mut();
+                CreateEnvironmentBlock(&mut environment, Some(token), false)
+                    .doing("reading the user's environment")?;
+                let result = CreateProcessAsUserW(
+                    Some(token),
+                    file,
+                    line,
+                    None,
+                    None,
+                    true,
+                    how,
+                    Some(environment.cast_const()),
+                    PCWSTR::null(),
+                    &startup.StartupInfo,
+                    &mut started,
+                );
+                let _ = DestroyEnvironmentBlock(environment);
+                result
+            }
+        }
+        .doing("starting a program")?;
+        drop(OwnedHandle::from_raw_handle(started.hThread.0));
+        Ok(Child {
+            process: OwnedHandle::from_raw_handle(started.hProcess.0),
+            output: Some(File::from(our_output)),
+            input: Some(File::from(our_input)),
+        })
+    }
+}
