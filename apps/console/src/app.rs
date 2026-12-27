@@ -1006,3 +1006,48 @@ fn wall_options(view: &ViewSettings, tile: f32, scale: f32) -> WallOptions {
         quality: view.quality,
     }
 }
+
+/// Adds the usual port unless one was typed.
+fn with_port(address: &str) -> String {
+    if address.parse::<Ipv6Addr>().is_ok() {
+        return format!("[{address}]:{DEFAULT_PORT}");
+    }
+    let has_port = address
+        .rsplit_once(':')
+        .is_some_and(|(_, port)| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()));
+    if has_port { address.to_owned() } else { format!("{address}:{DEFAULT_PORT}") }
+}
+
+/// Turns any label into a file name that Windows accepts.
+fn file_name(label: &str) -> String {
+    let clean: String = label
+        .chars()
+        .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
+        .take(80)
+        .collect();
+    let clean = clean.trim().trim_end_matches('.').to_owned();
+    if clean.is_empty() { "PC".to_owned() } else { clean }
+}
+
+/// Writes a file without ever replacing one, by counting up the name.
+async fn save_new(path: PathBuf, bytes: Vec<u8>) -> std::io::Result<()> {
+    let write = move || {
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        for number in 1..100 {
+            let path = match number {
+                1 => path.clone(),
+                number => path.with_file_name(format!("{stem} ({number}).jpg")),
+            };
+            match std::fs::File::create_new(&path) {
+                Ok(mut file) => return std::io::Write::write_all(&mut file, &bytes),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(std::io::ErrorKind::AlreadyExists.into())
+    };
+    tokio::task::spawn_blocking(write).await.map_err(std::io::Error::other)?
+}
