@@ -26,7 +26,7 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | SEE-07 | Full-screen wall | 2 | Built | F11. Nothing tests it yet |
 | SEE-08 | Clear states: live, paused, offline, protected, nobody signed in | 2 | Tested | [room tests](apps/console/src/room_tests.rs) |
 | SEE-09 | Save a screenshot | 2 | Tested | [interface tests](apps/console/tests/interface.rs), [lesson tests](crates/rw-console/tests/lesson.rs) |
-| SEE-10 | Attention flags: hand up, off-list app, idle | 5 | Built | Raised hands show. Off-list apps and idling come with the rules |
+| SEE-10 | Attention flags: hand up, off-list app, idle | 5 | Built | Raised hands and idling show. Off-list apps come with the rules |
 | SEE-11 | Zoom one screen to its actual size | 3 | Built | In the close-up window. Nothing tests it yet |
 | SEE-12 | PC name, signed-in user and connection state on every desk | 2 | Tested | [room tests](apps/console/src/room_tests.rs), [interface tests](apps/console/tests/interface.rs) |
 | SEE-13 | Follow whoever is signed in when users switch | 2 | Tested | [agent tests](crates/rw-console/tests/agent.rs) |
