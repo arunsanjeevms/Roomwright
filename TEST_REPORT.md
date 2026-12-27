@@ -33,3 +33,16 @@ Three tests are ignored unless you ask for them:
 
 `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --check` found
 nothing.
+
+### Found and fixed
+
+- **The console could run on without a window.** Ending it from outside, for example
+  with `taskkill`, closed a hidden window that its event loop depends on. The program
+  then stayed in memory, and Roomwright could neither be opened again nor updated. The
+  same was possible for the installer and the student's banner. All three now protect
+  that window.
+- **The practice class opened with desks too small for pictures**, because their size
+  was worked out before the window had its own. The desks now follow the window.
+- **Windows could open the console partly below the edge of the screen.** It now opens
+  in the middle, or maximised where there is too little room, and later comes back
+  where it was.
