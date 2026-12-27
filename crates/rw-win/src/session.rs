@@ -57,3 +57,54 @@ pub fn in_use() -> Option<u32> {
         active.iter().find(|session| **session == here).or(active.first()).copied()
     }
 }
+
+/// Whoever is signed in to a session. `None` in a program that isn't allowed to
+/// ask, and for a session that has just ended.
+pub fn user_of(session: u32) -> Option<UserToken> {
+    let mut token = HANDLE::default();
+    // SAFETY: the token is owned by the value returned and closed with it.
+    unsafe {
+        WTSQueryUserToken(session, &mut token).ok()?;
+        Some(UserToken(OwnedHandle::from_raw_handle(token.0)))
+    }
+}
+
+/// The pipes that a program started with [`start`] was given, to read from and
+/// to write to. Only the first call gets them.
+pub fn inherited_pipes() -> Option<(File, File)> {
+    let take = |which| {
+        // SAFETY: the handle is this program's own. Taking it out of its place
+        // first means that nothing else will use or close it.
+        unsafe {
+            let handle = GetStdHandle(which).ok().filter(|handle| !handle.is_invalid())?;
+            let is_pipe = GetFileType(handle) == FILE_TYPE_PIPE;
+            is_pipe.then(|| {
+                let _ = SetStdHandle(which, HANDLE::default());
+                File::from(OwnedHandle::from_raw_handle(handle.0))
+            })
+        }
+    };
+    Some((take(STD_INPUT_HANDLE)?, take(STD_OUTPUT_HANDLE)?))
+}
+
+/// A program started here, and the pipes to it. It ends when this is dropped.
+pub struct Child {
+    process: OwnedHandle,
+    /// What the program writes.
+    pub output: Option<File>,
+    /// What the program reads.
+    pub input: Option<File>,
+}
+
+impl Child {
+    /// Waits until the program has ended.
+    pub fn wait(&self) {
+        // SAFETY: the handle is open for as long as `self` is.
+        unsafe { WaitForSingleObject(HANDLE(self.process.as_raw_handle()), INFINITE) };
+    }
+
+    pub fn is_running(&self) -> bool {
+        // SAFETY: as above.
+        unsafe { WaitForSingleObject(HANDLE(self.process.as_raw_handle()), 0) != WAIT_OBJECT_0 }
+    }
+}
