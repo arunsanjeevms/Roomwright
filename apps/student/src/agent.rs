@@ -86,3 +86,32 @@ pub fn run(practice: Practice) -> anyhow::Result<()> {
     runtime.shutdown_timeout(Duration::from_millis(500));
     Ok(())
 }
+
+/// The icon shows as long as this program runs. Nothing can hide it.
+fn tray(windows: &Rc<StudentWindows>) -> Result<Rc<Tray>, slint::PlatformError> {
+    let tray = Rc::new(Tray::new()?);
+    tray.on_open_panel(|| {
+        with_windows(|windows| {
+            let shown = windows.panel().show();
+            if let Err(error) = shown {
+                tracing::error!(%error, "the panel could not be shown");
+            }
+            windows.panel().window().set_minimized(false);
+        });
+    });
+    tray.on_hand_changed(|up| {
+        if let Some(windows) = CURRENT.with_borrow(Weak::upgrade) {
+            windows.raise_hand(up);
+        }
+    });
+    let icon = Rc::downgrade(&tray);
+    windows.on_drawn(move |windows| {
+        if let Some(tray) = icon.upgrade() {
+            tray.set_summary(windows.summary().into());
+            tray.set_hand_up(windows.is_hand_up());
+        }
+        Timer::single_shot(SOON, || with_windows(StudentWindows::keep_in_place));
+    });
+    tray.show()?;
+    Ok(tray)
+}
