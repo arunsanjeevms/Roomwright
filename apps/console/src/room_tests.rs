@@ -47,3 +47,51 @@ fn metrics(grid: bool) -> Metrics {
         scroll_y: 0.0,
     }
 }
+
+fn at(text: &str) -> Timestamp {
+    text.parse().unwrap()
+}
+
+fn go_online(room: &mut Room, id: u8) {
+    room.apply(
+        &ConsoleEvent::Link { pc: key(id), state: LinkState::Online },
+        at("2026-12-27T10:00:00Z"),
+    );
+}
+
+fn report(room: &mut Room, id: u8, status: StudentStatus) {
+    room.apply(&ConsoleEvent::Status { pc: key(id), status }, at("2026-12-27T10:00:00Z"));
+}
+
+fn views(room: &Room) -> Vec<DeskView> {
+    room.views(&TimeZone::UTC, |_| Image::default())
+}
+
+fn names(room: &Room) -> Vec<String> {
+    views(room).iter().map(|view| view.name.to_string()).collect()
+}
+
+#[test]
+fn clicking_chooses_one_control_adds_and_shift_covers_an_area() {
+    let (mut room, at) = (room(), metrics(false));
+    room.press(key(1), false, false, false, &at);
+    assert_eq!(room.chosen(), [key(1)]);
+    room.press(key(5), true, false, false, &at);
+    assert_eq!(room.chosen(), [key(1), key(5)]);
+    room.press(key(1), true, false, false, &at);
+    assert_eq!(room.chosen(), [key(5)]);
+
+    // From the front left to the middle covers four desks, not a run of five.
+    room.press(key(1), false, false, false, &at);
+    room.press(key(5), false, true, false, &at);
+    assert_eq!(room.chosen(), [key(1), key(2), key(4), key(5)]);
+}
+
+#[test]
+fn shift_covers_a_run_of_desks_in_the_grid() {
+    let (mut room, at) = (room(), metrics(true));
+    room.set_grid(true);
+    room.press(key(6), false, false, false, &at);
+    room.press(key(3), false, true, false, &at);
+    assert_eq!(room.chosen(), [key(3), key(4), key(5), key(6)]);
+}
