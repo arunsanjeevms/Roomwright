@@ -216,4 +216,54 @@ impl Room {
             desk.has_picture = has_picture;
         }
     }
+
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
+    }
+
+    pub fn set_grid(&mut self, grid: bool) {
+        if self.grid != grid {
+            self.grid = grid;
+            self.refilter();
+        }
+    }
+
+    pub fn set_filter(&mut self, filter: Filter) {
+        self.filter = filter;
+        self.refilter();
+    }
+
+    fn refilter(&mut self) {
+        let search = self.filter.search.trim().to_lowercase();
+        let shows = |desk: &Desk| {
+            let user = desk.status.as_ref().and_then(|status| status.user.as_deref());
+            (!self.filter.only_connected || desk.link == LinkState::Online)
+                && self.filter.group.as_ref().is_none_or(|group| desk.pc.group.starts_with(group))
+                && (search.is_empty()
+                    || [desk.pc.label(), &desk.pc.name, user.unwrap_or_default()]
+                        .iter()
+                        .any(|text| text.to_lowercase().contains(&search)))
+        };
+        let mut shown: Vec<usize> =
+            (0..self.desks.len()).filter(|&index| shows(&self.desks[index])).collect();
+        shown.sort_by(|&a, &b| {
+            let (a, b) = (&self.desks[a], &self.desks[b]);
+            let by_name = || natural(a.pc.label(), b.pc.label());
+            if self.grid {
+                by_name()
+            } else {
+                a.place
+                    .y
+                    .total_cmp(&b.place.y)
+                    .then(a.place.x.total_cmp(&b.place.x))
+                    .then_with(by_name)
+            }
+        });
+        self.shown = shown;
+        // Never act on someone who can't be seen.
+        let visible: HashSet<PublicKey> = self.shown().map(|desk| desk.pc.key).collect();
+        self.chosen.retain(|key| visible.contains(key));
+        self.current = self.current.filter(|key| visible.contains(key));
+        self.anchor = self.anchor.filter(|key| visible.contains(key));
+    }
 }
