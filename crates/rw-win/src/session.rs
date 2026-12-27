@@ -285,3 +285,53 @@ fn quote(argument: &str, line: &mut String) {
     line.extend(std::iter::repeat_n('\\', slashes));
     line.push('"');
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+
+    use super::*;
+
+    #[test]
+    fn arguments_survive_the_command_line() {
+        let quoted = |argument: &str| {
+            let mut line = String::new();
+            quote(argument, &mut line);
+            line
+        };
+        assert_eq!(quoted("--practice"), "--practice");
+        assert_eq!(quoted(r"C:\a b\"), r#""C:\a b\\""#);
+        assert_eq!(quoted("say \"hi\""), r#""say \"hi\"""#);
+        assert_eq!(quoted(""), "\"\"");
+    }
+
+    #[test]
+    fn a_program_talks_through_its_pipes_and_ends_when_they_close() {
+        let windows = std::env::var("SystemRoot").unwrap();
+        let sort = Path::new(&windows).join("System32\\sort.exe");
+        let mut child = start(&sort, &[], None).unwrap();
+        assert!(child.is_running());
+        let mut input = child.input.take().unwrap();
+        input.write_all(b"pears\r\napples\r\n").unwrap();
+        drop(input);
+        let mut sorted = String::new();
+        child.output.take().unwrap().read_to_string(&mut sorted).unwrap();
+        assert_eq!(sorted, "apples\r\npears\r\n");
+        child.wait();
+        assert!(!child.is_running());
+    }
+
+    #[test]
+    fn only_the_service_gets_a_users_rights() {
+        // Whoever runs this test is signed in, but may not act for anyone.
+        if let Some(session) = in_use() {
+            assert!(user_of(session).is_none());
+        }
+        assert!(user_of(u32::MAX).is_none());
+    }
+
+    #[test]
+    fn a_program_that_does_not_exist_is_an_error() {
+        assert!(start(Path::new("C:\\nothing\\here.exe"), &[], None).is_err());
+    }
+}
