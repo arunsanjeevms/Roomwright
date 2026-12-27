@@ -138,4 +138,44 @@ impl<W: ComponentHandle> Actor<'_, W> {
         }
         self.stage.wait(Duration::from_millis(600));
     }
+
+    pub fn drag(&self, from: (f32, f32), to: (f32, f32)) {
+        self.press(from.0, from.1, PointerEventButton::Left);
+        for step in 1..=8 {
+            let part = step as f32 / 8.0;
+            self.move_to(from.0 + (to.0 - from.0) * part, from.1 + (to.1 - from.1) * part);
+        }
+        self.release(to.0, to.1, PointerEventButton::Left);
+        self.stage.wait(Duration::from_millis(600));
+    }
+
+    pub fn scroll(&self, x: f32, y: f32, delta_y: f32) {
+        let position = LogicalPosition::new(x, y);
+        self.move_to(x, y);
+        self.send(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y });
+        self.stage.wait(Duration::from_millis(200));
+    }
+
+    pub fn key(&self, key: impl Into<SharedString>) {
+        let text = key.into();
+        self.send(WindowEvent::KeyPressed { text: text.clone() });
+        self.send(WindowEvent::KeyReleased { text });
+    }
+
+    /// Holds a modifier while something else happens.
+    pub fn holding(&self, modifier: Key, action: impl FnOnce(&Self)) {
+        self.send(WindowEvent::KeyPressed { text: modifier.into() });
+        action(self);
+        self.send(WindowEvent::KeyReleased { text: modifier.into() });
+    }
+
+    pub fn type_text(&self, text: &str) {
+        for letter in text.chars() {
+            self.key(SharedString::from(letter));
+        }
+    }
+
+    pub fn wait(&self, time: Duration) {
+        self.stage.wait(time);
+    }
 }
