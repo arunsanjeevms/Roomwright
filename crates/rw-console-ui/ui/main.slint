@@ -295,6 +295,23 @@ export component MainWindow inherits Window {
 
         Rule { }
 
+        // Nobody should have to remember who is still locked.
+        if root.attention != "": Rectangle {
+            height: 40px;
+            background: Theme.red-wash;
+            accessible-role: AccessibleRole.text;
+            accessible-label: root.attention;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 10px;
+                spacing: 10px;
+                cross-axis-alignment: center;
+                Glyph { source: Icons.eyes-up; colorize: Theme.red; }
+                Words { horizontal-stretch: 1; text: root.attention; font-weight: 500; overflow: elide; accessible-role: none; }
+                PushButton { text: @tr("Give everything back"); icon: Icons.give-back; clicked => { root.give-back(); board.focus(); } }
+            }
+        }
+
         if root.arranging: Rectangle {
             height: 40px;
             background: Theme.blue-wash;
