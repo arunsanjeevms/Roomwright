@@ -465,4 +465,49 @@ mod tests {
         let only_folder = policy(ListMode::OnlyListed, &[r"C:\Games"]);
         assert!(!only_folder.check(&nameless("game.exe")).is_allowed());
     }
+
+    #[test]
+    fn a_path_in_another_format_counts_as_unknown() {
+        let device = r"\Device\HarddiskVolume3\Windows\System32\csrss.exe";
+        assert!(check(&policy(ListMode::BlockAll, &[]), device).is_allowed());
+    }
+
+    #[test]
+    fn the_product_name_can_block_but_never_allow() {
+        let trusted = dirs();
+        let renamed = AppFacts {
+            exe_name: "homework.exe",
+            full_path: Some(r"C:\Users\kid\homework.exe"),
+            product_name: Some("Minecraft Launcher"),
+            trusted: &trusted,
+        };
+        let block = policy(ListMode::BlockListed, &["minecraft*.exe"]);
+        assert_eq!(block.check(&renamed), blocked_by("minecraft*.exe"));
+        let only = policy(ListMode::OnlyListed, &["minecraft*.exe"]);
+        assert!(!only.check(&renamed).is_allowed());
+    }
+
+    #[test]
+    fn the_product_name_all_of_windows_shares_is_ignored() {
+        let trusted = dirs();
+        let block = policy(ListMode::BlockListed, &["*windows*", "microsoft*"]);
+        for product in
+            ["Microsoft® Windows® Operating System", "Betriebssystem Microsoft® Windows®"]
+        {
+            let paint = AppFacts {
+                exe_name: "mspaint.exe",
+                full_path: Some(r"C:\Windows\System32\mspaint.exe"),
+                product_name: Some(product),
+                trusted: &trusted,
+            };
+            assert!(block.check(&paint).is_allowed(), "{product}");
+        }
+    }
+
+    #[test]
+    fn entries_that_name_one_app_can_be_counted() {
+        let is_one = |text| AppPattern::parse(text).unwrap().is_one_app();
+        assert!(is_one("game.exe") && is_one("game") && is_one(r"C:\Games\chess.exe"));
+        assert!(!is_one("game*") && !is_one(r"C:\Games"));
+    }
 }
