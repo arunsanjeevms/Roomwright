@@ -1,0 +1,40 @@
+// One desk on the board: the student's screen above a nameplate.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Fine, Glyph, FocusRing } from "@rw/controls.slint";
+import { DeskView, DeskState, States } from "types.slint";
+
+component Badge {
+    in property <image> icon;
+    in property <string> text;
+    in property <color> wash;
+    in property <color> marker;
+    width: self.preferred-width;
+    height: 22px;
+
+    Rectangle {
+        border-radius: 11px;
+        background: root.wash;
+    }
+
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 9px;
+        spacing: 4px;
+        cross-axis-alignment: center;
+
+        Glyph {
+            source: root.icon;
+            size: 14px;
+            colorize: root.marker;
+        }
+
+        Words {
+            text: root.text;
+            color: root.marker;
+            font-size: Theme.small;
+            font-weight: 600;
+        }
+    }
+}
