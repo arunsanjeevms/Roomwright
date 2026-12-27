@@ -43,3 +43,18 @@ pub struct FileDialog {
     /// folders.
     pub kind: Option<(String, String)>,
 }
+
+/// Shows a message in a plain Windows box and waits until it is closed. It works
+/// even when the program's own windows can't open.
+pub fn tell(title: &str, text: &str) {
+    let (title, text) = (wide(title), wide(text));
+    // SAFETY: both texts end with a zero and outlive the call.
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(text.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            MB_OK | MB_ICONWARNING | MB_SETFOREGROUND,
+        )
+    };
+}
