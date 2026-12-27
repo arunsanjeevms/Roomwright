@@ -307,4 +307,45 @@ mod tests {
         let all = policy(ListMode::BlockAll, &list);
         assert_eq!(check(&all, game), Verdict::Blocked(BlockReason::Mode(ListMode::BlockAll)));
     }
+
+    #[test]
+    fn names_match_in_any_folder_and_any_case() {
+        let block = policy(ListMode::BlockListed, &["Game.exe", "mine*craft*.exe"]);
+        assert_eq!(check(&block, r"D:\stuff\GAME.EXE"), blocked_by("Game.exe"));
+        assert_eq!(check(&block, r"C:\MineCraftLauncher.exe"), blocked_by("mine*craft*.exe"));
+        assert!(check(&block, r"C:\gamer.exe").is_allowed());
+        assert!(check(&block, r"C:\game.exe\notes.exe").is_allowed());
+    }
+
+    #[test]
+    fn exe_can_be_left_out() {
+        let block = policy(ListMode::BlockListed, &["steam", "level?", "node.v2"]);
+        for path in [r"C:\steam.exe", r"C:\level1.EXE", r"C:\node.v2.exe", r"C:\steam"] {
+            assert!(!check(&block, path).is_allowed(), "{path}");
+        }
+        assert!(check(&block, r"C:\steamer.exe").is_allowed());
+    }
+
+    #[test]
+    fn a_folder_covers_everything_inside_it() {
+        for pattern in [r"C:\Games", r"C:\Games\", r"C:\Games\*", "c:/games/*", r"*\Games"] {
+            let block = policy(ListMode::BlockListed, &[pattern]);
+            assert!(!check(&block, r"C:\Games\a.exe").is_allowed(), "{pattern}");
+            assert!(!check(&block, r"C:\Games\deep\er\a.exe").is_allowed(), "{pattern}");
+            assert!(check(&block, r"C:\GamesOld\a.exe").is_allowed(), "{pattern}");
+        }
+        let one_file = policy(ListMode::BlockListed, &[r"C:\Games\chess.exe"]);
+        assert!(!check(&one_file, r"C:\games\Chess.exe").is_allowed());
+        assert!(check(&one_file, r"C:\Games\a.exe").is_allowed());
+    }
+
+    #[test]
+    fn another_spelling_of_the_path_changes_nothing() {
+        let block = policy(ListMode::BlockListed, &[r"C:\Games"]);
+        for path in [r"\\?\C:\Games\a.exe", r"C:\x\..\Games\a.exe", r"C:/Games/a.exe"] {
+            assert!(!check(&block, path).is_allowed(), "{path}");
+        }
+        let share = policy(ListMode::BlockListed, &[r"\\server\games"]);
+        assert!(!check(&share, r"\\?\UNC\server\games\a.exe").is_allowed());
+    }
 }
