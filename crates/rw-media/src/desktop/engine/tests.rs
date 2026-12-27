@@ -368,3 +368,49 @@ fn all_monitors_are_shown_as_they_are_arranged() {
         assert_eq!(shade_at(&frame, x, y), expected, "at {x},{y}");
     }
 }
+
+#[test]
+fn a_change_on_any_monitor_is_noticed() {
+    let pc = FakePc::new(&two_monitors());
+    let mut engine = pc.engine();
+    frame(pc.ask(&mut engine, MonitorChoice::All).0);
+    assert_eq!(pc.ask(&mut engine, MonitorChoice::All), (Grab::Unchanged, SECOND));
+    for (name, x, shade) in [("A", 11, 50), ("B", 0, 60)] {
+        pc.after(SECOND / 2, move |world| _ = world.shades.insert(name.into(), shade));
+        let (grab, took) = pc.ask(&mut engine, MonitorChoice::All);
+        assert_eq!(shade_at(&frame(grab), x, 3), [shade, shade, shade, 255]);
+        assert!(took <= SECOND / 2 + 2 * TURN, "noticed after {took:?}");
+    }
+}
+
+#[test]
+fn every_choice_is_followed_on_its_own() {
+    let pc = FakePc::new(&two_monitors());
+    let mut engine = pc.engine();
+    let choices = [MonitorChoice::Primary, MonitorChoice::All, MonitorChoice::Index(1)];
+    for choice in choices {
+        frame(pc.ask(&mut engine, choice).0);
+    }
+    for shade in 20..25 {
+        pc.world().shades.extend([("A".into(), shade), ("B".into(), shade + 100)]);
+        let everything = choices.map(|choice| frame(pc.ask(&mut engine, choice).0));
+        assert_eq!(shade_at(&everything[0], 0, 0)[0], shade);
+        assert_eq!(shade_at(&everything[1], 0, 0)[0], shade + 100, "B went stale");
+        assert_eq!(shade_at(&everything[2], 0, 0)[0], shade + 100);
+    }
+    for choice in choices {
+        assert_eq!(pc.ask(&mut engine, choice).0, Grab::Unchanged);
+    }
+}
+
+#[test]
+fn a_monitor_can_be_unplugged_while_it_is_watched() {
+    let pc = FakePc::new(&two_monitors());
+    let mut engine = pc.engine();
+    frame(pc.ask(&mut engine, MonitorChoice::Index(1)).0);
+    frame(pc.ask(&mut engine, MonitorChoice::All).0);
+    pc.world().monitors.pop();
+    let missing = engine.next_frame(MonitorChoice::Index(1), SECOND);
+    assert!(matches!(missing, Err(CaptureError::NoSuchMonitor(1))));
+    assert_eq!(frame(pc.ask(&mut engine, MonitorChoice::All).0).size(), (8, 6));
+}
