@@ -76,3 +76,45 @@ fn desks(stage: &Stage) -> Result<Vec<DeskView>, Box<dyn Error>> {
     }
     Ok(desks)
 }
+
+fn fill(window: &MainWindow, desks: Vec<DeskView>) {
+    window.set_known_pcs(desks.len() as i32);
+    window.set_desks(list(desks));
+    window.set_plan_width(6.7);
+    window.set_plan_height(4.0);
+    window.set_class_title("Year 8 Geography".into());
+    window.set_class_subtitle("22 of 24 connected".into());
+    window.set_group_filters(words(&["Everyone", "Year 8 / Set 1", "Year 8 / Set 2"]));
+    window.set_groups(words(&["Year 8 / Set 1", "Year 8 / Set 2"]));
+    window.set_connected("22 of 24 connected".into());
+    window.set_pace("New picture every second".into());
+    window.set_clock("10:48".into());
+    window.set_version("0.1.0".into());
+    window.set_fingerprint("K7QM-2VXA-9DHT-R4WE".into());
+    window.set_needs(list(vec![
+        NeedView {
+            id: 15,
+            title: "Priya Nair".into(),
+            note: "Hand up for 2 minutes".into(),
+            state: DeskState::Live,
+            hand: true,
+        },
+        NeedView {
+            id: 5,
+            title: "Femi Adeyemi".into(),
+            note: "Lost connection at 10:42".into(),
+            state: DeskState::Offline,
+            hand: false,
+        },
+    ]));
+    window.set_settings(SettingsView {
+        display_name: "Ms Okonkwo".into(),
+        school: "Hill Road School".into(),
+        listen: false,
+        port: "47801".into(),
+        theme: 0,
+        picture_seconds: 1,
+        quality: 70,
+        all_monitors: false,
+    });
+}
