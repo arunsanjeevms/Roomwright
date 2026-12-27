@@ -54,3 +54,60 @@ pub(crate) fn below<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
     }
     rest.as_str().strip_prefix('\\')
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    #[test]
+    fn one_spelling_for_each_place() {
+        assert_eq!(tidy(r"C:\Windows\explorer.exe"), r"C:\Windows\explorer.exe");
+        assert_eq!(tidy("C:/Windows//System32/"), r"C:\Windows\System32");
+        assert_eq!(tidy(r"\\?\C:\Windows"), r"C:\Windows");
+        assert_eq!(tidy(r"C:\\Games\\"), r"C:\Games");
+        assert_eq!(tidy(r"\\server\share\x.exe"), r"\\server\share\x.exe");
+        assert_eq!(tidy(r"\\?\UNC\server\share\x.exe"), r"\\server\share\x.exe");
+        assert_eq!(tidy("game.exe"), "game.exe");
+        assert_eq!(tidy(r"\\"), "");
+    }
+
+    #[test]
+    fn parent_steps_are_followed_but_never_past_the_root() {
+        assert_eq!(tidy(r"C:\Windows\..\Users\kid\x.exe"), r"C:\Users\kid\x.exe");
+        assert_eq!(tidy(r"C:\a\.\b\..\..\c"), r"C:\c");
+        assert_eq!(tidy(r"C:\..\..\Users"), r"C:\Users");
+        assert_eq!(tidy(r"\\server\share\..\..\x"), r"\\server\share\x");
+    }
+
+    #[test]
+    fn spaces_at_the_end_of_a_folder_name_are_kept() {
+        // Windows allows `C:\Windows \`, and it is not the Windows directory.
+        assert_eq!(tidy(r"C:\Windows \System32"), r"C:\Windows \System32");
+        assert_eq!(below(r"C:\Windows \System32", r"C:\Windows"), None);
+    }
+
+    #[test]
+    fn only_drive_and_network_paths_are_full() {
+        assert!(is_full(r"C:\x") && is_full("d:") && is_full(r"\\server\share"));
+        assert!(!is_full(r"C:x") && !is_full(r"\Device\HarddiskVolume3\x") && !is_full("x.exe"));
+        assert!(!is_full("") && !is_full(r"é:\x"));
+    }
+
+    #[test]
+    fn below_stops_at_folder_boundaries() {
+        assert_eq!(below(r"c:\WINDOWS\x.exe", r"C:\Windows"), Some("x.exe"));
+        assert_eq!(below(r"C:\Windows.old\x.exe", r"C:\Windows"), None);
+        assert_eq!(below(r"C:\Win", r"C:\Windows"), None);
+        assert_eq!(below(r"C:\Windows", r"C:\Windows"), None);
+    }
+
+    proptest! {
+        #[test]
+        fn tidying_never_panics_and_settles_at_once(path in r"(\\\\\?\\)?[a-zA-Z:.\\/ é]{0,30}") {
+            let once = tidy(&path);
+            prop_assert_eq!(tidy(&once), once);
+        }
+    }
+}
