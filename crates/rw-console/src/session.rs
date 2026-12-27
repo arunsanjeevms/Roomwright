@@ -53,3 +53,49 @@ pub(crate) struct Submitted {
     id: RequestId,
     answer: Result<oneshot::Receiver<Result<Reply, Refusal>>, RequestError>,
 }
+
+impl Session {
+    fn new(name: String, sender: LinkSender) -> Self {
+        let (outbox, mut waiting) = mpsc::unbounded_channel::<Vec<u8>>();
+        let link = sender.clone();
+        tokio::spawn(async move {
+            while let Some(bytes) = waiting.recv().await {
+                if link.send(Channel::Control, bytes).await.is_err() {
+                    return;
+                }
+            }
+        });
+        Self {
+            id: NEXT_SESSION.fetch_add(1, Ordering::Relaxed),
+            name,
+            sender,
+            outbox,
+            pending: Arc::default(),
+            next_request: Arc::default(),
+            wall_logged: Arc::default(),
+        }
+    }
+
+    pub(crate) fn close(&self) {
+        self.sender.close();
+    }
+
+    pub(crate) async fn closed(&self) -> CloseReason {
+        self.sender.closed().await
+    }
+
+    /// Sends a command without waiting. Commands arrive in the order of these
+    /// calls, so "stop" can never overtake "start".
+    pub(crate) fn submit(&self, command: &Command) -> Submitted {
+        let logged = match command {
+            // Scrolling changes the wall all the time. Once per connection says it.
+            Command::Look(LookCommand::WatchWall(_)) => {
+                !self.wall_logged.swap(true, Ordering::Relaxed)
+            }
+            command => !command.is_routine(),
+        };
+        let id = RequestId(self.next_request.fetch_add(1, Ordering::Relaxed));
+        let answer = self.dispatch(id, command);
+        Submitted { action: command.audit_name(), logged, id, answer }
+    }
+}
