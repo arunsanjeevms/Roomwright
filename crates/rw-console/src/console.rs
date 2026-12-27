@@ -429,4 +429,49 @@ impl ConsoleHandle {
         }
         Ok(())
     }
+
+    /// Drops every connection so that it is made again, which is how PCs learn
+    /// that the teacher's name has changed.
+    pub fn reconnect(&self) {
+        for session in self.shared.sessions().values() {
+            session.close();
+        }
+    }
+
+    /// What this console did between two moments, newest first.
+    pub fn actions(
+        &self,
+        from: Timestamp,
+        to: Timestamp,
+        limit: usize,
+    ) -> Result<Vec<LoggedAction>, StoreError> {
+        self.shared.log.between(from, to, limit)
+    }
+
+    pub fn is_online(&self, pc: &PublicKey) -> bool {
+        self.shared.sessions().contains_key(pc)
+    }
+
+    /// Creates the file an administrator installs on student PCs. It works on any
+    /// number of PCs until it expires.
+    pub fn create_enrolment(
+        &self,
+        role: Role,
+        valid_hours: u32,
+        console_addresses: Vec<String>,
+    ) -> Result<EnrolmentFile, ConsoleError> {
+        let now = Timestamp::now();
+        let expires =
+            now.checked_add(i64::from(valid_hours).hours()).map_err(|_| ConsoleError::BadPeriod)?;
+        let settings = self.settings();
+        let key = self.public_key();
+        let mut file =
+            EnrolmentFile::new(settings.school, settings.display_name, key, role, expires)?;
+        file.console_addresses = console_addresses;
+        self.shared.change(|settings| {
+            settings.enrolments.retain(|old| old.expires > now);
+            settings.enrolments.push(Enrolment { role, token: file.token.clone(), expires });
+        })?;
+        Ok(file)
+    }
 }
