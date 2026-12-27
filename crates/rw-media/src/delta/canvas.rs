@@ -424,4 +424,55 @@ mod tests {
             .prop_map(|(x, y, width, height, jpeg)| Patch { x, y, width, height, jpeg });
         prop_oneof![3 => honest, 1 => wild]
     }
+
+    fn any_payload() -> impl Strategy<Value = MediaPayload> {
+        let state = prop::sample::select(vec![ScreenState::Live, ScreenState::Protected]);
+        prop_oneof![
+            2 => any_jpeg().prop_map(MediaPayload::Picture),
+            5 => prop::collection::vec(any_patch(), 0..4).prop_map(MediaPayload::Patches),
+            1 => state.prop_map(MediaPayload::State),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(512))]
+
+        /// Whatever arrives, the canvas holds a valid picture within its limit, and
+        /// never builds on one that is out of step.
+        #[test]
+        fn hostile_packets_are_survived(
+            input in prop::collection::vec((any_payload(), prop::bool::weighted(0.1), any::<bool>()), 1..12),
+        ) {
+            let start = Frame::filled(48, 48, GREY).unwrap();
+            let start = MediaPayload::Picture(jpeg::encode(&start, 90).unwrap());
+            let mut canvas = Canvas::new(48 * 48);
+            canvas.apply(&packet(0, (48, 48), start)).unwrap();
+            let mut sequence = 0u32;
+            let mut in_step = true;
+            for (payload, skip, honest_size) in input {
+                sequence += if skip { 2 } else { 1 };
+                in_step &= !skip;
+                let size = match &payload {
+                    MediaPayload::Picture(bytes) if honest_size => match jpeg::decode(bytes, u32::MAX) {
+                        Ok(frame) => (frame.width as u16, frame.height as u16),
+                        Err(_) => (40, 40),
+                    },
+                    _ => canvas.frame().map_or((48, 48), |f| (f.width as u16, f.height as u16)),
+                };
+                let result = canvas.apply(&packet(sequence, size, payload.clone()));
+
+                let frame = canvas.frame().expect("a picture was sent first");
+                prop_assert!(frame.check().is_ok());
+                prop_assert!(frame.area().pixels() <= 48 * 48);
+                if matches!(payload, MediaPayload::Patches(_)) && !in_step {
+                    prop_assert_eq!(result.as_ref().ok(), Some(&Applied::NeedsRefresh));
+                }
+                in_step = match result {
+                    Ok(Applied::Updated) => true,
+                    Ok(Applied::Unchanged) => in_step,
+                    Ok(Applied::NeedsRefresh) | Err(_) => false,
+                };
+            }
+        }
+    }
 }
