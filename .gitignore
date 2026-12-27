@@ -1,0 +1,19 @@
+/target/
+/target-*/
+/dist/
+/shots/actual/
+/shots/diff/
+node_modules/
+/site/dist/
+
+# Third-party archives and installers never belong in this repository.
+*.rar
+*.zip
+*.7z
+*.msi
+*.exe
+
+# Keys, enrolment files and local settings hold secrets.
+*.rwenrol
+*.rwkey
+*.local.toml
