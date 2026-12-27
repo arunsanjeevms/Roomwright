@@ -116,3 +116,45 @@ impl DeskHandle {
         self.status.clone()
     }
 }
+
+/// A command the desk has taken on.
+pub struct Running(oneshot::Receiver<Result<Reply, Refusal>>);
+
+impl Running {
+    pub async fn finish(self) -> Result<Reply, Refusal> {
+        self.0.await.unwrap_or_else(|_| Err(closing()))
+    }
+}
+
+fn closing() -> Refusal {
+    Refusal::Failed("the student session is closing".into())
+}
+
+struct Stream {
+    task: JoinHandle<()>,
+    refresh: Arc<Notify>,
+    monitor: MonitorChoice,
+    interval: Duration,
+    close_up: bool,
+}
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+struct Attached {
+    viewer: Viewer,
+    port: Arc<dyn ConsolePort>,
+    streams: HashMap<StreamId, Stream>,
+    hold: Hold,
+}
+
+/// A message or question from one console. It outlives the connection, so a short
+/// dropout doesn't take a question away while someone is writing their answer.
+struct Kept {
+    owner: PublicKey,
+    from: String,
+    letter: Letter,
+}
