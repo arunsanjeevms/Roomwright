@@ -1,5 +1,5 @@
 //! Draws the student's windows with made-up teachers, for the guide and for
-//! spotting visual changes. Usage: `shots <folder>`.
+//! spotting visual changes. Usage: `shots <folder> [scale]`.
 
 use std::{error::Error, path::PathBuf, rc::Rc};
 
@@ -20,7 +20,9 @@ impl Placement for NoScreen {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let folder = PathBuf::from(std::env::args().nth(1).ok_or("which folder?")?);
+    let mut args = std::env::args().skip(1);
+    let folder = PathBuf::from(args.next().ok_or("which folder?")?);
+    let scale: f32 = args.next().map_or(Ok(1.0), |scale| scale.parse())?;
     let stage = Stage::set_up()?;
     let inbox = SceneInbox::new(|| ());
     let windows: Rc<StudentWindows> =
@@ -45,30 +47,30 @@ fn main() -> Result<(), Box<dyn Error>> {
         let file = |name: &str| folder.join(format!("student-{name}-{theme}.png"));
 
         show(&|scene| scene.watching.close_up = vec!["Ms Okonkwo".into()]);
-        stage.show(windows.panel(), 400.0, 440.0, 1.0)?.save(&file("panel"))?;
-        stage.show(windows.banner(), 344.0, 38.0, 1.0)?.save(&file("banner-looking"))?;
+        stage.show(windows.panel(), 400.0, 440.0, scale)?.save(&file("panel"))?;
+        stage.show(windows.banner(), 344.0, 38.0, scale)?.save(&file("banner-looking"))?;
         show(&|scene| scene.locked_by = Some("Ms Okonkwo".into()));
-        stage.show(windows.banner(), 400.0, 38.0, 1.0)?.save(&file("banner-locked"))?;
+        stage.show(windows.banner(), 400.0, 38.0, scale)?.save(&file("banner-locked"))?;
 
         let message = LetterKind::Message { keep_open: false, lock_input: false };
         let text = "Five more minutes. Save your map as Rivers and your name.";
         show(&|scene| scene.letters = vec![letter(text, message.clone())]);
         let height = windows.letter().window().size().height as f32;
-        stage.show(windows.letter(), 480.0, height.max(210.0), 1.0)?.save(&file("message"))?;
+        stage.show(windows.letter(), 480.0, height.max(210.0), scale)?.save(&file("message"))?;
         let choices = ["Evaporation", "Condensation", "Precipitation"].map(String::from).to_vec();
         let question = LetterKind::Question { choices, several: false, own_words: true };
         show(&|scene| {
             scene.letters = vec![letter("Which step makes clouds?", question.clone())];
         });
         windows.letter().invoke_pick(1);
-        stage.show(windows.letter(), 480.0, 460.0, 1.0)?.save(&file("question"))?;
+        stage.show(windows.letter(), 480.0, 460.0, scale)?.save(&file("question"))?;
     }
     show(&|scene| {
         scene.eyes_up =
             Some(EyesUp { from: "Ms Okonkwo".into(), text: "Look at the globe, please".into() });
     });
     for cover in windows.covers() {
-        stage.show(&cover, 1280.0, 720.0, 1.0)?.save(&folder.join("student-eyes-up.png"))?;
+        stage.show(&cover, 1280.0, 720.0, scale)?.save(&folder.join("student-eyes-up.png"))?;
     }
     Ok(())
 }
