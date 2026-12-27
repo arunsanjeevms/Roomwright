@@ -103,3 +103,15 @@ checks passed:
 | Remove | Files, shortcuts and the entry are gone. The data folder is exactly as it was |
 
 It isn't signed, so Windows warns about it. It has only been tried on Windows 11.
+
+## Not tested yet
+
+| What | Why |
+|---|---|
+| Keyboard lock, remote mouse and keyboard, and clipboard on a real PC | They would disturb whoever uses this one. They need the second PC |
+| The student service installed as a real Windows service | It needs an administrator, on the second PC |
+| Screen capture after an administrator prompt, a sign-in screen or a user switch | Tested only with a made-up capture that fails in the same ways |
+| Windows 10 | There is no PC with it here |
+| Screens at 100, 125 and 200% scaling, compared with approved pictures | The comparison isn't built yet |
+| Several hours without a pause | Planned for milestone 8 |
+| An independent security review | Recommended before any use with a class |
