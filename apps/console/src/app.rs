@@ -462,4 +462,34 @@ impl App {
         }
         *walls = wanted;
     }
+
+    fn refresh(&self) {
+        for key in self.walls.borrow().keys() {
+            self.console.send(key, &Command::Look(LookCommand::Refresh(WALL)));
+        }
+    }
+
+    fn show_pictures(self: &Rc<Self>) {
+        let mut changed = false;
+        for ((pc, stream), shown) in self.pictures.take() {
+            if stream == CLOSE_UP {
+                self.with_look(|look| look.show(pc, shown));
+                continue;
+            }
+            // It may have been on its way when the PC disconnected.
+            if !self.console.is_online(&pc) {
+                continue;
+            }
+            if let Some(picture) = shown.picture {
+                self.images.borrow_mut().insert(pc, Image::from_rgba8(picture));
+                self.room.borrow_mut().set_has_picture(&pc, true);
+                changed = true;
+            }
+        }
+        if changed {
+            self.redraw();
+        }
+    }
+
+    // ---- What happens on the network
 }
