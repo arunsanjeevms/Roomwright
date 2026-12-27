@@ -152,3 +152,36 @@ fn configure(
     transform.set_input(&input)?;
     transform.start()
 }
+
+fn describe(format: &IMFMediaType, size: (u32, u32), frame_rate: u32) -> WindowsResult<()> {
+    let (width, height) = coded_size(size);
+    // SAFETY: all pointers are valid during the calls.
+    unsafe {
+        format.SetUINT64(&MF_MT_FRAME_SIZE, pair(width, height))?;
+        format.SetUINT64(&MF_MT_FRAME_RATE, pair(frame_rate, 1))?;
+        format.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pair(1, 1))?;
+        format.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+        format.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
+        format.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)
+    }
+}
+
+/// Media Foundation keeps sizes and fractions in one number.
+pub fn pair(first: u32, second: u32) -> u64 {
+    u64::from(first) << 32 | u64::from(second)
+}
+
+/// Whether the first picture in the data can be decoded without earlier ones.
+fn has_key_frame(data: &[u8]) -> bool {
+    units(data).find(|kind| matches!(kind, 1..=5)) == Some(5)
+}
+
+/// The kinds of the units that a stream consists of. Kinds 1 to 5 are pictures, of
+/// which 5 is a key frame, 7 and 8 describe the stream.
+fn units(data: &[u8]) -> impl Iterator<Item = u8> {
+    data.windows(4).filter(|bytes| bytes[..3] == [0, 0, 1]).map(|bytes| bytes[3] & 0x1F)
+}
+
+pub fn is_supported() -> bool {
+    Open::new((640, 360), H264Settings { bitrate: 1_000_000, frame_rate: 15 }).is_ok()
+}
