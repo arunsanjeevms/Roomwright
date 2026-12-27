@@ -81,4 +81,41 @@ impl H264Decoder {
         }
         picture.map(|picture| self.to_frame(&picture)).transpose()
     }
+
+    /// Takes everything that is ready and keeps the last picture.
+    fn newest(&mut self) -> Result<Option<Vec<u8>>, MediaError> {
+        let mut picture = None;
+        for _ in 0..MOST_ANSWERS {
+            match self.transform.pull().during("decoding")? {
+                Output::Data(data) => picture = Some(data),
+                Output::NewFormat => self.accept_format()?,
+                Output::Empty => break,
+            }
+        }
+        Ok(picture)
+    }
+
+    fn to_frame(&self, picture: &[u8]) -> Result<Frame, MediaError> {
+        let (width, height) = self.size;
+        nv12::to_frame(picture, self.stored, self.size).ok_or(MediaError::BadFrame {
+            width,
+            height,
+            bytes: picture.len(),
+        })
+    }
+
+    /// Checks the size before asking for a picture, because the stream says what it
+    /// is, and that could be anything.
+    fn accept_format(&mut self) -> Result<(), MediaError> {
+        let format = self.transform.outputs().find(is_nv12).ok_or(MediaError::H264Unavailable)?;
+        let found = frame_size(&format).during("decoding")?;
+        let coded = coded_size(self.size);
+        let padded = (coded.0.next_multiple_of(BLOCK), coded.1.next_multiple_of(BLOCK));
+        let fits = |found: u32, least: u32, most: u32| (least..=most).contains(&found);
+        if !fits(found.0, coded.0, padded.0) || !fits(found.1, coded.1, padded.1) {
+            return Err(MediaError::WrongSize { expected: self.size, found });
+        }
+        self.stored = found;
+        self.transform.set_output(&format).during("decoding")
+    }
 }
