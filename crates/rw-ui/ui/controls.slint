@@ -786,3 +786,48 @@ export component Select {
         }
     }
 }
+
+export component SliderBar {
+    in property <string> label;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in-out property <float> value;
+    in property <bool> enabled: true;
+    // Every small move, and once when the person lets go.
+    callback changed(value: float);
+    callback released(value: float);
+    forward-focus: keys;
+
+    property <float> share: (root.value - root.minimum) / max(0.0001, root.maximum - root.minimum);
+
+    min-width: 120px;
+    height: 26px;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.value;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: root.step;
+    accessible-enabled: root.enabled;
+    accessible-action-increment => { root.move-to(root.value + root.step); root.released(root.value); }
+    accessible-action-decrement => { root.move-to(root.value - root.step); root.released(root.value); }
+
+    function move-to(wanted: float) {
+        root.value = clamp(root.minimum + round((wanted - root.minimum) / root.step) * root.step, root.minimum, root.maximum);
+        root.changed(root.value);
+    }
+
+    Rectangle {
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.frame;
+
+        Rectangle {
+            x: 0px;
+            width: parent.width * root.share;
+            border-radius: 2px;
+            background: root.enabled ? Theme.blue : Theme.edge;
+        }
+    }
+}
