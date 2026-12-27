@@ -559,4 +559,18 @@ impl Desk {
             hand_up: self.hand_up,
         }
     }
+
+    fn publish_status(&self) {
+        let mut status = tidy(self.platform.status());
+        status.locked = self.locked;
+        status.eyes_up = self.shown.eyes_up.is_some();
+        status.controlled_by.clone_from(&self.shown.watching.control);
+        self.status.send_if_modified(|current| {
+            let changed = *current != status;
+            if changed {
+                *current = status;
+            }
+            changed
+        });
+    }
 }
