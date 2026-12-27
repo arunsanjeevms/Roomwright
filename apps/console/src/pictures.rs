@@ -263,12 +263,18 @@ mod tests {
                     let _ = send_refresh.send((pc, stream));
                 }),
             });
-            Self { pictures: pictures.unwrap(), ready, refresh }
+            let pictures = pictures.unwrap();
+            pictures.link(PC, 1, true);
+            Self { pictures, ready, refresh }
         }
 
         fn send(&self, stream: StreamId, sequence: u32, payload: MediaPayload) {
-            let packet = MediaPacket { stream, sequence, width: 64, height: 32, payload };
-            (self.pictures.handler())(PC, packet);
+            self.send_on(1, stream, sequence, payload);
+        }
+
+        fn send_on(&self, connection: u64, stream: StreamId, sequence: u32, load: MediaPayload) {
+            let packet = MediaPacket { stream, sequence, width: 64, height: 32, payload: load };
+            (self.pictures.handler())(PC, connection, packet);
         }
 
         fn next(&self) -> HashMap<Key, Shown> {
@@ -304,7 +310,7 @@ mod tests {
         let end = Instant::now() + PATIENCE;
         let waiting = |rig: &Rig| {
             let ready = rig.pictures.ready.lock().unwrap();
-            ready.get(&(PC, WALL)).map_or(0, |shown| shown.count)
+            ready.shown.get(&(PC, WALL)).map_or(0, |shown| shown.count)
         };
         while waiting(&rig) < 5 {
             assert!(Instant::now() < end);
@@ -322,6 +328,41 @@ mod tests {
         let shown = rig.next().remove(&(PC, WALL)).unwrap();
         assert_eq!(shown.state, ScreenState::Protected);
         assert!(shown.picture.is_none());
+    }
+
+    #[test]
+    fn a_picture_from_before_a_dropout_is_too_late() {
+        let rig = Rig::new();
+        rig.send(WALL, 0, picture(250));
+        assert_eq!(rig.ready.recv_timeout(PATIENCE), Ok(()));
+        rig.pictures.link(PC, 1, false);
+        assert!(rig.pictures.take().is_empty(), "it was ready before the windows heard");
+        rig.send(WALL, 1, picture(250));
+        assert!(rig.next().is_empty(), "it was still being decoded");
+
+        // The PC is back, and its first picture is all there is.
+        rig.pictures.link(PC, 2, true);
+        rig.send_on(2, WALL, 0, picture(100));
+        rig.send(WALL, 2, picture(250));
+        let shown = rig.next().remove(&(PC, WALL)).unwrap();
+        assert!(shown.picture.unwrap().as_slice()[0].b < 130);
+        assert!(rig.ready.recv_timeout(Duration::from_millis(100)).is_err());
+    }
+
+    #[test]
+    fn a_picture_waits_until_the_windows_know_that_the_pc_is_back() {
+        let rig = Rig::new();
+        rig.send_on(2, WALL, 0, picture(100));
+        assert!(rig.next().is_empty());
+        // Others don't have to wait for that, and are still announced.
+        rig.send(CLOSE_UP, 0, picture(9));
+        assert_eq!(rig.next().into_keys().collect::<Vec<_>>(), [(PC, CLOSE_UP)]);
+
+        rig.pictures.link(PC, 1, false);
+        assert!(rig.pictures.take().is_empty());
+        rig.pictures.link(PC, 2, true);
+        let shown = rig.pictures.take().remove(&(PC, WALL)).unwrap();
+        assert_eq!((shown.count, shown.picture.is_some()), (1, true));
     }
 
     #[test]
