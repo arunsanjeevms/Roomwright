@@ -156,3 +156,18 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | INS-02 | Silent mode for Group Policy and Intune | 9 | Planned | |
 | INS-03 | Upgrade in place; clean uninstall that undoes every policy | 9 | Planned | |
 | INS-04 | Illustrated guide to every feature, opened from the Help menu | 9 | Planned | Screenshots use made-up students and simulated screens |
+
+## Not built
+
+| Feature | Why |
+|---|---|
+| Hidden installation, or hiding the tray icon | Covert monitoring is excluded by the brief |
+| Keystroke logging | Captures passwords and private messages |
+| Collecting saved Wi-Fi passwords or mail profiles | Credential collection |
+| Signing in remotely with someone's user name and password | Credential handling; students sign themselves in |
+| Turning off UAC, security notifications or the Ctrl+Alt+Del shortcut | Weakens Windows security. RUL-12 covers the classroom need |
+| Switching on a student's camera or microphone from the console | Serious privacy risk, especially with children. SEE-14 and TLK-07 leave that to the student |
+| Installing on other PCs from the console | Replaced by the silent installer (INS-02) |
+| Uploads over plain FTP or SMB 1 | They send passwords or recordings unprotected |
+| Internet relay | LAN and VPN were chosen; can be added later |
+| macOS, Linux, ChromeOS, iOS and Android apps | Windows is the target, and the others can't be built or tested here |
