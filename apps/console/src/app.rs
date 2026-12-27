@@ -53,6 +53,22 @@ const DEFAULT_LISTEN_PORT: u16 = 47801;
 
 type Task = Box<dyn FnOnce(&Rc<App>) + Send>;
 
+/// Reacts to the main window:
+/// `on!(self, on_name(arguments) => |app| what to do)`
+macro_rules! on {
+    ($self:ident, $name:ident($($argument:ident),*) => |$app:ident| $body:expr) => {
+        $self.window.$name({
+            let app = std::rc::Rc::downgrade($self);
+            move |$($argument),*| {
+                if let Some($app) = app.upgrade() {
+                    $body;
+                }
+            }
+        });
+    };
+}
+pub(crate) use on;
+
 /// Brings work from other threads to the interface thread.
 #[derive(Clone)]
 pub struct Mailbox {
@@ -244,31 +260,18 @@ impl App {
     }
 
     fn connect_callbacks(self: &Rc<Self>) {
-        /// `on!(name(arguments) => what to do with `app`)`
-        macro_rules! on {
-            ($name:ident($($argument:ident),*) => |$app:ident| $body:expr) => {
-                self.window.$name({
-                    let app: Weak<Self> = Rc::downgrade(self);
-                    move |$($argument),*| {
-                        if let Some($app) = app.upgrade() {
-                            $body;
-                        }
-                    }
-                });
-            };
-        }
-        on!(on_desk_pressed(id, control, shift) => |app| app.desk_pressed(id, control, shift));
-        on!(on_desk_chosen_for_menu(id) => |app| app.with_desk(id, Room::choose_for_menu));
-        on!(on_desk_opened(id) => |app| {
+        on!(self, on_desk_pressed(id, control, shift) => |app| app.desk_pressed(id, control, shift));
+        on!(self, on_desk_chosen_for_menu(id) => |app| app.with_desk(id, Room::choose_for_menu));
+        on!(self, on_desk_opened(id) => |app| {
             app.with_desk(id, Room::choose_only);
             app.look_at_chosen();
         });
-        on!(on_desk_moved(_id, dx, dy) => |app| app.desks_moved(dx, dy));
-        on!(on_band_selected(left, top, right, bottom, add) => |app| {
+        on!(self, on_desk_moved(_id, dx, dy) => |app| app.desks_moved(dx, dy));
+        on!(self, on_band_selected(left, top, right, bottom, add) => |app| {
             let at = app.metrics();
             app.change_room(|room| room.choose_inside(Area { left, top, right, bottom }, add, &at));
         });
-        on!(on_key_moved(direction, extend) => |app| {
+        on!(self, on_key_moved(direction, extend) => |app| {
             let at = app.metrics();
             let place = app.change_room(|room| room.step(direction, extend, &at));
             if let Some(place) = place {
@@ -276,51 +279,51 @@ impl App {
                 app.view_changed();
             }
         });
-        on!(on_toggle_current() => |app| app.change_room(Room::toggle_current));
-        on!(on_open_current() => |app| {
+        on!(self, on_toggle_current() => |app| app.change_room(Room::toggle_current));
+        on!(self, on_open_current() => |app| {
             let current = app.room.borrow().current();
             if let Some(key) = current {
                 app.change_room(|room| room.choose_only(key));
                 app.look_at_chosen();
             }
         });
-        on!(on_select_all() => |app| app.change_room(Room::choose_all));
-        on!(on_select_none() => |app| app.change_room(Room::choose_none));
-        on!(on_need_chosen(id) => |app| app.with_desk(id, Room::choose_only));
-        on!(on_view_changed() => |app| app.view_changed());
-        on!(on_filter_changed() => |app| app.filter_changed());
-        on!(on_fit() => |app| app.fit());
-        on!(on_look() => |app| app.look_at_chosen());
-        on!(on_save_picture() => |app| {
+        on!(self, on_select_all() => |app| app.change_room(Room::choose_all));
+        on!(self, on_select_none() => |app| app.change_room(Room::choose_none));
+        on!(self, on_need_chosen(id) => |app| app.with_desk(id, Room::choose_only));
+        on!(self, on_view_changed() => |app| app.view_changed());
+        on!(self, on_filter_changed() => |app| app.filter_changed());
+        on!(self, on_fit() => |app| app.fit());
+        on!(self, on_look() => |app| app.look_at_chosen());
+        on!(self, on_save_picture() => |app| {
             let chosen = app.room.borrow().chosen_online();
             app.save_pictures(chosen, app.board_monitor());
         });
-        on!(on_refresh() => |app| app.refresh());
-        on!(on_pause_changed(paused) => |app| {
+        on!(self, on_refresh() => |app| app.refresh());
+        on!(self, on_pause_changed(paused) => |app| {
             app.change_room(|room| room.set_paused(paused));
             app.update_walls();
         });
-        on!(on_sheet_opening(kind) => |app| app.sheet_opening(kind));
-        on!(on_rename(name) => |app| app.rename(&name));
-        on!(on_regroup(group) => |app| app.regroup(&group));
-        on!(on_remove() => |app| app.remove_chosen());
-        on!(on_tidy_plan() => |app| {
+        on!(self, on_sheet_opening(kind) => |app| app.sheet_opening(kind));
+        on!(self, on_rename(name) => |app| app.rename(&name));
+        on!(self, on_regroup(group) => |app| app.regroup(&group));
+        on!(self, on_remove() => |app| app.remove_chosen());
+        on!(self, on_tidy_plan() => |app| {
             let places = app.change_room(Room::tidy);
             app.save_places(&places);
         });
-        on!(on_save_settings(settings) => |app| app.save_settings(&settings));
-        on!(on_create_file(role, hours) => |app| app.create_file(role, hours));
-        on!(on_add_address(address) => |app| app.add_address(&address));
-        on!(on_search_network() => |app| {
+        on!(self, on_save_settings(settings) => |app| app.save_settings(&settings));
+        on!(self, on_create_file(role, hours) => |app| app.create_file(role, hours));
+        on!(self, on_add_address(address) => |app| app.add_address(&address));
+        on!(self, on_search_network() => |app| {
             let targets = (app.around.search_targets)();
             app.search(targets);
         });
-        on!(on_open_practice() => |app| {
+        on!(self, on_open_practice() => |app| {
             if let Some(Err(error)) = app.around.open_practice.as_ref().map(|open| open()) {
                 app.tell("The practice class didn't start", &format!("The reason: {error}."));
             }
         });
-        on!(on_quit() => |app| {
+        on!(self, on_quit() => |app| {
             app.remember_view();
             let _ = app.window.hide();
             let _ = slint::quit_event_loop();
