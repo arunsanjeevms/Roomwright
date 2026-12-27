@@ -291,6 +291,21 @@ impl Room {
             .collect()
     }
 
+    /// Whoever an action reaches: the chosen students who are connected, or all
+    /// who are shown while nobody is chosen.
+    pub fn audience(&self) -> Vec<PublicKey> {
+        if self.chosen.is_empty() { self.online() } else { self.chosen_online() }
+    }
+
+    /// Every PC, also those that a filter hides.
+    pub fn everyone(&self) -> impl Iterator<Item = PublicKey> {
+        self.desks.iter().map(|desk| desk.pc.key)
+    }
+
+    pub fn has_hand_up(&self, key: &PublicKey) -> bool {
+        self.desks.iter().any(|desk| desk.pc.key == *key && desk.hand.is_some())
+    }
+
     /// Everyone who is shown and connected, in order.
     pub fn online(&self) -> Vec<PublicKey> {
         self.shown().filter(|d| d.link == LinkState::Online).map(|d| d.pc.key).collect()
