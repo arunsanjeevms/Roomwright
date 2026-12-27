@@ -147,4 +147,45 @@ mod tests {
         assert_eq!((x, y, width, height), (96, 64, 32, 32));
         assert!(jpeg.len() < 1500, "{} bytes", jpeg.len());
     }
+
+    #[test]
+    fn a_change_is_only_sent_once() {
+        let mut encoder = DeltaEncoder::new();
+        encoder.encode(&desk(), 60, false).unwrap();
+        let changed = with_box(&desk(), 300, 200, 40);
+        assert!(!patches(encoder.encode(&changed, 60, false).unwrap()).is_empty());
+        assert_eq!(encoder.encode(&changed, 60, false).unwrap(), None);
+    }
+
+    #[test]
+    fn a_new_size_or_a_new_screen_is_sent_complete() {
+        let mut encoder = DeltaEncoder::new();
+        encoder.encode(&desk(), 60, false).unwrap();
+        let other = TestPattern::new(90, 640, 360).frame_at(0);
+        assert!(is_picture(&encoder.encode(&other, 60, false).unwrap()));
+        let smaller = TestPattern::new(90, 320, 180).frame_at(0);
+        assert!(is_picture(&encoder.encode(&smaller, 60, false).unwrap()));
+    }
+
+    #[test]
+    fn patches_never_cost_more_than_the_whole_picture() {
+        // A busy half next to a flat one: the changed half holds nearly all the
+        // bytes, and cutting it up only adds headers.
+        let mut noise = 1u32;
+        let mut frame = Frame::filled(256, 256, [128, 128, 128, 255]).unwrap();
+        let mut encoder = DeltaEncoder::new();
+        for round in 0..6 {
+            for pixel in frame.pixels.chunks_exact_mut(4).step_by(2) {
+                noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                pixel[..3].copy_from_slice(&noise.to_le_bytes()[1..]);
+            }
+            let whole = jpeg::encode(&frame, 50).unwrap().len();
+            let sent = match encoder.encode(&frame, 50, false).unwrap().unwrap() {
+                MediaPayload::Picture(jpeg) => jpeg.len(),
+                MediaPayload::Patches(patches) => patches.iter().map(|p| p.jpeg.len()).sum(),
+                _ => panic!("unexpected payload"),
+            };
+            assert!(sent <= whole, "round {round} sent {sent} instead of {whole}");
+        }
+    }
 }
