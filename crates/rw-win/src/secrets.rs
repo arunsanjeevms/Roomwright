@@ -88,3 +88,42 @@ pub enum SecretFileError {
     #[error(transparent)]
     Windows(#[from] WinError),
 }
+
+/// One secret, sealed in a file.
+pub struct SecretFile {
+    path: PathBuf,
+    purpose: &'static str,
+    scope: Scope,
+}
+
+impl SecretFile {
+    pub fn new(path: impl Into<PathBuf>, purpose: &'static str, scope: Scope) -> Self {
+        Self { path: path.into(), purpose, scope }
+    }
+
+    /// `None` if there is no file yet.
+    pub fn load(&self) -> Result<Option<Zeroizing<Vec<u8>>>, SecretFileError> {
+        let sealed = match fs::read(&self.path) {
+            Ok(sealed) => sealed,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => return Err(self.file_error(source)),
+        };
+        let unreadable = |source| SecretFileError::Unreadable { path: self.path.clone(), source };
+        unprotect(&sealed, self.purpose).map(Some).map_err(unreadable)
+    }
+
+    /// Writes a new file. An existing one is never overwritten.
+    pub fn create(&self, plain: &[u8]) -> Result<(), SecretFileError> {
+        use std::io::Write;
+        let sealed = protect(plain, self.purpose, self.scope)?;
+        if let Some(folder) = self.path.parent() {
+            fs::create_dir_all(folder).map_err(|e| self.file_error(e))?;
+        }
+        let mut file = fs::File::create_new(&self.path).map_err(|e| self.file_error(e))?;
+        file.write_all(&sealed).and_then(|()| file.sync_all()).map_err(|e| self.file_error(e))
+    }
+
+    fn file_error(&self, source: io::Error) -> SecretFileError {
+        SecretFileError::File { path: self.path.clone(), source }
+    }
+}
