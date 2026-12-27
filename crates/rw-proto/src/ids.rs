@@ -82,3 +82,22 @@ impl fmt::Debug for PublicKey {
         write!(f, "PublicKey({}…)", &self.to_hex()[..12])
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_round_trips_and_rejects_bad_text() {
+        let key = PublicKey(std::array::from_fn(|i| i as u8 * 7));
+        assert_eq!(PublicKey::from_hex(&key.to_hex()), Some(key));
+        assert_eq!(PublicKey::from_hex(&format!("  {}\n", key.to_hex())), Some(key));
+        assert_eq!(PublicKey::from_hex("abc"), None);
+        assert_eq!(PublicKey::from_hex(&"zz".repeat(32)), None);
+        // On the network it is exactly the 32 bytes, with nothing added.
+        assert_eq!(crate::encode(&key).unwrap(), key.0);
+        assert_eq!(crate::decode::<PublicKey>(&key.0).unwrap(), key);
+        // Multi-byte text of the right length must not panic on slicing.
+        assert_eq!(PublicKey::from_hex(&"é".repeat(32)), None);
+    }
+}
