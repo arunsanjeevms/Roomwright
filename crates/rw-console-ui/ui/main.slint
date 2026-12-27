@@ -3,19 +3,26 @@
 import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
 import { Words, Fine, Heading, Glyph, Rule, PushButton, IconButton, Tone, TextField, Segmented, Select } from "@rw/controls.slint";
-import { DeskView, NeedView, SelectionView } from "types.slint";
+import { AudienceView, DeskView, NeedView, SelectionView } from "types.slint";
 import { Board, Direction } from "board.slint";
 import { SidePanel } from "side.slint";
 import {
     SheetKind, FoundPc, LogRow, SettingsView, AddPcsSheet, RenameSheet, RegroupSheet, RemoveSheet,
     SettingsSheet, ActionLogSheet, AboutSheet, MessageSheet
 } from "sheets.slint";
+import {
+    AnswerView, AskSheet, BarView, EyesUpSheet, KeysSheet, QuestionView, SentSheet, SentView, WriteSheet
+} from "talk.slint";
 
 export component MainWindow inherits Window {
     // The room
     in property <[DeskView]> desks;
     in property <[NeedView]> needs;
     in property <SelectionView> selection;
+    in property <AudienceView> audience;
+    // What keeps students from working right now. Empty if nothing does.
+    in property <string> attention;
+    in property <[SentView]> sent-list;
     in property <int> known-pcs;
     in property <string> class-title;
     in property <string> class-subtitle;
@@ -51,6 +58,15 @@ export component MainWindow inherits Window {
     in property <string> fingerprint;
     in property <string> message-title;
     in property <string> message;
+    in property <string> eyes-up-text;
+    in property <[string]> used-messages;
+    in property <[QuestionView]> used-questions;
+    in property <[string]> used-question-texts;
+    in property <SentView> opened;
+    in property <[BarView]> opened-bars;
+    in property <[AnswerView]> opened-answers;
+    in property <[string]> sequence-names;
+    in property <[string]> sequence-keys;
 
     // A short confirmation along the bottom, such as "Saved 4 pictures".
     in property <string> toast;
@@ -81,7 +97,20 @@ export component MainWindow inherits Window {
     callback filter-changed;
     callback fit;
     callback need-chosen(id: int);
+    callback toggle-eyes-up;
+    callback eyes-up-with(text: string);
+    callback toggle-lock;
+    callback give-back;
+    callback lower-hands;
+    callback send-message(text: string, keep-open: bool, lock-input: bool);
+    callback ask-question(question: QuestionView);
+    callback open-sent(id: string);
+    callback take-away;
+    callback copy-answers;
+    callback press-sequence(name: string, keys: string);
+    callback forget-sequence(index: int);
     callback look;
+    callback take-control;
     callback save-picture;
     callback refresh;
     callback pause-changed(paused: bool);
@@ -112,6 +141,7 @@ export component MainWindow inherits Window {
     property <bool> chosen: root.free && root.selection.count > 0;
     property <bool> reachable: root.free && root.selection.online > 0;
     property <bool> one-chosen: root.free && root.selection.count == 1;
+    property <bool> anyone: root.free && root.audience.count > 0;
 
     public function open(kind: SheetKind) {
         root.sheet-opening(kind);
