@@ -1,0 +1,40 @@
+// What the console's windows are given to show. Rust fills these in.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+
+export enum DeskState {
+    waiting,
+    live,
+    paused,
+    offline,
+    protected,
+    nobody,
+    unavailable,
+    outdated,
+}
+
+export struct DeskView {
+    id: int,
+    // What the teacher calls this desk.
+    name: string,
+    // One short line: the program in use, or since when it has been idle.
+    note: string,
+    state: DeskState,
+    picture: image,
+    // Place on the seating plan, counted in desks.
+    x: float,
+    y: float,
+    selected: bool,
+    // Where the keyboard is.
+    current: bool,
+    hand: bool,
+}
+
+export struct NeedView {
+    id: int,
+    title: string,
+    note: string,
+    state: DeskState,
+    hand: bool,
+}
