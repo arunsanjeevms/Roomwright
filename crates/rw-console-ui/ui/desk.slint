@@ -73,4 +73,99 @@ export component DeskTile inherits Rectangle {
         drop-shadow-offset-y: 4px;
         drop-shadow-color: root.arranging && touch.pressed ? #00000040 : transparent;
     }
+
+    if !root.compact: VerticalLayout {
+        padding: 5px;
+        padding-bottom: 0px;
+
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 0px;
+            preferred-height: 0px;
+            border-radius: 3px;
+            clip: true;
+            background: Theme.sunken;
+
+            if root.has-picture: Image {
+                width: 100%;
+                height: 100%;
+                source: root.desk.picture;
+                image-fit: contain;
+                image-rendering: smooth;
+                opacity: root.desk.state == DeskState.paused ? 0.55 : 1;
+            }
+
+            if !root.has-picture: VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                padding: 6px;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Glyph {
+                        source: States.icon(root.desk.state);
+                        size: 26px;
+                        colorize: States.marker(root.desk.state);
+                    }
+                }
+
+                if root.width > 118px: Fine {
+                    horizontal-alignment: center;
+                    text: States.label(root.desk.state);
+                    wrap: word-wrap;
+                }
+            }
+
+            // Paused pictures look live, so they need saying.
+            if root.has-picture && root.desk.state == DeskState.paused: Badge {
+                x: 6px;
+                y: parent.height - self.height - 6px;
+                icon: Icons.pause;
+                text: @tr("Paused");
+                wash: Theme.panel;
+                marker: Theme.ink;
+            }
+
+            if root.desk.hand: Badge {
+                x: 6px;
+                y: 6px;
+                icon: Icons.hand;
+                text: @tr("Hand up");
+                wash: Theme.orange;
+                marker: Theme.on-marker;
+            }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 0;
+            height: 40px;
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 6px;
+            cross-axis-alignment: center;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+
+                Words {
+                    text: root.desk.name;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+
+                Fine {
+                    text: root.desk.note != "" ? root.desk.note : States.label(root.desk.state);
+                    overflow: elide;
+                }
+            }
+
+            // A live picture speaks for itself. Anything else gets an icon too.
+            if root.desk.state != DeskState.live: Glyph {
+                source: States.icon(root.desk.state);
+                size: 16px;
+                colorize: States.marker(root.desk.state);
+            }
+        }
+    }
 }
