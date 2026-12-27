@@ -255,3 +255,56 @@ impl AppPolicy {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    fn dirs() -> TrustedDirs {
+        TrustedDirs::new(r"C:\Windows", r"C:\Program Files\Roomwright").unwrap()
+    }
+
+    fn policy(mode: ListMode, patterns: &[&str]) -> AppPolicy {
+        let patterns = patterns.iter().map(|text| AppPattern::parse(text).unwrap()).collect();
+        AppPolicy { mode, patterns }
+    }
+
+    /// Checks a program by its path, without a product name.
+    fn check(policy: &AppPolicy, path: &str) -> Verdict {
+        let exe_name = path.rsplit('\\').next().unwrap();
+        policy.check(&AppFacts {
+            exe_name,
+            full_path: Some(path),
+            product_name: None,
+            trusted: &dirs(),
+        })
+    }
+
+    fn blocked_by(pattern: &str) -> Verdict {
+        Verdict::Blocked(BlockReason::Pattern(pattern.to_owned()))
+    }
+
+    const ALL_MODES: [ListMode; 4] =
+        [ListMode::Open, ListMode::BlockListed, ListMode::OnlyListed, ListMode::BlockAll];
+
+    #[test]
+    fn each_mode_does_what_it_says() {
+        let list = ["game.exe"];
+        let (game, word) = (r"D:\game.exe", r"C:\Program Files\Office\winword.exe");
+        assert!(check(&policy(ListMode::Open, &list), game).is_allowed());
+
+        let block = policy(ListMode::BlockListed, &list);
+        assert_eq!(check(&block, game), blocked_by("game.exe"));
+        assert!(check(&block, word).is_allowed());
+
+        let only = policy(ListMode::OnlyListed, &list);
+        assert!(check(&only, game).is_allowed());
+        let not_listed = Verdict::Blocked(BlockReason::Mode(ListMode::OnlyListed));
+        assert_eq!(check(&only, word), not_listed);
+
+        let all = policy(ListMode::BlockAll, &list);
+        assert_eq!(check(&all, game), Verdict::Blocked(BlockReason::Mode(ListMode::BlockAll)));
+    }
+}
