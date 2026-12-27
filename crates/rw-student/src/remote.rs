@@ -120,3 +120,90 @@ impl ConsolePort for PipePort {
         let _ = self.out.send(FromAgent::Event { session: self.session, event });
     }
 }
+
+/// Runs a desk for the service at the other end of the pipes, until it hangs up.
+/// `started` gets the desk, so that the student's windows can use it.
+pub async fn run_agent(
+    platform: Arc<dyn Platform>,
+    from_service: impl AsyncRead + Unpin,
+    mut to_service: impl AsyncWrite + Unpin + Send + 'static,
+    started: impl FnOnce(DeskHandle),
+) -> io::Result<()> {
+    let desk = Desk::start(platform);
+    started(desk.clone());
+    let (out, mut waiting) = mpsc::unbounded_channel::<FromAgent>();
+    // Whatever ends this function ends these too, and with them the pipes.
+    let mut helpers = JoinSet::new();
+    helpers.spawn(async move {
+        while let Some(message) = waiting.recv().await {
+            if write(&mut to_service, &message).await.is_err() {
+                return;
+            }
+        }
+    });
+    let mut status = desk.status();
+    let _ = out.send(FromAgent::Status(status.borrow_and_update().clone()));
+    helpers.spawn({
+        let out = out.clone();
+        async move {
+            while status.changed().await.is_ok() {
+                let now = status.borrow_and_update().clone();
+                if out.send(FromAgent::Status(now)).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+
+    let mut rooms: HashMap<SessionId, Arc<AtomicU32>> = HashMap::new();
+    let mut from_service = BufReader::new(from_service);
+    let result = loop {
+        let message = match read(&mut from_service).await {
+            Ok(Some(message)) => message,
+            Ok(None) => break Ok(()),
+            Err(error) => break Err(error),
+        };
+        match message {
+            ToAgent::Attach { session, viewer } => {
+                let room = Arc::new(AtomicU32::new(PICTURES_AHEAD));
+                rooms.insert(session, Arc::clone(&room));
+                desk.attach(
+                    session,
+                    viewer,
+                    Arc::new(PipePort { session, out: out.clone(), room }),
+                )
+                .await;
+            }
+            ToAgent::Detach(session) => {
+                rooms.remove(&session);
+                desk.detach(session).await;
+            }
+            ToAgent::Room(session) => {
+                if let Some(room) = rooms.get(&session) {
+                    room.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            ToAgent::Input { session, event } => desk.input(session, event).await,
+            ToAgent::Run { id, session, command } => {
+                let running = match command.open() {
+                    Ok(command) => desk.start_command(session, command).await,
+                    Err(_) => Err(Refusal::Unsupported),
+                };
+                let out = out.clone();
+                tokio::spawn(async move {
+                    let result = match running {
+                        Ok(running) => running.finish().await,
+                        Err(refusal) => Err(refusal),
+                    };
+                    let _ = out.send(FromAgent::Reply { id, result });
+                });
+            }
+        }
+    };
+    // The desk lets go of the keyboard and closes its windows by itself once
+    // nobody holds it any more.
+    for session in rooms.into_keys() {
+        desk.detach(session).await;
+    }
+    result
+}
