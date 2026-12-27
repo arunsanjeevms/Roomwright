@@ -152,3 +152,60 @@ fn steps(path: &str) -> Vec<String> {
     }
     steps
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// `host:port/steps`, or what else the address turned out to be.
+    fn read(text: &str) -> String {
+        match Address::read(text) {
+            Address::EmptyTab => "empty tab".to_owned(),
+            Address::Other => "other".to_owned(),
+            Address::Web(page) => {
+                let port = page.port.unwrap_or_default();
+                format!("{}:{port}/{}", page.host, page.steps.join("/"))
+            }
+        }
+    }
+
+    #[test]
+    fn ordinary_addresses() {
+        assert_eq!(read("https://example.com/Games/Chess?x=1#top"), "example.com:443/games/chess");
+        assert_eq!(read("HTTP://EXAMPLE.com./"), "example.com:80/");
+        assert_eq!(read("https://localhost:8080"), "localhost:8080/");
+        assert_eq!(read("http://192.168.1.2/x"), "192.168.1.2:80/x");
+        assert_eq!(read("http://[::1]:3000/"), "[::1]:3000/");
+    }
+
+    #[test]
+    fn a_missing_scheme_is_filled_in() {
+        assert_eq!(read("example.com/games"), "example.com:443/games");
+        assert_eq!(read("example.com:80/x"), "example.com:80/x");
+        assert_eq!(read("localhost:8080"), "localhost:8080/");
+        assert_eq!(read(" example.com "), "example.com:443/");
+    }
+
+    #[test]
+    fn the_real_host_is_found_behind_disguises() {
+        for (text, host) in [
+            ("http://example.com@evil.test/", "evil.test:80/"),
+            ("http://example.com:80@evil.test/", "evil.test:80/"),
+            (r"http://evil.test\@example.com/", "evil.test:80/@example.com"),
+            ("https://example.com%2F@evil.test/", "evil.test:443/"),
+            ("https:evil.test", "evil.test:443/"),
+            (r"https:\\evil.test", "evil.test:443/"),
+            ("https://ev%69l.test/", "evil.test:443/"),
+            ("https://evil。test/", "evil.test:443/"),
+            ("https://ｅｖｉｌ.test/", "evil.test:443/"),
+            ("https://ev\til.te\nst/", "evil.test:443/"),
+            ("http://2130706433/", "127.0.0.1:80/"),
+            ("http://0x7f.1/", "127.0.0.1:80/"),
+            ("http://[::ffff:127.0.0.1]/", "127.0.0.1:80/"),
+        ] {
+            assert_eq!(read(text), host, "{text:?}");
+        }
+    }
+}
