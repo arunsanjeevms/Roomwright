@@ -246,3 +246,44 @@ async fn write_loop(
     }
     CloseReason::Local
 }
+
+fn write_failure(error: &io::Error) -> CloseReason {
+    match error.kind() {
+        io::ErrorKind::BrokenPipe
+        | io::ErrorKind::ConnectionReset
+        | io::ErrorKind::ConnectionAborted => CloseReason::PeerClosed,
+        kind => CloseReason::Network(kind),
+    }
+}
+
+/// Fills `chunk` from the most urgent message, or leaves it empty as a heartbeat
+/// if nothing needs sending for a while.
+async fn next_chunk(
+    queues: &mut [mpsc::Receiver<Outgoing>; 3],
+    active: &mut [Option<Outgoing>; 3],
+    chunk: &mut Vec<u8>,
+    heartbeat: Duration,
+) {
+    chunk.clear();
+    loop {
+        for (slot, queue) in active.iter_mut().zip(queues.iter_mut()) {
+            if slot.is_none() {
+                *slot = queue.try_recv().ok();
+            }
+        }
+        if let Some(slot) = active.iter_mut().find(|slot| slot.is_some()) {
+            if slot.as_mut().is_some_and(|outgoing| outgoing.next_chunk(chunk)) {
+                *slot = None;
+            }
+            return;
+        }
+        let [control, media, bulk] = &mut *queues;
+        tokio::select! {
+            biased;
+            Some(message) = control.recv() => active[Channel::Control as usize] = Some(message),
+            Some(message) = media.recv() => active[Channel::Media as usize] = Some(message),
+            Some(message) = bulk.recv() => active[Channel::Bulk as usize] = Some(message),
+            () = sleep(heartbeat) => return,
+        }
+    }
+}
