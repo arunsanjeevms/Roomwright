@@ -41,3 +41,6 @@ fn coded_size((width, height): (u32, u32)) -> (u32, u32) {
     let side = |length: u32| length.max(SMALLEST_SIDE).next_multiple_of(2);
     (side(width), side(height))
 }
+
+#[cfg(test)]
+mod tests;
