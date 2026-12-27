@@ -16,6 +16,7 @@ name = "roomwright_console"
 [dependencies]
 anyhow.workspace = true
 jiff.workspace = true
+roomwright-student.workspace = true
 rw-console.workspace = true
 rw-console-ui.workspace = true
 rw-link.workspace = true
@@ -23,6 +24,7 @@ rw-media.workspace = true
 rw-proto.workspace = true
 rw-store.workspace = true
 rw-student.workspace = true
+rw-ui.workspace = true
 rw-win.workspace = true
 slint.workspace = true
 tempfile.workspace = true
@@ -33,7 +35,6 @@ zeroize.workspace = true
 
 [dev-dependencies]
 i-slint-backend-testing.workspace = true
-rw-ui.workspace = true
 
 [[example]]
 name = "shots"
