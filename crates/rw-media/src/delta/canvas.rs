@@ -384,4 +384,44 @@ mod tests {
         let onto_picture = canvas.apply(&packet(3, (200, 100), video[1].clone())).unwrap();
         assert_eq!(onto_picture, Applied::NeedsRefresh);
     }
+
+    #[test]
+    fn bad_video_leaves_the_last_good_picture() {
+        if !has_video() {
+            return;
+        }
+        let good = video(1).remove(0);
+        for (size, limit) in [((400, 100), 400 * 100), ((200, 100), 200 * 100 - 1)] {
+            let mut canvas = Canvas::new(limit);
+            let grey = jpeg(100, 100, GREY);
+            canvas.apply(&packet(0, (100, 100), MediaPayload::Picture(grey))).unwrap();
+            assert!(canvas.apply(&packet(1, size, good.clone())).is_err(), "{size:?}");
+            assert_eq!(canvas.frame().unwrap().size(), (100, 100));
+            let next = canvas.apply(&patches(2, vec![])).unwrap();
+            assert_eq!(next, Applied::NeedsRefresh);
+        }
+    }
+
+    fn any_jpeg() -> impl Strategy<Value = Bytes> {
+        let honest = (1u32..40, 1u32..40).prop_map(|(width, height)| jpeg(width, height, WHITE));
+        let damaged = (honest.clone(), any::<prop::sample::Index>(), any::<u8>()).prop_map(
+            |(jpeg, place, value)| {
+                let mut bytes = jpeg.to_vec();
+                let place = place.index(bytes.len());
+                bytes[place] = value;
+                bytes.into()
+            },
+        );
+        let noise = prop::collection::vec(any::<u8>(), 0..64).prop_map(Bytes::from);
+        prop_oneof![4 => honest, 2 => damaged, 1 => noise]
+    }
+
+    fn any_patch() -> impl Strategy<Value = Patch> {
+        let place = prop_oneof![3 => 0u16..48, 1 => any::<u16>()];
+        let honest = (place.clone(), place.clone(), 1u16..24, 1u16..24)
+            .prop_map(|(x, y, width, height)| patch(x, y, width, height));
+        let wild = (place.clone(), place.clone(), place.clone(), place, any_jpeg())
+            .prop_map(|(x, y, width, height, jpeg)| Patch { x, y, width, height, jpeg });
+        prop_oneof![3 => honest, 1 => wild]
+    }
 }
