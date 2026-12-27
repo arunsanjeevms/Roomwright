@@ -80,4 +80,24 @@ impl ChangeMap {
         }
         done
     }
+
+    /// For each line along one direction, the span of changed blocks across it.
+    fn extents(
+        &self,
+        along: std::ops::Range<u32>,
+        across: std::ops::Range<u32>,
+        place: impl Fn(u32, u32) -> (u32, u32),
+    ) -> Vec<Option<Span>> {
+        along
+            .map(|line| {
+                let hit = |other: &u32| {
+                    let (column, row) = place(line, *other);
+                    self.is_changed(column, row)
+                };
+                let first = across.clone().find(hit)?;
+                let last = across.clone().rfind(hit)?;
+                Some((first, last + 1))
+            })
+            .collect()
+    }
 }
