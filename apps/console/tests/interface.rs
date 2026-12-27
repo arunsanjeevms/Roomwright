@@ -273,3 +273,28 @@ fn an_enrolment_file_lets_a_pc_join_by_itself() {
     teacher.until("the student is told", || student.watching().connected == ["Ms Okonkwo"]);
     teacher.close();
 }
+
+#[test]
+fn searching_finds_enrolled_pcs() {
+    let teacher = Teacher::new();
+    let student = teacher.enrol(3);
+    let socket = teacher.runtime.block_on(tokio::net::UdpSocket::bind("127.0.0.1:0")).unwrap();
+    teacher.search_targets.borrow_mut().push(socket.local_addr().unwrap());
+    let console = teacher.handle().public_key();
+    let port = student.node.address().port();
+    teacher
+        .runtime
+        .spawn(discover::answer(socket, "LAB-03".into(), port, move |key| *key == console));
+
+    teacher.click("Add PCs");
+    teacher.click("Search the network");
+    let window = teacher.app.window();
+    teacher.until("the PC is found", || window.get_found().row_count() == 1);
+    let found = window.get_found().row_data(0).unwrap();
+    assert_eq!(found.name, "LAB-03");
+    // The last "Add" button belongs to the PC that was found.
+    teacher.click("Add");
+    teacher.until("the PC joins", || teacher.names() == ["LAB-03"]);
+    teacher.until("it leaves the list", || window.get_found().row_count() == 0);
+    teacher.close();
+}
