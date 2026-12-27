@@ -403,4 +403,65 @@ impl Desk {
     fn is_connected(&self, key: PublicKey) -> bool {
         self.attached.values().any(|console| console.viewer.key == key)
     }
+
+    /// A message can't keep itself open once its teacher has gone.
+    fn can_close(&self, kept: &Kept) -> bool {
+        !matches!(kept.letter.kind, LetterKind::Message { keep_open: true, .. })
+            || !self.is_connected(kept.owner)
+    }
+
+    fn look(&mut self, session: SessionId, command: LookCommand) -> Result<Reply, Refusal> {
+        match command {
+            LookCommand::WatchWall(options) => {
+                let interval = Duration::from_millis(u64::from(options.interval_ms));
+                self.open(session, options.stream, options.monitor, interval, false, |s, p, r| {
+                    tokio::spawn(streams::wall(options, s, p, r))
+                })
+            }
+            LookCommand::OpenView(options) => {
+                let interval = Duration::from_secs(1) / u32::from(options.max_fps.max(1));
+                self.open(session, options.stream, options.monitor, interval, true, |s, p, r| {
+                    tokio::spawn(streams::view(options, s, p, r))
+                })
+            }
+            LookCommand::StopWall => self.close(session, |stream| !stream.close_up),
+            LookCommand::CloseView(id) => {
+                self.attached(session)?.streams.remove(&id);
+                Ok(Reply::Done)
+            }
+            LookCommand::Refresh(id) => {
+                if let Some(stream) = self.attached(session)?.streams.get(&id) {
+                    stream.refresh.notify_one();
+                }
+                Ok(Reply::Done)
+            }
+            LookCommand::Snapshot(_) => Err(Refusal::Unsupported),
+        }
+    }
+
+    /// Starts a stream, replacing any with the same ID.
+    fn open(
+        &mut self,
+        session: SessionId,
+        id: StreamId,
+        monitor: MonitorChoice,
+        interval: Duration,
+        close_up: bool,
+        spawn: impl FnOnce(
+            watch::Receiver<streams::Shot>,
+            Arc<dyn ConsolePort>,
+            Arc<Notify>,
+        ) -> JoinHandle<()>,
+    ) -> Result<Reply, Refusal> {
+        let port = Arc::clone(&self.attached(session)?.port);
+        let hub = self
+            .hubs
+            .entry(monitor)
+            .or_insert_with(|| Hub::start(Arc::clone(&self.platform), monitor));
+        let refresh = Arc::new(Notify::new());
+        let task = spawn(hub.shots(), port, Arc::clone(&refresh));
+        let stream = Stream { task, refresh, monitor, interval, close_up };
+        self.attached(session)?.streams.insert(id, stream);
+        Ok(Reply::Done)
+    }
 }
