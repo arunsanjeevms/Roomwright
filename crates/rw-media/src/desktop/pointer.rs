@@ -50,3 +50,65 @@ impl Shape {
         }
     }
 }
+
+/// Pairs each place along a shape's side with one in the picture, where there is
+/// one.
+fn visible(
+    start: i32,
+    length: usize,
+    limit: u32,
+) -> impl Iterator<Item = (usize, usize)> + Clone + use<> {
+    (0..length).filter_map(move |from| {
+        let to = i64::from(start) + from as i64;
+        (0..i64::from(limit)).contains(&to).then_some((from, to as usize))
+    })
+}
+
+fn blend(under: &mut [u8], [over @ .., alpha]: [u8; 4]) {
+    let alpha = u32::from(alpha);
+    for (under, over) in under.iter_mut().zip(over) {
+        let mixed = u32::from(over) * alpha + u32::from(*under) * (255 - alpha);
+        *under = ((mixed + 127) / 255) as u8;
+    }
+}
+
+fn invert(under: &mut [u8], [over @ .., keep]: [u8; 4]) {
+    for (under, over) in under.iter_mut().zip(over) {
+        *under = (*under & keep) ^ over;
+    }
+}
+
+struct Rows<'a> {
+    data: &'a [u8],
+    pitch: usize,
+}
+
+impl Rows<'_> {
+    fn row(&self, y: usize, length: usize) -> Option<&[u8]> {
+        self.data.get(y.checked_mul(self.pitch)?..)?.get(..length)
+    }
+
+    fn colour(&self, width: usize, height: usize, inverts: bool) -> Option<Shape> {
+        let mut pixels = Vec::new();
+        for y in 0..height {
+            let row = self.row(y, width.checked_mul(BYTES_PER_PIXEL)?)?;
+            pixels.extend_from_slice(row.as_chunks().0);
+        }
+        Some(Shape { width, height, pixels, inverts })
+    }
+
+    /// Two pictures of one bit per pixel, one above the other. The first says
+    /// what to keep of the screen, the second what to invert after that.
+    fn monochrome(&self, width: usize, height: usize) -> Option<Shape> {
+        let mut pixels = Vec::new();
+        for y in 0..height {
+            let keep = self.row(y, width.div_ceil(8))?;
+            let flip = self.row(height + y, width.div_ceil(8))?;
+            pixels.extend((0..width).map(|x| {
+                let flip = bit(flip, x);
+                [flip, flip, flip, bit(keep, x)]
+            }));
+        }
+        Some(Shape { width, height, pixels, inverts: true })
+    }
+}
