@@ -753,3 +753,7 @@ impl FreePlaces {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "room_tests.rs"]
+mod tests;
