@@ -5,9 +5,36 @@ PC in the room, laid out like the room itself, and lets them help, talk to the
 class and get everyone's attention. It runs on your own network, without an
 account or a cloud service, and it is free and open source.
 
-> **Status: in development.** The core works and is tested, but there is no
-> installer yet, and it hasn't been through a security review. Don't use it with a
-> real class yet. [What works today](#what-works-today) says exactly where it is.
+[**Download for Windows**](https://github.com/arunsanjeevms/Roomwright/releases/latest/download/RoomwrightSetup.exe)
+· [Website](https://roomwright.arunsanjeev.dev) · [All releases](https://github.com/arunsanjeevms/Roomwright/releases)
+
+> **Status: in development.** You can install the teacher console and try it with a
+> practice class. The student program isn't in the installer yet, because it still
+> has to be tested on real student PCs, and nothing here has been through a security
+> review. Don't use it with a real class yet. [What works today](#what-works-today)
+> says exactly where it is.
+
+![The console: a seating plan with a live picture on every desk](site/src/shots/room.webp)
+
+## Try it
+
+1. Download [RoomwrightSetup.exe](https://github.com/arunsanjeevms/Roomwright/releases/latest/download/RoomwrightSetup.exe)
+   and start it. It needs 64-bit Windows 10 or 11, but no administrator, because it
+   installs only for your own Windows account.
+2. Choose **Open the practice class**. 24 made-up students take their seats on your
+   PC. One of them raises a hand, and another loses the connection. No real PC is
+   involved, and nothing leaves yours.
+
+Windows warns about the installer, because it isn't signed yet. Every
+[release](https://github.com/arunsanjeevms/Roomwright/releases) lists the file's
+SHA-256 checksum, so you can compare it, or you can [build it yourself](#build-it).
+
+| To | Do this |
+|---|---|
+| Install without a window | `RoomwrightSetup.exe --silent`, and `--desktop-shortcut` for a shortcut |
+| Update | Close Roomwright and start the newer installer |
+| Remove it | Windows settings, Installed apps, Roomwright teacher console |
+| Delete your room, settings and log too | Delete the folder `%LOCALAPPDATA%\Roomwright` afterwards |
 
 ## Why it is different
 
