@@ -303,3 +303,28 @@ fn hold(report: &mpsc::Sender<Result<u32, WinError>>) {
         }
     }
 }
+
+/// Any answer but zero keeps the event from everyone else.
+const SWALLOWED: LRESULT = LRESULT(1);
+
+unsafe extern "system" fn on_key(code: i32, message: WPARAM, data: LPARAM) -> LRESULT {
+    // SAFETY: for this code, Windows passes a pointer to this structure.
+    let own = code == HC_ACTION as i32
+        && unsafe { !(*(data.0 as *const KBDLLHOOKSTRUCT)).flags.contains(LLKHF_INJECTED) };
+    if own {
+        return SWALLOWED;
+    }
+    // SAFETY: passes on exactly what came in.
+    unsafe { CallNextHookEx(None, code, message, data) }
+}
+
+unsafe extern "system" fn on_mouse(code: i32, message: WPARAM, data: LPARAM) -> LRESULT {
+    // SAFETY: for this code, Windows passes a pointer to this structure.
+    let own = code == HC_ACTION as i32
+        && unsafe { (*(data.0 as *const MSLLHOOKSTRUCT)).flags & LLMHF_INJECTED == 0 };
+    if own {
+        return SWALLOWED;
+    }
+    // SAFETY: passes on exactly what came in.
+    unsafe { CallNextHookEx(None, code, message, data) }
+}
