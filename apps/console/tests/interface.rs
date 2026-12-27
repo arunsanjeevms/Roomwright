@@ -15,17 +15,26 @@ use jiff::{Timestamp, tz::TimeZone};
 use roomwright_console::{
     app::{App, Mailbox, OpenPractice, Surroundings},
     pictures::Pictures,
-    ui::{DeskState, DeskView, SheetKind},
+    ui::{DeskState, DeskView, LookWindow, SheetKind},
 };
 use rw_console::{
     Console, ConsoleConfig, ConsoleHandle, ConsoleSettings, KnownPc, Place, WindowPlace,
 };
 use rw_link::{EnrolmentFile, Identity, discover};
-use rw_proto::{Capabilities, PublicKey, Role, ScreenState};
+use rw_proto::{
+    Answer, Capabilities, InputEvent, KeyStep, Modifiers, PointerButton, PublicKey, Role,
+    ScreenState,
+};
 use rw_store::SettingsFile;
-use rw_student::{Desk, Node, NodeConfig, SimulatedPc, StudentSettings, Watching};
+use rw_student::{
+    Desk, DeskHandle, Node, NodeConfig, Platform, Pressed, Received, SimulatedPc, StudentAction,
+    StudentSettings, Watching,
+};
 use rw_ui::offscreen::{Actor, Stage};
-use slint::{ComponentHandle, Model, platform::Key};
+use slint::{
+    ComponentHandle, Model,
+    platform::{Key, WindowEvent},
+};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
@@ -35,6 +44,7 @@ const HEIGHT: f32 = 800.0;
 
 struct Student {
     pc: Arc<SimulatedPc>,
+    desk: DeskHandle,
     node: Node,
     folder: TempDir,
 }
@@ -42,6 +52,23 @@ struct Student {
 impl Student {
     fn watching(&self) -> Watching {
         self.pc.watching()
+    }
+
+    fn letters(&self) -> Vec<Received> {
+        self.pc.scene().letters
+    }
+
+    fn eyes_up(&self) -> Option<String> {
+        self.pc.scene().eyes_up.map(|cover| cover.text)
+    }
+
+    /// What the teacher's mouse and keyboard did here.
+    fn input(&self) -> Vec<InputEvent> {
+        let input = |pressed| match pressed {
+            Pressed::Input(event, _) => Some(event),
+            Pressed::Keys(_) => None,
+        };
+        self.pc.pressed().into_iter().filter_map(input).collect()
     }
 }
 
@@ -56,6 +83,8 @@ struct Teacher {
     save_as: Rc<RefCell<Option<PathBuf>>>,
     search_targets: Rc<RefCell<Vec<SocketAddr>>>,
     practice_opened: Rc<Cell<u32>>,
+    /// What is on the teacher's own clipboard.
+    clipboard: Rc<RefCell<String>>,
 }
 
 impl Teacher {
@@ -88,6 +117,7 @@ impl Teacher {
         let save_as = Rc::<RefCell<Option<PathBuf>>>::default();
         let search_targets = Rc::<RefCell<Vec<SocketAddr>>>::default();
         let practice_opened = Rc::<Cell<u32>>::default();
+        let clipboard = Rc::<RefCell<String>>::default();
         let around = Surroundings {
             place_window: Box::new(|_, _, _| ()),
             ask_where: Box::new({
@@ -100,6 +130,17 @@ impl Teacher {
             }),
             own_addresses: Box::new(|| vec!["127.0.0.1".into()]),
             picture_folder: folder.path().join("Pictures"),
+            copy: Box::new({
+                let clipboard = Rc::clone(&clipboard);
+                move |text| {
+                    text.clone_into(&mut clipboard.borrow_mut());
+                    Ok(())
+                }
+            }),
+            paste: Box::new({
+                let clipboard = Rc::clone(&clipboard);
+                move || Ok(clipboard.borrow().clone())
+            }),
             open_practice: (!practice).then(|| -> OpenPractice {
                 let opened = Rc::clone(&practice_opened);
                 Box::new(move || {
@@ -112,7 +153,17 @@ impl Teacher {
         let handle = runtime.handle().clone();
         let app = App::start(console.handle(), events, pictures, mailbox, around, handle).unwrap();
         stage.show(app.window(), WIDTH, HEIGHT, 1.0).unwrap();
-        Self { stage, app, console, runtime, folder, save_as, search_targets, practice_opened }
+        Self {
+            stage,
+            app,
+            console,
+            runtime,
+            folder,
+            save_as,
+            search_targets,
+            practice_opened,
+            clipboard,
+        }
     }
 
     /// With this many students, already connected and on the board.
@@ -156,8 +207,8 @@ impl Teacher {
         let _runtime = self.runtime.enter();
         let desk = Desk::start(pc.clone());
         let identity = Identity::generate().unwrap();
-        let node = self.runtime.block_on(Node::start(config, identity, desk)).unwrap();
-        Student { pc, node, folder }
+        let node = self.runtime.block_on(Node::start(config, identity, desk.clone())).unwrap();
+        Student { pc, desk, node, folder }
     }
 
     /// Lets the program run for a moment.
@@ -185,6 +236,15 @@ impl Teacher {
     fn click(&self, name: &str) {
         let (x, y) = centre(self.app.window(), name);
         self.main().click(x, y);
+        self.breathe();
+    }
+
+    /// Opens a list and takes one of its options, counted from the top.
+    fn pick(&self, list: &str, option: u8) {
+        let (x, y) = centre(self.app.window(), list);
+        self.main().click(x, y);
+        // The list opens just below. Each option is 32 pixels high.
+        self.main().click(x, y + 17.0 + 8.0 + 32.0 * (f32::from(option) + 0.5));
         self.breathe();
     }
 
@@ -217,6 +277,30 @@ impl Teacher {
 
     fn sheet(&self) -> SheetKind {
         self.app.window().get_sheet()
+    }
+
+    fn with_control(&self, key: &str) {
+        self.main().holding(Key::Control, |actor| actor.key(key));
+        self.breathe();
+    }
+
+    fn toast(&self) -> String {
+        self.app.window().get_toast().into()
+    }
+
+    /// What the "Sent" list says about each message and question.
+    fn sent(&self) -> Vec<String> {
+        self.app.window().get_sent_list().iter().map(|sent| sent.note.into()).collect()
+    }
+
+    /// Opens the close-up window for a student and waits for the picture.
+    fn look_at(&self, name: &str) -> LookWindow {
+        self.click(name);
+        self.click("Look at this screen");
+        let look = self.app.look_window().unwrap();
+        self.stage.show(&look, 1120.0, 760.0, 1.0).unwrap();
+        self.until("the picture arrives", || look.get_state() == DeskState::Live);
+        look
     }
 
     fn close(self) {
@@ -360,6 +444,390 @@ fn looking_closely_is_live_and_the_student_can_tell() {
         students.iter().any(|student| !student.watching().close_up.is_empty())
     });
     drop(look);
+    teacher.close();
+}
+
+#[test]
+fn eyes_up_and_the_lock_reach_whoever_is_chosen() {
+    let (teacher, students) = Teacher::with_class(3);
+    let window = teacher.app.window();
+    let locked = || students.iter().map(|student| student.pc.is_locked()).collect::<Vec<_>>();
+    assert_eq!(window.get_attention(), "");
+    assert_eq!(window.get_audience().label, "everyone (3)");
+
+    // With nobody chosen it is for the whole class.
+    teacher.with_control("e");
+    teacher.until("every screen is covered", || {
+        students.iter().all(|student| student.eyes_up().as_deref() == Some("Eyes up, please"))
+    });
+    assert_eq!(window.get_attention(), "Eyes up for 3 students");
+    teacher.until("the desks show it", || teacher.desks().iter().all(|desk| desk.eyes_up));
+
+    teacher.click("LAB-02");
+    assert_eq!(window.get_audience().label, "LAB-02");
+    teacher.click("Lock mouse and keyboard");
+    teacher.until("one is locked", || locked() == [false, true, false]);
+    assert_eq!(
+        window.get_attention(),
+        "Eyes up for 3 students · Mouse and keyboard locked for LAB-02"
+    );
+    teacher.until("the desk shows it", || teacher.desks()[1].locked);
+
+    // The same button ends it, for the chosen one only.
+    teacher.click("End eyes up");
+    teacher.until("one screen is free", || students[1].eyes_up().is_none());
+    assert!(students[0].eyes_up().is_some() && students[1].pc.is_locked());
+
+    // And one button ends everything, whoever is chosen.
+    teacher.click("Give everything back");
+    teacher.until("everyone can work", || {
+        locked() == [false; 3] && students.iter().all(|student| student.eyes_up().is_none())
+    });
+    assert_eq!(window.get_attention(), "");
+    teacher.close();
+}
+
+#[test]
+fn eyes_up_can_say_anything() {
+    let (teacher, students) = Teacher::with_class(1);
+    teacher.app.window().invoke_open(SheetKind::EyesUp);
+    teacher.fill("What the screens say", "Look at the board");
+    teacher.click("Eyes up");
+    let covered = || students[0].eyes_up().as_deref() == Some("Look at the board");
+    teacher.until("the screen is covered", covered);
+    assert_eq!(teacher.sheet(), SheetKind::None);
+
+    // It is used again the next time.
+    teacher.with_control("b");
+    teacher.until("the screen is free", || students[0].eyes_up().is_none());
+    teacher.with_control("e");
+    teacher.until("the words are back", covered);
+    teacher.close();
+}
+
+#[test]
+fn a_message_shows_who_has_read_it() {
+    let (teacher, students) = Teacher::with_class(2);
+    let window = teacher.app.window();
+    teacher.with_control("m");
+    assert_eq!(teacher.sheet(), SheetKind::Write);
+    teacher.click("Send");
+    assert!(window.get_problem().starts_with("There is nothing to send yet"));
+    teacher.fill("Message", "Save your work");
+    teacher.click("Send");
+    assert_eq!(
+        (teacher.sheet(), teacher.toast().as_str()),
+        (SheetKind::None, "Sent to everyone (2)")
+    );
+    teacher.until("it arrives", || students.iter().all(|s| s.letters().len() == 1));
+    assert_eq!(students[0].letters()[0].letter.text, "Save your work");
+
+    let id = students[0].letters()[0].letter.id;
+    students[0].desk.student(StudentAction::Close(id));
+    teacher.until("one has read it", || teacher.sent() == ["1 of 2 have read it"]);
+    students[1].desk.student(StudentAction::Close(id));
+    teacher.until("both have", || teacher.toast() == "Everyone has read your message");
+
+    // It can be sent again without typing it.
+    teacher.click("LAB-02");
+    teacher.with_control("m");
+    teacher.pick("Use a message from before", 0);
+    teacher.click("Send");
+    teacher.until("one gets it again", || students[1].letters().len() == 1);
+    assert!(students[0].letters().is_empty());
+    assert_eq!(teacher.toast(), "Sent to LAB-02");
+    teacher.close();
+}
+
+#[test]
+fn a_question_collects_answers() {
+    let (teacher, students) = Teacher::with_class(3);
+    let window = teacher.app.window();
+    let answer = |student: &Student, choices: &[u8], text: &str| {
+        let id = student.letters()[0].letter.id;
+        let answer = Answer { choices: choices.to_vec(), text: text.into() };
+        student.desk.student(StudentAction::Answer { id, answer });
+    };
+    teacher.main().holding(Key::Control, |actor| actor.holding(Key::Shift, |a| a.key("M")));
+    assert_eq!(teacher.sheet(), SheetKind::Ask);
+    teacher.fill("Question", "What falls in winter?");
+    teacher.click("My own list");
+    teacher.fill("Answer 1", "Rain");
+    teacher.click("Ask");
+    assert!(window.get_problem().starts_with("Give at least two answers"));
+    teacher.fill("Answer 2", "Snow");
+    teacher.click("Students can add their own words");
+    teacher.click("Ask");
+    assert_eq!(teacher.sheet(), SheetKind::None, "{}", window.get_problem());
+    teacher.until("it arrives", || students.iter().all(|s| s.letters().len() == 1));
+
+    answer(&students[0], &[1], "");
+    answer(&students[1], &[1], "and\thail");
+    teacher.until("answers come in", || teacher.sent() == ["2 of 3 have answered"]);
+    teacher.click("What falls in winter?");
+    assert_eq!(teacher.sheet(), SheetKind::Sent);
+    let bars: Vec<_> = window.get_opened_bars().iter().map(|b| (b.label, b.count)).collect();
+    let expected = [("Rain", 0), ("Snow", 2), ("In their own words", 1)];
+    assert_eq!(bars, expected.map(|(label, count)| (label.into(), count)));
+    // The open dialog follows.
+    answer(&students[2], &[0], "");
+    teacher.until("the last answer shows", || {
+        window.get_opened_bars().row_data(0).unwrap().count == 1
+    });
+
+    teacher.click("Copy as a table");
+    let table = "Student\tWhat falls in winter?\r\nLAB-01\tSnow\r\nLAB-02\tSnow: “and hail”\r\n\
+                 LAB-03\tRain\r\n";
+    assert_eq!(*teacher.clipboard.borrow(), table);
+    teacher.click("Take it away");
+    assert!(teacher.sheet() == SheetKind::None && teacher.sent().is_empty());
+
+    // Asking one student brings the answer straight to the teacher.
+    teacher.click("LAB-01");
+    teacher.main().holding(Key::Control, |actor| actor.holding(Key::Shift, |a| a.key("M")));
+    teacher.pick("Use a question from before", 0);
+    teacher.click("Ask");
+    teacher.until("only one is asked", || students[0].letters().len() == 1);
+    assert!(students[1].letters().is_empty());
+    answer(&students[0], &[1], "");
+    teacher.until("the answer is told", || teacher.toast() == "LAB-01 answered: Snow");
+    teacher.close();
+}
+
+#[test]
+fn a_message_can_stay_until_it_is_taken_away() {
+    let (teacher, students) = Teacher::with_class(2);
+    let window = teacher.app.window();
+    let held = || students.iter().filter(|student| student.pc.is_locked()).count();
+    teacher.with_control("m");
+    teacher.fill("Message", "Test in progress");
+    teacher.click("Keep it open until I take it away");
+    teacher.click("Lock mouse and keyboard while it is open");
+    teacher.click("Send");
+    teacher.until("both are held", || held() == 2);
+    assert!(!students[0].letters()[0].can_close);
+    assert_eq!(window.get_attention(), "A message stays open");
+
+    // It outlives a dropout.
+    teacher.handle().reconnect();
+    teacher.until("the keyboards work meanwhile", || held() == 0);
+    teacher.until("both are held again", || held() == 2);
+
+    teacher.click("Test in progress");
+    teacher.click("Take it away");
+    teacher.until("everyone can work", || held() == 0 && students[0].letters().is_empty());
+    assert_eq!(window.get_attention(), "");
+    teacher.close();
+}
+
+#[test]
+fn hands_are_taken_down_beside_the_board() {
+    let (teacher, students) = Teacher::with_class(2);
+    for student in &students {
+        student.desk.student(StudentAction::RaiseHand(true));
+    }
+    teacher.until("both hands are up", || teacher.app.window().get_audience().hands == 2);
+    teacher.click("LAB-01");
+    teacher.click("Take the hand down");
+    teacher.until("one hand is down", || !students[0].pc.scene().hand_up);
+    assert!(students[1].pc.scene().hand_up);
+    teacher.main().key(Key::Escape);
+    teacher.until("the other one is left", || teacher.app.window().get_audience().hands == 1);
+    teacher.with_control("h");
+    teacher.until("no hand is up", || !students[1].pc.scene().hand_up);
+    teacher.close();
+}
+
+#[test]
+fn the_teacher_helps_with_mouse_and_keyboard() {
+    let (teacher, students) = Teacher::with_class(2);
+    let look = teacher.look_at("LAB-01");
+    let actor = teacher.stage.on(&look);
+    let control = || students[0].watching().control;
+    // Looking is not touching.
+    actor.click(560.0, 400.0);
+    actor.key("x");
+    let (x, y) = centre(&look, "Help with mouse and keyboard");
+    actor.click(x, y);
+    teacher.until("the teacher has the mouse", || look.get_helping());
+    assert_eq!(control().as_deref(), Some("Ms Okonkwo"));
+    assert!(students[0].input().is_empty(), "nothing arrives before that");
+    teacher.until("the desk shows it", || teacher.desks()[0].controlled);
+
+    // The picture is in the middle of what is left between the bars.
+    let middle = (560.0, 398.0);
+    actor.click(middle.0, middle.1);
+    actor.scroll(middle.0, middle.1, 60.0);
+    actor.type_text("Hé");
+    actor.holding(Key::Control, |actor| actor.key("c"));
+    teacher.until("it all arrives", || {
+        students[0].input().last() == Some(&InputEvent::Key { key: 0xA2, down: false })
+    });
+    let input = students[0].input();
+    let place = |value: u16| (32300..33300).contains(&value);
+    let button = |expected| {
+        move |event: &InputEvent| {
+            matches!(event, InputEvent::Button { button: PointerButton::Left, down, x, y }
+                if *down == expected && place(*x) && place(*y))
+        }
+    };
+    assert!(input.iter().any(button(true)) && input.iter().any(button(false)), "{input:?}");
+    let key = |key, down| InputEvent::Key { key, down };
+    let rest: Vec<InputEvent> = input
+        .into_iter()
+        .filter(|event| !matches!(event, InputEvent::Move { .. } | InputEvent::Button { .. }))
+        .collect();
+    let expected = [
+        InputEvent::Wheel { dx: 0, dy: 120 },
+        InputEvent::Text('H'),
+        InputEvent::Text('é'),
+        key(0xA2, true),
+        key(0x43, true),
+        key(0x43, false),
+        key(0xA2, false),
+    ];
+    assert_eq!(rest, expected);
+
+    // Nothing stays pressed when the teacher turns to another window.
+    look.window().dispatch_event(WindowEvent::WindowActiveChanged(false));
+    teacher
+        .until("keys are let go", || students[0].input().last() == Some(&InputEvent::ReleaseAll));
+    look.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+
+    // Turning to another student gives this one their mouse back.
+    let (x, y) = centre(&look, "Next student");
+    actor.click(x, y);
+    teacher.until("the mouse is theirs again", || control().is_none());
+    assert!(!look.get_helping());
+    assert_eq!(students[1].watching().control, None);
+    teacher.close();
+}
+
+#[test]
+fn help_can_start_beside_the_board_and_ends_with_the_window() {
+    let (teacher, students) = Teacher::with_class(1);
+    teacher.click("LAB-01");
+    teacher.click("Help with mouse and keyboard");
+    teacher.until("the window opens", || teacher.app.look_window().is_some());
+    let look = teacher.app.look_window().unwrap();
+    teacher.stage.show(&look, 1120.0, 760.0, 1.0).unwrap();
+    teacher.until("the teacher has the mouse", || look.get_helping());
+
+    // A dropout ends it, and it doesn't come back by itself.
+    teacher.handle().reconnect();
+    teacher.until("the mouse is theirs again", || !look.get_helping());
+    teacher.until("the picture is back", || look.get_state() == DeskState::Live);
+    assert!(!look.get_helping() && students[0].watching().control.is_none());
+
+    let (x, y) = centre(&look, "Help with mouse and keyboard");
+    teacher.stage.on(&look).click(x, y);
+    teacher.until("the teacher has it again", || look.get_helping());
+    look.window().dispatch_event(WindowEvent::CloseRequested);
+    teacher.until("closing gives it back", || students[0].watching().control.is_none());
+    teacher.close();
+}
+
+#[test]
+fn copied_text_goes_both_ways_if_the_teacher_wants() {
+    let (teacher, students) = Teacher::with_class(1);
+    let look = teacher.look_at("LAB-01");
+    let pc = &students[0].pc;
+    look.invoke_send_clipboard();
+    assert_eq!(look.get_toast(), "You haven't copied any text");
+    *teacher.clipboard.borrow_mut() = "https://example.org".into();
+    look.invoke_send_clipboard();
+    teacher.until("it was sent", || look.get_toast() == "LAB-01 can paste your text now");
+    assert_eq!(pc.clipboard().unwrap(), "https://example.org");
+
+    pc.set_clipboard("The answer is 42").unwrap();
+    look.invoke_fetch_clipboard();
+    teacher.until("it was fetched", || look.get_toast().starts_with("Copied."));
+    assert_eq!(*teacher.clipboard.borrow(), "The answer is 42");
+
+    // Without a word, once it is switched on and the teacher helps.
+    look.invoke_toggle_help();
+    teacher.until("the teacher has the mouse", || look.get_helping());
+    look.set_share_clipboard(true);
+    let actor = teacher.stage.on(&look);
+    pc.set_clipboard("copied there").unwrap();
+    actor.holding(Key::Control, |actor| actor.key("c"));
+    teacher.until("it comes over", || *teacher.clipboard.borrow() == "copied there");
+    // What both sides have needs no second trip. The student's PC keeps it even
+    // if it has something better by now.
+    pc.set_clipboard("a picture").unwrap();
+    actor.holding(Key::Control, |actor| actor.key("v"));
+    let pasted = || {
+        let keys = students[0].input();
+        keys.iter().filter(|e| **e == InputEvent::Key { key: 0x56, down: false }).count()
+    };
+    teacher.until("the key arrives", || pasted() == 1);
+    assert_eq!(pc.clipboard().unwrap(), "a picture");
+    *teacher.clipboard.borrow_mut() = "copied here".into();
+    actor.holding(Key::Control, |actor| actor.key("v"));
+    teacher.until("the key arrives again", || pasted() == 2);
+    assert_eq!(pc.clipboard().unwrap(), "copied here", "the text was there before the key");
+    teacher.close();
+}
+
+#[test]
+fn keys_can_be_written_down_and_used_again() {
+    let (teacher, students) = Teacher::with_class(2);
+    let window = teacher.app.window();
+    let run = Pressed::Keys(vec![KeyStep::Press {
+        modifiers: Modifiers { windows: true, ..Modifiers::default() },
+        key: 0x52,
+    }]);
+    teacher.with_control("k");
+    teacher.fill("Keys", "Win+Q+R");
+    teacher.click("Press");
+    assert_eq!(
+        window.get_problem(),
+        "Line 1: “Q” can't be held down. Use Ctrl, Alt, Shift or Win."
+    );
+    teacher.fill("Keys", "Win+R");
+    teacher.fill("Name", "Run box");
+    teacher.click("Press");
+    teacher.until("it was pressed", || teacher.toast() == "Pressed at everyone (2)");
+    assert!(students.iter().all(|student| student.pc.pressed() == [run.clone()]));
+
+    // It is offered here and in the close-up window.
+    let look = teacher.look_at("LAB-01");
+    assert_eq!(look.get_sequences().iter().collect::<Vec<_>>(), ["Run box"]);
+    look.invoke_press_sequence(0);
+    teacher.until("it was pressed again", || students[0].pc.pressed().len() == 2);
+    teacher.with_control("k");
+    teacher.click("Run box");
+    teacher.click("Forget");
+    assert_eq!(look.get_sequences().row_count(), 0);
+    teacher.click("Press");
+    teacher.until("a third time", || students[0].pc.pressed().len() == 3);
+    assert_eq!(teacher.handle().settings().lesson.sequences[0].keys, "Win+R");
+    teacher.close();
+}
+
+#[test]
+fn a_refusal_is_explained() {
+    let teacher = Teacher::new();
+    let file = teacher.handle().create_enrolment(Role::Viewer, 1, vec![]).unwrap();
+    let student = teacher.start_student(1, file);
+    let address = student.node.address().to_string();
+    teacher.runtime.block_on(teacher.handle().add_by_address(address)).unwrap();
+    teacher.until("the screen shows", || {
+        teacher.desks().first().is_some_and(|desk| desk.state == DeskState::Live)
+    });
+    let reason = "It didn't work for LAB-01: this needs the Teacher role";
+    teacher.with_control("l");
+    teacher.until("the reason is told", || teacher.toast() == reason);
+    teacher.with_control("m");
+    teacher.fill("Message", "Hello");
+    teacher.click("Send");
+    let missed = "0 of 1 have read it. 1 didn't get it";
+    teacher.until("it is told again", || teacher.toast() == reason && teacher.sent() == [missed]);
+    let look = teacher.look_at("LAB-01");
+    look.invoke_toggle_help();
+    let refused = "You can't help here right now: this needs the Teacher role";
+    teacher.until("the window tells it too", || look.get_toast() == refused);
+    assert!(!look.get_helping());
     teacher.close();
 }
 
