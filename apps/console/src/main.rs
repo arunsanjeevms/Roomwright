@@ -21,7 +21,7 @@ use rw_console::{Console, ConsoleConfig, WindowPlace};
 use rw_link::Identity;
 use rw_student::DEFAULT_PORT;
 use rw_win::{
-    closing,
+    clipboard, closing,
     dialogs::{self, FileDialog, Pick},
     folders, network,
     place::{Area, opening},
@@ -204,6 +204,8 @@ fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
             name.into_iter().chain(addresses.iter().map(|own| own.address.to_string())).collect()
         }),
         picture_folder: folders::pictures()?.join("Roomwright"),
+        copy: Box::new(|text| clipboard::set_text(text).map_err(|error| error.to_string())),
+        paste: Box::new(|| clipboard::text().map_err(|error| error.to_string())),
         open_practice: (!practice).then(|| -> OpenPractice {
             Box::new(|| {
                 let program = std::env::current_exe()?;
