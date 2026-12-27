@@ -304,3 +304,53 @@ async fn measure(
     ensure!(rate > 0.9, "pictures arrive too slowly");
     Ok(())
 }
+
+async fn hold_and_talk(
+    teacher: &mut Teacher,
+    everyone: &[PublicKey],
+    note: &mut impl FnMut(&str, String),
+) -> anyhow::Result<()> {
+    for (hold, what) in [
+        (
+            Hold { lock_input: true, eyes_up: Some("Look at me".into()) },
+            "Everyone locked with eyes up after",
+        ),
+        (Hold::default(), "Everyone released after"),
+    ] {
+        let wanted = !hold.is_nothing();
+        for pc in everyone {
+            teacher.handle.set_hold(pc, hold.clone());
+        }
+        let mut done = HashSet::new();
+        let time = teacher
+            .until(what, |_, event| {
+                if let Some(ConsoleEvent::Status { pc, status }) = event
+                    && status.locked == wanted
+                    && status.eyes_up == wanted
+                {
+                    done.insert(*pc);
+                }
+                done.len() == everyone.len()
+            })
+            .await?;
+        note(what, seconds(time));
+    }
+    let since = Instant::now();
+    let kind = LetterKind::Question {
+        choices: vec!["Yes".into(), "No".into()],
+        several: false,
+        own_words: false,
+    };
+    let letter = Letter { id: MessageId(1), text: "Are you ready?".into(), kind };
+    let asking = everyone.iter().map(|pc| {
+        let (handle, pc, letter) = (teacher.handle.clone(), *pc, letter.clone());
+        tokio::spawn(
+            async move { handle.request(&pc, Command::Talk(TalkCommand::Send(letter))).await },
+        )
+    });
+    for asked in asking.collect::<Vec<_>>() {
+        asked.await??;
+    }
+    note("A question delivered to everyone after", seconds(since.elapsed()));
+    Ok(())
+}
