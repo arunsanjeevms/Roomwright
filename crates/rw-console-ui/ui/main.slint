@@ -456,4 +456,16 @@ export component MainWindow inherits Window {
         rows: root.action-log;
         closed => { root.close-sheet(); }
     }
+
+    if root.sheet == SheetKind.about: AboutSheet {
+        version: root.version;
+        fingerprint: root.fingerprint;
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.message: MessageSheet {
+        title: root.message-title;
+        text: root.message;
+        closed => { root.close-sheet(); }
+    }
 }
