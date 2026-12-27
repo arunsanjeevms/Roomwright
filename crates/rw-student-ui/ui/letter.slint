@@ -84,4 +84,62 @@ export component LetterWindow inherits Window {
     background: Theme.panel;
     default-font-family: Theme.font;
     default-font-size: Theme.body;
+
+    VerticalLayout {
+        padding: 22px;
+        spacing: 16px;
+
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 10px;
+            cross-axis-alignment: center;
+            Glyph { source: root.question ? Icons.ask : Icons.message; size: 22px; colorize: Theme.blue; }
+            Words { horizontal-stretch: 1; text: root.from; font-weight: 700; overflow: elide; }
+            Fine { text: root.place; }
+        }
+
+        Words {
+            text: root.text;
+            wrap: word-wrap;
+            font-size: Theme.lead;
+            accessible-role: AccessibleRole.text;
+        }
+
+        if root.choices.length > 0: VerticalLayout {
+            spacing: 6px;
+            if root.several: Fine { text: @tr("Choose as many as you like"); }
+            for choice[index] in root.choices: ChoiceRow {
+                text: choice;
+                several: root.several;
+                picked: root.picked[index];
+                clicked => { root.pick(index); }
+            }
+        }
+
+        if root.own-words: TextArea {
+            label: @tr("Your answer");
+            placeholder: root.choices.length > 0 ? @tr("Add something in your own words") : @tr("Write your answer");
+            text <=> root.answer;
+            edited => { root.answer-edited(); }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 0;
+            alignment: end;
+            if root.question: PushButton {
+                text: @tr("Send answer");
+                tone: Tone.primary;
+                enabled: root.can-send;
+                clicked => { root.send(); }
+            }
+            if !root.question && root.can-close: PushButton {
+                text: @tr("Got it");
+                tone: Tone.primary;
+                clicked => { root.dismiss(); }
+            }
+            if !root.question && !root.can-close: Fine {
+                text: @tr("Your teacher closes this message.");
+            }
+        }
+    }
 }
