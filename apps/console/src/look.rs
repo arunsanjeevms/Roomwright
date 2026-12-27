@@ -113,4 +113,46 @@ impl Look {
         self.describe(app);
         self.ask(app);
     }
+
+    fn stop(&self, app: &App) {
+        let close = Command::Look(LookCommand::CloseView(CLOSE_UP));
+        app.console.send(&self.pc.get(), &close);
+    }
+
+    fn forget_picture(&self) {
+        self.has_picture.set(false);
+        self.window.set_picture(Image::default());
+        self.window.set_rate(SharedString::new());
+        self.pictures.set(0);
+    }
+
+    /// Asks the PC for the view as it is set up now. A view that is already open
+    /// is replaced.
+    fn ask(&self, app: &App) {
+        let (max_fps, quality, max_width, max_height) = match self.window.get_sharpness() {
+            0 => (8, 55, 1280, 800),
+            2 => (20, 88, 5760, 2160),
+            _ => (15, 72, 1920, 1200),
+        };
+        let options = ViewOptions {
+            stream: CLOSE_UP,
+            monitor: self.monitor(),
+            max_fps,
+            max_width,
+            max_height,
+            quality,
+            codec: Codec::Jpeg,
+        };
+        app.console.send(&self.pc.get(), &Command::Look(LookCommand::OpenView(options)));
+    }
+
+    /// The list starts with every monitor in order and ends with all of them.
+    fn monitor(&self) -> MonitorChoice {
+        let count = self.monitors.borrow().len();
+        match usize::try_from(self.window.get_monitor()) {
+            Ok(index) if count > 1 && index + 1 == count => MonitorChoice::All,
+            Ok(index) if count > 1 => MonitorChoice::Index(index as u8),
+            _ => MonitorChoice::Primary,
+        }
+    }
 }
