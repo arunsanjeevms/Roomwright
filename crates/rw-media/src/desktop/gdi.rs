@@ -65,3 +65,46 @@ impl GdiCapture {
         Ok(())
     }
 }
+
+impl Capture for GdiCapture {
+    fn refresh(&mut self, wait: Duration) -> Result<bool> {
+        if self.opened.elapsed() > LIFETIME {
+            return Err(DXGI_ERROR_WAIT_TIMEOUT.into());
+        }
+        if let Some(looked) = self.looked {
+            let pause = INTERVAL.saturating_sub(looked.elapsed());
+            std::thread::sleep(pause.min(wait));
+            if pause > wait {
+                return Ok(false);
+            }
+        }
+        self.looked = Some(Instant::now());
+        self.copy_screen()?;
+        let copied = self.bitmap.pixels();
+        let changed = *copied != self.picture;
+        if changed {
+            self.picture.clear();
+            self.picture.extend_from_slice(copied);
+        }
+        Ok(changed)
+    }
+
+    fn draw_picture(&self, target: &mut Frame, at: (u32, u32)) -> Result<()> {
+        let MonitorInfo { width, height, .. } = self.monitor;
+        let pitch = width as usize * BYTES_PER_PIXEL;
+        Image { pixels: &self.picture, pitch, width, height, turn: Turn::None }.draw(target, at);
+        Ok(())
+    }
+
+    fn draw_pointer(&self, _: &mut Frame, _: (u32, u32)) {
+        // It is already in the picture.
+    }
+
+    fn path(&self) -> CapturePath {
+        CapturePath::Gdi
+    }
+}
+
+/// The whole screen, as something to copy from. The thread that got it has to
+/// give it back.
+struct ScreenDc(HDC);
