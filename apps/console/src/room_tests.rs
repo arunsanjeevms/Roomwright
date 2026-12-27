@@ -191,3 +191,51 @@ fn arrow_keys_follow_the_grid() {
     room.step(Direction::Down, false, &at);
     assert_eq!(room.current(), Some(key(9)));
 }
+
+#[test]
+fn dragging_moves_all_chosen_desks_and_keeps_the_plan_in_the_corner() {
+    let (mut room, at) = (room(), metrics(false));
+    room.press(key(1), false, false, false, &at);
+    room.press(key(2), true, false, false, &at);
+    room.press(key(1), false, false, true, &at);
+    assert_eq!(room.chosen(), [key(1), key(2)], "pressing a chosen desk to drag it keeps the rest");
+
+    let places: HashMap<_, _> = room.move_chosen(-0.4, 0.1).into_iter().collect();
+    // -0.4 snaps to -0.5, then everything shifts right so nothing is cut off.
+    assert_eq!(places[&key(1)], Place { x: 0.0, y: 0.0 });
+    assert_eq!(places[&key(2)], Place { x: 1.0, y: 0.0 });
+    assert_eq!(places[&key(3)], Place { x: 2.5, y: 0.0 });
+    assert_eq!(places.len(), 9);
+}
+
+#[test]
+fn a_new_pc_takes_a_free_place_without_moving_anyone() {
+    let pcs = vec![pc(1, "A", &[], Some((0.5, 0.0))), pc(2, "B", &[], None)];
+    let settings = ConsoleSettings { pcs, ..ConsoleSettings::default() };
+    let mut room = Room::default();
+    room.sync(&settings);
+    let views = views(&room);
+    assert_eq!((views[0].x, views[1].x), (0.5, 2.0), "the desk at 0.5 blocks places 0 and 1");
+}
+
+#[test]
+fn lining_up_sorts_by_name_and_fills_rows() {
+    let mut room = room();
+    room.press(key(9), false, false, false, &metrics(false));
+    room.move_chosen(4.0, 3.0);
+    let places: HashMap<_, _> = room.tidy().into_iter().collect();
+    assert_eq!(places[&key(1)], Place { x: 0.0, y: 0.0 });
+    assert_eq!(places[&key(6)], Place { x: 5.0, y: 0.0 });
+    assert_eq!(places[&key(7)], Place { x: 0.0, y: 1.0 });
+    assert_eq!(places[&key(9)], Place { x: 2.0, y: 1.0 });
+}
+
+#[test]
+fn only_desks_on_screen_are_in_view() {
+    let room = room();
+    let mut at = metrics(false);
+    at.height = 200.0;
+    assert_eq!(room.in_view(&at), [key(1), key(2), key(3)]);
+    at.scroll_y = 440.0;
+    assert_eq!(room.in_view(&at), [key(7), key(8), key(9)]);
+}
