@@ -85,4 +85,60 @@ impl Transform {
         // SAFETY: stream 0 is the only one.
         unsafe { self.transform.SetOutputType(0, format, 0) }
     }
+
+    /// The output formats on offer, best first.
+    pub fn outputs(&self) -> impl Iterator<Item = IMFMediaType> {
+        // SAFETY: any number may be asked for. The first that doesn't exist is an
+        // error.
+        (0..).map_while(|index| unsafe { self.transform.GetOutputAvailableType(0, index) }.ok())
+    }
+
+    pub fn start(&mut self) -> Result<()> {
+        // SAFETY: neither message has an argument.
+        unsafe {
+            self.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
+            self.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)
+        }
+    }
+
+    /// Puts in `size` bytes that `fill` writes. Times are in units of 100 ns.
+    pub fn push(
+        &mut self,
+        size: usize,
+        fill: impl FnOnce(&mut [u8]),
+        time: i64,
+        duration: i64,
+    ) -> Result<()> {
+        let size = u32::try_from(size).map_err(|_| windows::Win32::Foundation::E_OUTOFMEMORY)?;
+        let (sample, buffer) = self.runtime.sample(size)?;
+        fill(&mut Locked::new(&buffer)?.blank()[..size as usize]);
+        // SAFETY: `size` bytes have been written, and stream 0 is the only one.
+        unsafe {
+            buffer.SetCurrentLength(size)?;
+            sample.SetSampleTime(time)?;
+            sample.SetSampleDuration(duration)?;
+            self.transform.ProcessInput(0, &sample, 0)
+        }
+    }
+
+    pub fn pull(&mut self) -> Result<Output> {
+        let (sample, buffer) = self.output()?;
+        let mut status = 0;
+        let mut outputs = [MFT_OUTPUT_DATA_BUFFER {
+            pSample: ManuallyDrop::new(Some(sample)),
+            ..Default::default()
+        }];
+        // SAFETY: the buffer is as large as the transform asked for.
+        let result = unsafe { self.transform.ProcessOutput(0, &mut outputs, &mut status) };
+        for output in outputs {
+            drop(ManuallyDrop::into_inner(output.pSample));
+            drop(ManuallyDrop::into_inner(output.pEvents));
+        }
+        match result {
+            Ok(()) => Ok(Output::Data(Locked::new(&buffer)?.written().to_vec())),
+            Err(error) if error.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => Ok(Output::Empty),
+            Err(error) if error.code() == MF_E_TRANSFORM_STREAM_CHANGE => Ok(Output::NewFormat),
+            Err(error) => Err(error),
+        }
+    }
 }
