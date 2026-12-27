@@ -107,4 +107,38 @@ impl Platform for RealPc {
         }
         Ok(())
     }
+
+    fn input(&self, event: InputEvent, monitor: MonitorChoice) {
+        if let Some(stand_in) = &self.stand_in {
+            tracing::debug!(?event, "input while practising");
+            return stand_in.input(event, monitor);
+        }
+        let monitors = monitors().unwrap_or_default();
+        if let Err(error) = lock(&self.injector).apply(event, monitor, &monitors) {
+            // Windows shields programs that run with more rights than this one.
+            tracing::debug!(%error, "input could not be passed on");
+        }
+    }
+
+    fn press_keys(&self, steps: &[KeyStep]) -> Result<(), String> {
+        tracing::info!(steps = steps.len(), practice = self.stand_in.is_some(), "keys");
+        match &self.stand_in {
+            Some(stand_in) => stand_in.press_keys(steps),
+            None => input::press_keys(steps).map_err(|error| in_words(&error)),
+        }
+    }
+
+    fn clipboard(&self) -> Result<String, String> {
+        match &self.stand_in {
+            Some(stand_in) => stand_in.clipboard(),
+            None => clipboard::text().map_err(|error| in_words(&error)),
+        }
+    }
+
+    fn set_clipboard(&self, text: &str) -> Result<(), String> {
+        match &self.stand_in {
+            Some(stand_in) => stand_in.set_clipboard(text),
+            None => clipboard::set_text(text).map_err(|error| in_words(&error)),
+        }
+    }
 }
