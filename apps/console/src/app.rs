@@ -492,4 +492,63 @@ impl App {
     }
 
     // ---- What happens on the network
+
+    pub fn event(self: &Rc<Self>, event: &ConsoleEvent) {
+        match event {
+            ConsoleEvent::PcChanged(pc) => {
+                let settings = self.console.settings();
+                self.room.borrow_mut().sync(&settings);
+                if let Some(joined) = settings.pc(pc)
+                    && self.known.borrow_mut().insert(*pc)
+                {
+                    self.toast(&format!("{} has joined", joined.label()));
+                }
+                self.view_changed();
+            }
+            ConsoleEvent::Refused { name } => {
+                self.toast(&format!("{name} tried to connect, but it isn't enrolled here"));
+            }
+            ConsoleEvent::NotListening { reason } => self.tell(
+                "Student PCs can't connect to this console",
+                &format!(
+                    "The console still connects to PCs it can reach. Change the port in the \
+                     settings if this keeps happening. The reason: {reason}."
+                ),
+            ),
+            ConsoleEvent::Link { pc, state } => {
+                if *state != LinkState::Online {
+                    self.images.borrow_mut().remove(pc);
+                    self.pictures.forget(*pc);
+                }
+                self.change_room(|room| room.apply(event, Timestamp::now()));
+                self.with_look(|look| look.link_changed(self, *pc, *state));
+            }
+            ConsoleEvent::Closed { .. } | ConsoleEvent::Answered { .. } => {}
+            ConsoleEvent::Status { .. } | ConsoleEvent::Hand { .. } => {
+                self.change_room(|room| room.apply(event, Timestamp::now()));
+            }
+        }
+        self.with_look(|look| look.describe(self));
+    }
+
+    /// Once a second.
+    fn tick(&self) {
+        let now = Timestamp::now().to_zoned_datetime(self.around.zone.clone());
+        let clock: SharedString = now.strftime("%H:%M").to_string().into();
+        if self.window.get_clock() != clock {
+            self.window.set_clock(clock);
+            // "Hand up for 3 minutes" follows the clock.
+            self.redraw();
+        }
+        let seconds = self.console.settings().view.picture_seconds;
+        self.window.set_pace(match seconds {
+            0 | 1 => "New picture every second".into(),
+            seconds => format!("New picture every {seconds} seconds").into(),
+        });
+        let minimized = self.window.window().is_minimized();
+        if self.was_minimized.replace(minimized) != minimized {
+            self.update_walls();
+        }
+        self.with_look(Look::tick);
+    }
 }
