@@ -392,3 +392,47 @@ export component SettingsSheet inherits Sheet {
         }
     }
 }
+
+export component ActionLogSheet inherits Sheet {
+    in property <[LogRow]> rows;
+    title: @tr("Action log");
+    sheet-width: 820px;
+
+    Words {
+        text: @tr("Everything this console asked student PCs to do. Each PC keeps its own copy.");
+        wrap: word-wrap;
+    }
+
+    Rectangle {
+        height: 380px;
+        border-width: 1px;
+        border-color: Theme.frame;
+        border-radius: Theme.corner;
+        clip: true;
+
+        if root.rows.length == 0: Fine {
+            text: @tr("Nothing yet.");
+            font-size: Theme.body;
+            horizontal-alignment: center;
+        }
+
+        ListView {
+            for row[index] in root.rows: Rectangle {
+                height: 32px;
+                background: mod(index, 2) == 1 ? Theme.board : transparent;
+                accessible-role: list-item;
+                accessible-label: row.time + ", " + row.who + ", " + row.pc + ", " + row.action + ", " + row.outcome;
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 14px;
+                    Fine { width: 128px; text: row.time; }
+                    Words { width: 130px; text: row.pc; overflow: elide; font-weight: 500; }
+                    Words { horizontal-stretch: 1; text: row.action; overflow: elide; }
+                    Words { width: 190px; text: row.outcome; overflow: elide; color: row.failed ? Theme.red : Theme.soft; }
+                }
+            }
+        }
+    }
+}
