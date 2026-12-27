@@ -160,6 +160,7 @@ impl Look {
             max_height,
             quality,
             codec: Codec::Jpeg,
+            for_class: false,
         };
         app.console.send(&self.pc.get(), &Command::Look(LookCommand::OpenView(options)));
     }
