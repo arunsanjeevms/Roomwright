@@ -105,3 +105,44 @@ impl LinkSender {
         wait_for_reason(self.closed.subscribe()).await
     }
 }
+
+/// Receives complete messages. Dropping it ends the connection.
+pub struct LinkReceiver {
+    inbox: mpsc::Receiver<(Channel, Vec<u8>)>,
+}
+
+impl LinkReceiver {
+    /// The next message, or `None` once the connection has ended.
+    pub async fn recv(&mut self) -> Option<(Channel, Vec<u8>)> {
+        self.inbox.recv().await
+    }
+}
+
+/// Starts exchanging messages. Must be called inside a Tokio runtime.
+pub fn start<S>(secured: Secured<S>, options: LinkOptions) -> (LinkSender, LinkReceiver)
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    let peer = secured.peer();
+    let Secured { stream, transport, .. } = secured;
+    let (control, control_out) = mpsc::channel(256);
+    // One picture waits while another is sent. More would only add delay.
+    let (media, media_out) = mpsc::channel(1);
+    let (bulk, bulk_out) = mpsc::channel(4);
+    let (inbox_in, inbox) = mpsc::channel(64);
+    let closed = Arc::new(watch::Sender::new(None));
+
+    let sender = LinkSender { peer, queues: [control, media, bulk], closed: Arc::clone(&closed) };
+    let local_close = wait_for_reason(closed.subscribe());
+    tokio::spawn(async move {
+        let (reader, writer) = tokio::io::split(stream);
+        let reason = tokio::select! {
+            reason = local_close => reason,
+            reason = read_loop(reader, &transport, inbox_in, options) => reason,
+            reason = write_loop(writer, &transport, [control_out, media_out, bulk_out], options) => reason,
+        };
+        tracing::debug!(?peer, ?reason, "link closed");
+        set_reason(&closed, reason);
+    });
+    (sender, LinkReceiver { inbox })
+}
