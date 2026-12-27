@@ -95,4 +95,48 @@ impl StudentWindows {
         windows.draw(&Scene::default());
         Ok(windows)
     }
+
+    fn connect(self: &Rc<Self>) {
+        let with = |action: fn(&Self)| {
+            let windows: Weak<Self> = Rc::downgrade(self);
+            move || {
+                if let Some(windows) = windows.upgrade() {
+                    action(&windows);
+                }
+            }
+        };
+        self.panel.on_hand_changed({
+            let windows = Rc::downgrade(self);
+            move |up| {
+                if let Some(windows) = windows.upgrade() {
+                    windows.raise_hand(up);
+                }
+            }
+        });
+        self.letter.on_pick({
+            let windows = Rc::downgrade(self);
+            move |index| {
+                if let Some(windows) = windows.upgrade() {
+                    windows.pick(usize::try_from(index).unwrap_or(0));
+                }
+            }
+        });
+        self.letter.on_answer_edited(with(Self::check_answer));
+        self.letter.on_send(with(|windows| {
+            let answer = windows.answer();
+            if let Some(id) = *windows.reading.borrow() {
+                (windows.act)(StudentAction::Answer { id, answer });
+            }
+        }));
+        self.letter.on_dismiss(with(Self::dismiss));
+        // The window's own close button does what "Got it" does, and nothing for
+        // a question or a message that has to stay.
+        let close = with(Self::dismiss);
+        self.letter.window().on_close_requested(move || {
+            close();
+            CloseRequestResponse::KeepWindowShown
+        });
+        // It is only a strip, but Alt+F4 could reach it.
+        self.banner.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
+    }
 }
