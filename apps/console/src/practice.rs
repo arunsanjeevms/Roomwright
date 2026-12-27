@@ -13,11 +13,12 @@ use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use rw_console::{ConsoleHandle, Place};
-use rw_link::Identity;
+use rw_link::{EnrolmentFile, Identity};
 use rw_proto::{Capabilities, Role};
 use rw_store::SettingsFile;
 use rw_student::{Desk, DeskHandle, Node, NodeConfig, StudentAction, StudentSettings};
 use tempfile::TempDir;
+use tokio::runtime::Handle;
 
 use self::{
     pc::PracticePc,
@@ -87,23 +88,27 @@ impl PracticeClass {
             idle: index == IDLE,
         });
         let screens = Screens::start(work.collect(), haste)?;
+        // One file enrols them all.
+        let enrolment = console.create_enrolment(Role::Teacher, 1, vec![])?;
+        // Each waits for the disk many times, so they do it at the same time.
+        let coming = (0..CLASS.len()).map(|index| {
+            let desk = Desk::start(Arc::new(PracticePc::new(&screens, index)));
+            screens.meet(index, desk.clone());
+            let own_folder = folder.path().join(format!("{:02}", index + 1));
+            let (console, file) = (console.clone(), enrolment.clone());
+            let here = Handle::current();
+            tokio::task::spawn_blocking(move || {
+                let node =
+                    here.block_on(student(&console, desk.clone(), index, own_folder, file))?;
+                anyhow::Ok((node, desk))
+            })
+        });
         let mut students = Vec::new();
         let mut desks = Vec::new();
-        for index in 0..CLASS.len() {
-            let own_folder = folder.path().join(format!("{:02}", index + 1));
-            let (node, desk) = student(console, &screens, index, own_folder).await?;
-            screens.meet(index, desk.clone());
+        for student in coming.collect::<Vec<_>>() {
+            let (node, desk) = student.await??;
             students.push(node);
             desks.push(desk);
-        }
-
-        let joining = students.iter().map(|student| {
-            let (console, address) = (console.clone(), student.address().to_string());
-            tokio::spawn(async move { console.add_by_address(address).await })
-        });
-        // They all start at once and are only waited for in turn.
-        for joined in joining.collect::<Vec<_>>() {
-            joined.await?.context("connecting a made-up student")?;
         }
         console.change_settings(|settings| {
             for (index, student) in students.iter().enumerate() {
@@ -142,14 +147,15 @@ fn seat(index: usize) -> Place {
     Place { x: column as f32 + (column / 2) as f32 * 0.35, y: (index / COLUMNS) as f32 }
 }
 
+/// Switches a made-up student PC on and connects it.
 async fn student(
     console: &ConsoleHandle,
-    screens: &Screens,
+    desk: DeskHandle,
     index: usize,
     folder: PathBuf,
-) -> anyhow::Result<(Node, DeskHandle)> {
+    file: EnrolmentFile,
+) -> anyhow::Result<Node> {
     std::fs::create_dir_all(&folder)?;
-    let file = console.create_enrolment(Role::Teacher, 1, vec![])?;
     SettingsFile::new(folder.join("student.toml"))
         .save(&StudentSettings { consoles: vec![file.into()], ..StudentSettings::default() })?;
     let config = NodeConfig {
@@ -160,11 +166,12 @@ async fn student(
         media: Capabilities::default(),
         dry_run: true,
     };
-    let desk = Desk::start(Arc::new(PracticePc::new(screens, index)));
-    let node = Node::start(config, Identity::generate()?, desk.clone())
+    let node = Node::start(config, Identity::generate()?, desk)
         .await
         .context("starting a made-up student")?;
-    Ok((node, desk))
+    let address = node.address().to_string();
+    console.add_by_address(address).await.context("connecting a made-up student")?;
+    Ok(node)
 }
 
 #[cfg(test)]
@@ -216,6 +223,7 @@ mod tests {
         }
 
         class.stop().await;
+        drop(handle);
         console.stop().await;
         assert!(!students.exists());
     }
@@ -245,6 +253,7 @@ mod tests {
             }
         }
         lesson.class.stop().await;
+        drop(handle);
         lesson.console.stop().await;
     }
 }
