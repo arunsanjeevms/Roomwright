@@ -119,3 +119,60 @@ impl ActionLog {
         Ok(removed)
     }
 }
+
+enum Order {
+    Write(LoggedAction),
+    Flush(mpsc::Sender<()>),
+}
+
+/// Writes actions on a thread of its own, in the order they happened, so that
+/// nobody has to wait for the disk. Dropping it writes what is left first.
+pub struct ActionWriter {
+    log: ActionLog,
+    orders: Option<mpsc::Sender<Order>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// How many actions one disk write covers at most.
+const BATCH: usize = 256;
+
+impl ActionWriter {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let log = ActionLog::open(path)?;
+        let (orders, inbox) = mpsc::channel();
+        let theirs = log.clone();
+        let thread = thread::Builder::new()
+            .name("rw-action-log".into())
+            .spawn(move || write_all(&theirs, &inbox))
+            .map_err(|error| StoreError::Database(redb::Error::Io(error)))?;
+        Ok(Self { log, orders: Some(orders), thread: Some(thread) })
+    }
+
+    pub fn write(&self, at: Timestamp, record: ActionRecord) {
+        self.order(Order::Write(LoggedAction { at, record }));
+    }
+
+    /// Waits until everything written so far is on the disk.
+    pub fn flush(&self) {
+        let (done, finished) = mpsc::channel();
+        self.order(Order::Flush(done));
+        let _ = finished.recv();
+    }
+
+    /// Reads back what was logged, including what was written a moment ago.
+    pub fn between(
+        &self,
+        from: Timestamp,
+        to: Timestamp,
+        limit: usize,
+    ) -> Result<Vec<LoggedAction>, StoreError> {
+        self.flush();
+        self.log.between(from, to, limit)
+    }
+
+    fn order(&self, order: Order) {
+        if self.orders.as_ref().is_none_or(|orders| orders.send(order).is_err()) {
+            tracing::error!("the action log has stopped");
+        }
+    }
+}
