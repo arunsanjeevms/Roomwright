@@ -28,3 +28,69 @@ pub struct Cursor {
     width: u32,
     height: u32,
 }
+
+impl Cursor {
+    /// The pointer as it is now, or `None` while it is hidden.
+    pub fn now() -> Result<Option<Self>> {
+        let size = size_of::<CURSORINFO>() as u32;
+        let mut info = CURSORINFO { cbSize: size, ..Default::default() };
+        // SAFETY: `cbSize` tells Windows how long the structure is.
+        unsafe { GetCursorInfo(&mut info)? };
+        let POINT { x, y } = info.ptScreenPos;
+        (info.flags == CURSOR_SHOWING).then(|| Self::at(info.hCursor, (x, y))).transpose()
+    }
+
+    fn at(handle: HCURSOR, tip: (i32, i32)) -> Result<Self> {
+        let mut icon = ICONINFO::default();
+        // SAFETY: `icon` is writable. Both bitmaps in it are copies that the caller
+        // has to delete, which `Owned` does.
+        let (mask, colour) = unsafe {
+            GetIconInfo(handle.into(), &mut icon)?;
+            (Owned::new(icon.hbmMask), Owned::new(icon.hbmColor))
+        };
+        let (width, height) = if colour.is_invalid() {
+            // Such a pointer consists of two masks, one above the other.
+            let (width, height) = size_of_bitmap(*mask)?;
+            (width, height / 2)
+        } else {
+            size_of_bitmap(*colour)?
+        };
+        let corner = (tip.0 - icon.xHotspot as i32, tip.1 - icon.yHotspot as i32);
+        Ok(Self { handle, tip, corner, width, height })
+    }
+
+    pub fn is_on(&self, monitor: &MonitorInfo) -> bool {
+        let is_within =
+            |at: i32, start: i32, length: u32| at >= start && at.abs_diff(start) < length;
+        is_within(self.tip.0, monitor.left, monitor.width)
+            && is_within(self.tip.1, monitor.top, monitor.height)
+    }
+
+    /// Draws the pointer. The canvas shows the desktop from `corner` on.
+    pub fn draw(&self, canvas: &Canvas, corner: (i32, i32)) -> Result<()> {
+        let (x, y) = (self.corner.0 - corner.0, self.corner.1 - corner.1);
+        // SAFETY: the context is valid. If the pointer's owner has deleted it, the
+        // call fails.
+        unsafe { DrawIconEx(canvas.context, x, y, self.handle.into(), 0, 0, 0, None, DI_NORMAL) }
+    }
+
+    /// Draws the pointer into a frame that shows the desktop from `corner` on. GDI
+    /// has to see what is under it, because some pointers invert that.
+    pub fn draw_into(&self, frame: &mut Frame, corner: (i32, i32)) -> Result<()> {
+        let Some((x, width)) = overlap(self.corner.0, corner.0, self.width, frame.width) else {
+            return Ok(());
+        };
+        let Some((y, height)) = overlap(self.corner.1, corner.1, self.height, frame.height) else {
+            return Ok(());
+        };
+        let mut under = Vec::new();
+        frame.copy_out(Area { x, y, width, height }, &mut under);
+        let mut bitmap = Bitmap::new(width, height)?;
+        bitmap.pixels().copy_from_slice(&under);
+        self.draw(&bitmap.canvas()?, (corner.0 + x as i32, corner.1 + y as i32))?;
+        let pitch = width as usize * BYTES_PER_PIXEL;
+        let turn = Turn::None;
+        Image { pixels: bitmap.pixels(), pitch, width, height, turn }.draw(frame, (x, y));
+        Ok(())
+    }
+}
