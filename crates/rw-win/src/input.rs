@@ -40,3 +40,60 @@ pub struct Injector {
     keys: HashSet<u16>,
     buttons: HashSet<PointerButton>,
 }
+
+impl Injector {
+    /// Carries out one event on the monitor that the teacher sees.
+    pub fn apply(
+        &mut self,
+        event: InputEvent,
+        choice: MonitorChoice,
+        monitors: &[MonitorInfo],
+    ) -> Result<(), WinError> {
+        send(&self.plan(event, choice, monitors))
+    }
+
+    /// What would be sent. Kept apart so that it can be tested without touching
+    /// the real mouse.
+    fn plan(
+        &mut self,
+        event: InputEvent,
+        choice: MonitorChoice,
+        monitors: &[MonitorInfo],
+    ) -> Vec<INPUT> {
+        match event {
+            InputEvent::Move { x, y } => vec![move_to((x, y), choice, monitors)],
+            InputEvent::Button { button, down, x, y } => {
+                if down {
+                    self.buttons.insert(button);
+                } else if !self.buttons.remove(&button) {
+                    // It went down somewhere else, or before control began.
+                    return Vec::new();
+                }
+                vec![move_to((x, y), choice, monitors), press_button(button, down)]
+            }
+            InputEvent::Wheel { dx, dy } => {
+                let turn = |amount: i16, flag| {
+                    (amount != 0).then(|| mouse(0, 0, i32::from(amount) as u32, flag))
+                };
+                turn(dy, MOUSEEVENTF_WHEEL)
+                    .into_iter()
+                    .chain(turn(dx, MOUSEEVENTF_HWHEEL))
+                    .collect()
+            }
+            InputEvent::Key { key, down } => {
+                if down {
+                    self.keys.insert(key);
+                } else if !self.keys.remove(&key) {
+                    return Vec::new();
+                }
+                vec![press_key(key, down)]
+            }
+            InputEvent::Text(letter) => type_letter(letter),
+            InputEvent::ReleaseAll => {
+                let keys = self.keys.drain().map(|key| press_key(key, false));
+                let buttons = self.buttons.drain().map(|button| press_button(button, false));
+                keys.chain(buttons).collect()
+            }
+        }
+    }
+}
