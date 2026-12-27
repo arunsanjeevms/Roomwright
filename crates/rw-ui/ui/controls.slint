@@ -262,3 +262,14 @@ export component ActionRow {
 
     if press.focused: FocusRing { }
 }
+
+// The box around anything you can type in.
+component FieldBox inherits Rectangle {
+    in property <bool> active;
+    in property <bool> enabled: true;
+    in property <bool> wrong;
+    border-radius: Theme.corner;
+    border-width: root.active ? 2px : 1px;
+    border-color: root.wrong ? Theme.red : root.active ? Theme.blue : Theme.edge;
+    background: root.enabled ? Theme.panel : Theme.sunken;
+}
