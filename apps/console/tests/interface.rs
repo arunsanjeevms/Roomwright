@@ -389,3 +389,56 @@ fn a_box_drawn_on_the_floor_chooses_the_desks_it_touches() {
     assert!(teacher.chosen().is_empty());
     teacher.close();
 }
+
+#[test]
+fn desks_get_names_groups_and_places_that_last() {
+    let (teacher, _students) = Teacher::with_class(3);
+    let window = teacher.app.window();
+    teacher.click("LAB-01");
+    teacher.main().key(Key::F2);
+    assert_eq!(teacher.sheet(), SheetKind::Rename);
+    teacher.main().type_text("Amira Khan");
+    teacher.main().key(Key::Return);
+    assert!(teacher.names().contains(&"Amira Khan".to_owned()));
+    assert_eq!(teacher.sheet(), SheetKind::None);
+
+    teacher.main().holding(Key::Control, |_| teacher.click("LAB-02"));
+    teacher.main().holding(Key::Control, |actor| actor.key("g"));
+    assert_eq!(teacher.sheet(), SheetKind::Regroup);
+    teacher.main().type_text("Year 8 / Set 2");
+    teacher.click("Move");
+    let groups: Vec<_> = window.get_group_filters().iter().collect();
+    assert_eq!(groups, ["Everyone", "Year 8", "Year 8 / Set 2"]);
+
+    window.set_group_filter(2);
+    window.invoke_filter_changed();
+    assert_eq!(teacher.names().len(), 2);
+    assert_eq!(window.get_class_title(), "Year 8 / Set 2");
+    window.set_group_filter(0);
+    window.invoke_filter_changed();
+
+    // Delete is an ordinary key while typing, not "remove these PCs".
+    teacher.fill("Find a student", "ami");
+    assert_eq!(teacher.sheet(), SheetKind::None);
+    assert_eq!(teacher.names(), ["Amira Khan"]);
+    teacher.main().key(Key::Escape);
+    assert_eq!(teacher.names().len(), 3);
+
+    // Drag a desk to another place in the room.
+    teacher.click("Arrange desks");
+    let before = place(&teacher, "LAB-03");
+    let (x, y) = centre(window, "LAB-03");
+    teacher.main().drag((x, y), (x + 120.0, y + 180.0));
+    let after = place(&teacher, "LAB-03");
+    assert!(after.0 > before.0 + 0.3 && after.1 > before.1 + 0.8, "{before:?} -> {after:?}");
+    teacher.click("Done");
+
+    let stored: ConsoleSettings =
+        SettingsFile::new(teacher.folder.path().join("console.toml")).load().unwrap().value;
+    let amira = stored.pcs.iter().find(|pc| pc.name == "LAB-01").unwrap();
+    assert_eq!(amira.nickname.as_deref(), Some("Amira Khan"));
+    assert_eq!(amira.group, ["Year 8", "Set 2"]);
+    let moved = stored.pcs.iter().find(|pc| pc.name == "LAB-03").unwrap().place.unwrap();
+    assert_eq!((moved.x, moved.y), after);
+    teacher.close();
+}
