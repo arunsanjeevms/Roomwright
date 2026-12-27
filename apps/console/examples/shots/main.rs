@@ -72,6 +72,9 @@ fn desks(stage: &Stage) -> Result<Vec<DeskView>, Box<dyn Error>> {
             selected: false,
             current: false,
             hand: name == "Priya Nair",
+            eyes_up: false,
+            locked: false,
+            controlled: false,
         });
     }
     Ok(desks)
