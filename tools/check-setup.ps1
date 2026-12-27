@@ -8,7 +8,14 @@
 param([string]$Setup = "$PSScriptRoot\..\dist\RoomwrightSetup.exe")
 
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Window {
+    [StructLayout(LayoutKind.Sequential)] public struct Edges { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Edges edges);
+}
+'@
 $Setup = (Resolve-Path $Setup).Path
 $folder = "$env:LOCALAPPDATA\Programs\Roomwright"
 $console = "$folder\roomwright-console.exe"
@@ -42,6 +49,17 @@ function Wait-Window($Process, [int]$Seconds = 25) {
         Start-Sleep -Milliseconds 100
     }
     ''
+}
+
+# Whether no part of the window lies outside the screen or under the taskbar.
+function Test-InView($Process) {
+    $edges = New-Object Window+Edges
+    if (-not [Window]::GetWindowRect($Process.MainWindowHandle, [ref]$edges)) { return $false }
+    $room = [System.Windows.Forms.Screen]::FromHandle($Process.MainWindowHandle).WorkingArea
+    # Windows counts an invisible border as part of a window.
+    $edge = 12
+    $edges.Left -ge $room.Left - $edge -and $edges.Top -ge $room.Top - $edge -and
+        $edges.Right -le $room.Right + $edge -and $edges.Bottom -le $room.Bottom + $edge
 }
 
 function Test-Ended($Process, [int]$Seconds = 12) {
@@ -92,6 +110,7 @@ try {
     $practice = Start-Process $console '--practice' -PassThru
     $running += $practice
     Test-That 'its window opens' ((Wait-Window $practice) -like 'Practice class*')
+    Test-That 'all of it can be seen' (Test-InView $practice)
     Start-Sleep 3
     $before = (Get-FileHash $console).Hash
     Test-That 'an update waits until it is closed' ((Invoke-Silently $Setup '--silent') -eq 1)
