@@ -6,7 +6,7 @@ use std::{
     net::SocketAddr,
     path::PathBuf,
     rc::Rc,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -14,16 +14,17 @@ use i_slint_backend_testing::ElementHandle;
 use jiff::{Timestamp, tz::TimeZone};
 use roomwright_console::{
     app::{App, Mailbox, OpenPractice, Surroundings},
-    pictures::Pictures,
+    pictures::{CLOSE_UP, Pictures},
     ui::{DeskState, DeskView, LookWindow, SheetKind},
 };
 use rw_console::{
-    Console, ConsoleConfig, ConsoleHandle, ConsoleSettings, KnownPc, Place, WindowPlace,
+    Console, ConsoleConfig, ConsoleHandle, ConsoleSettings, KnownPc, MediaHandler, Place,
+    WindowPlace,
 };
 use rw_link::{EnrolmentFile, Identity, discover};
 use rw_proto::{
-    Answer, Capabilities, InputEvent, KeyStep, Modifiers, PointerButton, PublicKey, Role,
-    ScreenState,
+    Answer, Capabilities, InputEvent, KeyStep, MediaPacket, MediaPayload, Modifiers, PointerButton,
+    PublicKey, Role, ScreenState,
 };
 use rw_store::SettingsFile;
 use rw_student::{
@@ -85,7 +86,12 @@ struct Teacher {
     practice_opened: Rc<Cell<u32>>,
     /// What is on the teacher's own clipboard.
     clipboard: Rc<RefCell<String>>,
+    /// Where pictures come in from the network, and the last close-up that did.
+    media: MediaHandler,
+    last_close_up: LastPicture,
 }
+
+type LastPicture = Arc<Mutex<Option<(PublicKey, u64, MediaPacket)>>>;
 
 impl Teacher {
     fn new() -> Self {
@@ -111,7 +117,19 @@ impl Teacher {
         let mailbox = Mailbox::new(|| ());
         let pictures = Pictures::start(mailbox.signals()).unwrap();
         let config = ConsoleConfig { folder: folder.path().into(), listen: None };
-        let starting = Console::start(config, Identity::generate().unwrap(), pictures.handler());
+        let last_close_up = LastPicture::default();
+        let media: MediaHandler = Arc::new({
+            let (last, show) = (Arc::clone(&last_close_up), pictures.handler());
+            move |pc, connection, packet: MediaPacket| {
+                let is_whole = matches!(packet.payload, MediaPayload::Picture(_));
+                if packet.stream == CLOSE_UP && is_whole {
+                    *last.lock().unwrap() = Some((pc, connection, packet.clone()));
+                }
+                show(pc, connection, packet);
+            }
+        });
+        let identity = Identity::generate().unwrap();
+        let starting = Console::start(config, identity, Arc::clone(&media));
         let (console, events) = runtime.block_on(starting).unwrap();
 
         let save_as = Rc::<RefCell<Option<PathBuf>>>::default();
@@ -163,6 +181,8 @@ impl Teacher {
             search_targets,
             practice_opened,
             clipboard,
+            media,
+            last_close_up,
         }
     }
 
@@ -724,6 +744,25 @@ fn help_can_start_beside_the_board_and_ends_with_the_window() {
     teacher.until("the teacher has it again", || look.get_helping());
     look.window().dispatch_event(WindowEvent::CloseRequested);
     teacher.until("closing gives it back", || students[0].watching().control.is_none());
+    teacher.close();
+}
+
+#[test]
+fn a_picture_from_before_a_dropout_is_not_shown_after_it() {
+    let (teacher, mut students) = Teacher::with_class(1);
+    let look = teacher.look_at("LAB-01");
+    let (pc, connection, picture) = teacher.last_close_up.lock().unwrap().clone().unwrap();
+
+    teacher.runtime.block_on(students.remove(0).node.stop());
+    teacher.until("it is gone", || look.get_state() == DeskState::Offline);
+    // This one took its time.
+    (teacher.media)(pc, connection, picture);
+    let end = Instant::now() + Duration::from_millis(400);
+    while Instant::now() < end {
+        teacher.breathe();
+        assert_eq!(look.get_state(), DeskState::Offline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
     teacher.close();
 }
 
