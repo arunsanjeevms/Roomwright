@@ -147,40 +147,16 @@ export component SidePanel inherits Rectangle {
         background: Theme.frame;
     }
 
-    VerticalLayout {
-        padding-left: 1px;
-
-        HorizontalLayout {
-            vertical-stretch: 0;
-            padding: 16px;
-            padding-right: 10px;
-            padding-bottom: 12px;
-
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 2px;
-                alignment: start;
-
-                Heading {
-                    text: root.selection.count > 0 ? root.selection.title : root.class-title;
-                    wrap: word-wrap;
-                }
-
-                Fine {
-                    text: root.selection.count > 0 ? root.selection.subtitle : root.class-subtitle;
-                    font-size: Theme.body;
-                    wrap: word-wrap;
-                }
+    // Escape lets go of whoever is chosen, wherever the keyboard is in here.
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if (event.text == Key.Escape && root.selection.count > 0) {
+                root.clear();
+                return accept;
             }
-
-            if root.selection.count > 0: VerticalLayout {
-                alignment: start;
-                IconButton {
-                    icon: Icons.close;
-                    label: @tr("Choose nobody");
-                    clicked => { root.clear(); }
-                }
-            }
+            return reject;
         }
 
         VerticalLayout {
