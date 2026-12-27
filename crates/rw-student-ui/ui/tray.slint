@@ -1,0 +1,20 @@
+// Always there while Roomwright runs, so students can tell that it does.
+
+import { Icons } from "@rw/icons.slint";
+
+export component Tray inherits SystemTrayIcon {
+    in property <string> summary;
+    in property <bool> hand-up;
+    callback open-panel;
+    callback hand-changed(up: bool);
+
+    icon: Icons.mark;
+    title: @tr("Roomwright");
+    tooltip: root.summary;
+    clicked => { root.open-panel(); }
+
+    Menu {
+        MenuItem { title: @tr("Who can see this PC…"); activated => { root.open-panel(); } }
+        MenuItem { title: root.hand-up ? @tr("Take my hand down") : @tr("Put my hand up"); activated => { root.hand-changed(!root.hand-up); } }
+    }
+}
