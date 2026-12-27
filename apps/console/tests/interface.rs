@@ -183,4 +183,29 @@ impl Teacher {
         self.main().picture().unwrap();
         ElementHandle::find_by_accessible_label(self.app.window(), name).next().is_some()
     }
+
+    fn desks(&self) -> Vec<DeskView> {
+        self.app.window().get_desks().iter().collect()
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.desks().into_iter().map(|desk| desk.name.into()).collect()
+    }
+
+    fn chosen(&self) -> Vec<String> {
+        let chosen = self.desks().into_iter().filter(|desk| desk.selected);
+        chosen.map(|desk| desk.name.into()).collect()
+    }
+
+    fn sheet(&self) -> SheetKind {
+        self.app.window().get_sheet()
+    }
+
+    fn close(self) {
+        let Self { app, console, runtime, .. } = self;
+        drop(app);
+        let began = Instant::now();
+        runtime.block_on(console.stop());
+        assert!(began.elapsed() < Duration::from_secs(4), "something kept the console running");
+    }
 }
