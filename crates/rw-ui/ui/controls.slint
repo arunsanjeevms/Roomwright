@@ -368,3 +368,69 @@ export component TextField {
         }
     }
 }
+
+// Several lines of text.
+export component TextArea {
+    in-out property <string> text <=> input.text;
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    in property <bool> read-only;
+    callback edited(text: string);
+    forward-focus: input;
+
+    min-height: 84px;
+    min-width: 160px;
+    accessible-role: text-input;
+    accessible-label: root.label;
+    accessible-value <=> root.text;
+    accessible-placeholder-text: root.placeholder;
+    accessible-read-only: root.read-only;
+
+    FieldBox {
+        active: input.has-focus;
+        enabled: root.enabled && !root.read-only;
+    }
+
+    if root.text == "": Words {
+        x: 10px;
+        y: 8px;
+        width: parent.width - 20px;
+        text: root.placeholder;
+        color: Theme.soft;
+        wrap: word-wrap;
+        accessible-role: none;
+    }
+
+    view := ScrollView {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        mouse-drag-pan-enabled: false;
+
+        input := TextInput {
+            accessible-role: none;
+            x: 8px;
+            y: 6px;
+            width: view.visible-width - 16px;
+            height: max(self.preferred-height, view.visible-height - 12px);
+            single-line: false;
+            wrap: word-wrap;
+            enabled: root.enabled;
+            read-only: root.read-only;
+            color: Theme.ink;
+            font-size: Theme.body;
+            selection-background-color: Theme.blue;
+            selection-foreground-color: Theme.on-marker;
+            edited => { root.edited(self.text); }
+            cursor-position-changed(at) => {
+                if (at.y + view.content-y < 0px) {
+                    view.content-y = -at.y;
+                } else if (at.y + 20px + view.content-y > view.visible-height - 12px) {
+                    view.content-y = view.visible-height - 32px - at.y;
+                }
+            }
+        }
+    }
+}
