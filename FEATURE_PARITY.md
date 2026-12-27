@@ -147,3 +147,12 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | CON-04 | Upload over SFTP | 8 | Planned | Depends on finding a library that needs no C compiler |
 | CON-05 | Send events to a web address as JSON | 8 | Planned | |
 | CON-06 | Upload over FTP with encryption | 8 | Planned | Differs: Plain FTP isn't offered |
+
+## Install
+
+| ID | Feature | Milestone | Status | Evidence and notes |
+|---|---|---|---|---|
+| INS-01 | One installer for the console and the student client | 9 | Planned | |
+| INS-02 | Silent mode for Group Policy and Intune | 9 | Planned | |
+| INS-03 | Upgrade in place; clean uninstall that undoes every policy | 9 | Planned | |
+| INS-04 | Illustrated guide to every feature, opened from the Help menu | 9 | Planned | Screenshots use made-up students and simulated screens |
