@@ -133,3 +133,61 @@ impl Service {
         self.node.stop().await;
     }
 }
+
+/// Keeps one agent running for whoever uses this PC.
+async fn keep_agent(
+    board: Switchboard,
+    program: PathBuf,
+    practice: Practice,
+    as_user: bool,
+    mut changes: watch::Receiver<u64>,
+) {
+    let mut arguments = Vec::new();
+    if practice.careful {
+        arguments.push("--practice");
+    }
+    if practice.test_picture {
+        arguments.push("--test-picture");
+    }
+    let mut backoff = Backoff::default();
+    loop {
+        changes.mark_unchanged();
+        let session = if as_user { session::in_use() } else { None };
+        let user = session.and_then(session::user_of);
+        if as_user && user.is_none() {
+            if let Ok(Err(_)) = timeout(LOOK_AGAIN, changes.changed()).await {
+                return;
+            }
+            continue;
+        }
+        let since = Instant::now();
+        match session::start(&program, &arguments, user.as_ref()) {
+            Ok(mut child) => {
+                tracing::info!(?session, "an agent has started");
+                let (Some(from), Some(to)) = (child.output.take(), child.input.take()) else {
+                    return;
+                };
+                let end = tokio::select! {
+                    () = board.serve(File::from_std(from), File::from_std(to)) => End::ByItself,
+                    end = no_longer_wanted(&mut changes, session) => end,
+                };
+                tracing::info!(?session, ?end, "the agent is ending");
+                // Waits for that on another thread. This one may be needed to tell
+                // the agent.
+                let _ = spawn_blocking(move || drop(child)).await;
+                match end {
+                    End::ByItself => {}
+                    End::SomeoneElse => backoff.reset(),
+                    End::Stopping => return,
+                }
+            }
+            Err(error) => tracing::error!(%error, "the agent could not be started"),
+        }
+        if since.elapsed() > RAN_WELL {
+            backoff.reset();
+        }
+        if let Ok(Err(_)) = timeout(backoff.next_delay(), changes.changed()).await {
+            return;
+        }
+    }
+}
