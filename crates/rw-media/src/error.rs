@@ -41,3 +41,9 @@ pub enum MediaError {
 pub(crate) trait During<T> {
     fn during(self, action: &'static str) -> Result<T, MediaError>;
 }
+
+impl<T> During<T> for windows::core::Result<T> {
+    fn during(self, action: &'static str) -> Result<T, MediaError> {
+        self.map_err(|source| MediaError::H264 { action, source })
+    }
+}
