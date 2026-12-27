@@ -348,4 +348,54 @@ impl App {
         });
         self.view_changed();
     }
+
+    pub(crate) fn redraw(&self) {
+        let room = self.room.borrow();
+        let images = self.images.borrow();
+        let (now, zone) = (Timestamp::now(), &self.around.zone);
+        let picture = |key: &PublicKey| images.get(key).cloned().unwrap_or_default();
+        show(&self.desks, room.views(zone, picture));
+        show(&self.needs, room.needs(now, zone));
+
+        let window = &self.window;
+        let connected = format!("{} of {} connected", room.online_count(), room.count());
+        window.set_known_pcs(room.count() as i32);
+        window.set_selection(room.selection());
+        let (width, height) = room.plan_size();
+        window.set_plan_width(width);
+        window.set_plan_height(height);
+        window.set_connected(connected.as_str().into());
+
+        let groups = room.groups();
+        let group = {
+            let choices = self.group_choices.borrow();
+            let index = usize::try_from(window.get_group_filter()).unwrap_or(0);
+            index.checked_sub(1).and_then(|index| choices.get(index)).cloned()
+        };
+        window.set_class_title(match &group {
+            _ if room.count() == 0 => "No PCs yet".into(),
+            Some(group) => group.join(" / ").into(),
+            None => "Everyone".into(),
+        });
+        window.set_class_subtitle(if room.count() == 0 {
+            SharedString::new()
+        } else {
+            connected.into()
+        });
+        if *self.group_choices.borrow() != groups {
+            let names: Vec<SharedString> = groups.iter().map(|g| g.join(" / ").into()).collect();
+            let everyone = std::iter::once(SharedString::from("Everyone"));
+            window.set_group_filters(list(everyone.chain(names.iter().cloned()).collect()));
+            window.set_groups(list(names));
+            // The chosen group may have moved in the list, or gone.
+            let index = group.and_then(|group| groups.iter().position(|other| *other == group));
+            window.set_group_filter(index.map_or(0, |index| index as i32 + 1));
+            let gone = index.is_none();
+            *self.group_choices.borrow_mut() = groups;
+            drop((room, images));
+            if gone {
+                self.filter_changed();
+            }
+        }
+    }
 }
