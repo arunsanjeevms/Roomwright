@@ -11,8 +11,10 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+bytes.workspace = true
 jiff.workspace = true
 rw-link.workspace = true
+rw-media.workspace = true
 rw-proto.workspace = true
 rw-store.workspace = true
 serde.workspace = true
@@ -21,6 +23,5 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-rw-media.workspace = true
 rw-student.workspace = true
 tempfile.workspace = true
