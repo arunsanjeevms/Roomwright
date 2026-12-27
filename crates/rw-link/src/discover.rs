@@ -81,3 +81,51 @@ fn read_question(bytes: &[u8]) -> Option<([u8; 16], PublicKey)> {
     let (key, _) = rest.split_first_chunk::<32>()?;
     Some((*nonce, PublicKey(*key)))
 }
+
+/// Asks every target and collects answers for `wait`. A target can be one PC or
+/// the broadcast address of a network.
+pub async fn search(
+    console: &PublicKey,
+    targets: &[SocketAddr],
+    wait: Duration,
+) -> Result<Vec<FoundPc>, LinkError> {
+    let mut nonce = [0; 16];
+    getrandom::fill(&mut nonce).map_err(|_| LinkError::NoRandomness)?;
+    let mut question = Vec::with_capacity(QUESTION_LEN);
+    question.extend_from_slice(QUESTION);
+    question.extend_from_slice(&nonce);
+    question.extend_from_slice(&console.0);
+    question.resize(QUESTION_LEN, 0);
+
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await?;
+    socket.set_broadcast(true)?;
+    let ask = async {
+        // Twice, because these packets may get lost.
+        for _ in 0..2 {
+            for (count, target) in targets.iter().enumerate() {
+                let _ = socket.send_to(&question, target).await;
+                if count % 64 == 63 {
+                    sleep(Duration::from_millis(5)).await;
+                }
+            }
+            sleep(wait / 4).await;
+        }
+    };
+    let listen = async {
+        let end = Instant::now() + wait;
+        let mut found = BTreeMap::new();
+        let mut buffer = [0; QUESTION_LEN + 1];
+        while let Ok(received) = timeout_at(end, socket.recv_from(&mut buffer)).await {
+            let Ok((length, from)) = received else {
+                continue;
+            };
+            if let Some((port, name)) = read_answer(&buffer[..length], &nonce) {
+                let address = SocketAddr::new(from.ip(), port);
+                found.insert(address, FoundPc { name, address });
+            }
+        }
+        found.into_values().collect()
+    };
+    let ((), found) = tokio::join!(ask, listen);
+    Ok(found)
+}
