@@ -248,3 +248,50 @@ impl Drop for Connected {
         }
     }
 }
+
+/// Connects the network to whichever agent is running.
+#[derive(Clone)]
+pub struct Switchboard {
+    desk: DeskHandle,
+    agents: mpsc::Sender<Agent>,
+}
+
+impl Switchboard {
+    pub fn start() -> Self {
+        let (orders, inbox) = mpsc::channel(64);
+        let (agents, new_agents) = mpsc::channel(1);
+        let (publish, status) = watch::channel(nobody());
+        let (reports, from_agent) = mpsc::channel(64);
+        let board = Board {
+            sessions: HashMap::new(),
+            agent: None,
+            number: 0,
+            waiting: HashMap::new(),
+            next: 0,
+            status: publish,
+            reports,
+        };
+        tokio::spawn(board.work(inbox, new_agents, from_agent));
+        Self { desk: DeskHandle { orders, status }, agents }
+    }
+
+    /// What the network uses. It stays the same whoever is signed in.
+    pub fn desk(&self) -> DeskHandle {
+        self.desk.clone()
+    }
+
+    /// Hands over the pipes to a new agent, which takes the place of an older
+    /// one. Returns once that agent has gone. Giving up waiting sends it away.
+    pub async fn serve(
+        &self,
+        from: impl AsyncRead + Unpin + Send + 'static,
+        to: impl AsyncWrite + Unpin + Send + 'static,
+    ) {
+        let (gone, mut ended) = watch::channel(());
+        let agent = Agent { from: Box::new(from), to: Box::new(to), gone };
+        if self.agents.send(agent).await.is_ok() {
+            // It only ever ends with an error, when the other half is dropped.
+            let _ = ended.changed().await;
+        }
+    }
+}
