@@ -216,3 +216,51 @@ struct Clock {
     /// When the clock started and how long a step lasts, unless it is stopped.
     running: Option<(Instant, Duration)>,
 }
+
+impl Clock {
+    fn step(&self) -> u64 {
+        let elapsed = self.running.map_or(0, |(started, interval)| {
+            (started.elapsed().as_nanos() / interval.as_nanos()) as u64
+        });
+        self.base + elapsed
+    }
+
+    /// Returns `false` if the deadline comes before the next step does.
+    fn wait_for_next_step(&self, deadline: Instant) -> bool {
+        let Some((started, interval)) = self.running else {
+            return false;
+        };
+        let into_step = started.elapsed().as_nanos() % interval.as_nanos();
+        let next = Instant::now() + interval - Duration::from_nanos(into_step as u64);
+        thread::sleep(next.min(deadline).saturating_duration_since(Instant::now()));
+        next <= deadline
+    }
+}
+
+/// SplitMix64: small, and the same on every machine.
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// Part of a length, picked from a range of percentages.
+    fn share(&mut self, length: u32, percent: Range<u64>) -> u32 {
+        let picked = percent.start + self.next() % (percent.end - percent.start);
+        ((u64::from(length) * picked / 100) as u32).max(1)
+    }
+
+    /// Something moving back and forth over `room` pixels.
+    fn bounce(&mut self, room: u32, step: u64) -> u32 {
+        let there_and_back = 2 * u64::from(room).max(1);
+        let speed = (there_and_back / 160).max(1) * (1 + self.next() % 3);
+        let start = self.next() % there_and_back;
+        let travelled = (start + step % there_and_back * speed) % there_and_back;
+        travelled.min(there_and_back - travelled).min(u64::from(room)) as u32
+    }
+}
