@@ -348,4 +348,67 @@ mod tests {
         let share = policy(ListMode::BlockListed, &[r"\\server\games"]);
         assert!(!check(&share, r"\\?\UNC\server\games\a.exe").is_allowed());
     }
+
+    #[test]
+    fn a_copied_path_may_have_quotes() {
+        let pattern = AppPattern::parse(r#" "C:\Games\chess.exe" "#).unwrap();
+        assert_eq!(pattern.to_string(), r"C:\Games\chess.exe");
+    }
+
+    #[test]
+    fn unusable_patterns_are_refused() {
+        for text in ["", "  ", "\"\"", ".", r"\\"] {
+            assert_eq!(AppPattern::parse(text), Err(PatternError::Empty), "{text:?}");
+        }
+        for text in ["ga|me.exe", "<x>", "a\u{7}b", "one\ntwo", "\"game.exe"] {
+            let error = AppPattern::parse(text);
+            assert!(matches!(error, Err(PatternError::BadCharacter(_))), "{text:?}");
+        }
+        for text in [r"Games\*", r"\Games", r"%APPDATA%\x", "C:game.exe", "a:b.exe"] {
+            assert_eq!(AppPattern::parse(text), Err(PatternError::NotAFullPath), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_folder_without_its_drive_is_not_taken_for_a_program() {
+        for text in [r"\Games", r"Games\", "/Games", r"*Games\", r".\game.exe", r"\?\game.exe"] {
+            assert_eq!(AppPattern::parse(text), Err(PatternError::NotAFullPath), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn spaces_at_the_end_are_ignored() {
+        for text in [r"C:\Games \", r"C:\Games\ \", r"C:\Games\ \ \."] {
+            let pattern = AppPattern::parse(text).map(|pattern| pattern.to_string());
+            assert_eq!(pattern.as_deref(), Ok(r"C:\Games"), "{text:?}");
+        }
+        assert_eq!(AppPattern::parse("* /"), Err(PatternError::TooBroad));
+    }
+
+    #[test]
+    fn patterns_that_match_everything_are_refused() {
+        for text in [
+            "*",
+            "**",
+            "*.exe",
+            "*.*",
+            "?*.exe",
+            "*.ex?",
+            "*e",
+            "*.EXE",
+            ".exe",
+            r"*\*",
+            r"*:\*",
+            r"?:\*.exe",
+            r"*\",
+            r"*\*\*",
+            "*?*?*",
+        ] {
+            assert_eq!(AppPattern::parse(text), Err(PatternError::TooBroad), "{text:?}");
+        }
+        // Wide, but not everything: one drive, one kind of file, the network.
+        for text in [r"D:\", r"D:\*", "*.scr", r"\\*", "a*", "????.exe"] {
+            assert!(AppPattern::parse(text).is_ok(), "{text:?}");
+        }
+    }
 }
