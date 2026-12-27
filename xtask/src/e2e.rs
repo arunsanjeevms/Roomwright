@@ -402,3 +402,11 @@ async fn refuse_strangers(
     note("A PC that isn't enrolled", "refused".into());
     Ok(())
 }
+
+fn seconds(time: Duration) -> String {
+    format!("{:.2} s", time.as_secs_f64())
+}
+
+fn megabytes(bytes: u64) -> String {
+    format!("{} MB", bytes / 1024 / 1024)
+}
