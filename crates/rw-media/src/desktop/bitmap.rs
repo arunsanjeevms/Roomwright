@@ -73,3 +73,21 @@ impl Bitmap {
         if canvas.previous.is_invalid() { Err(E_FAIL.into()) } else { Ok(canvas) }
     }
 }
+
+/// Lets GDI draw on a bitmap, from the thread that asked for it.
+pub struct Canvas<'a> {
+    pub context: HDC,
+    previous: HGDIOBJ,
+    _bitmap: &'a mut Bitmap,
+}
+
+impl Drop for Canvas<'_> {
+    fn drop(&mut self) {
+        // SAFETY: the context is ours. Putting back what was in it first lets go of
+        // the bitmap, which otherwise couldn't be deleted.
+        unsafe {
+            SelectObject(self.context, self.previous);
+            _ = DeleteDC(self.context);
+        }
+    }
+}
