@@ -88,3 +88,68 @@ pub enum PatternError {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct AppPattern(String);
+
+impl AppPattern {
+    pub fn parse(text: &str) -> Result<Self, PatternError> {
+        let text = without_quotes(text.trim());
+        if let Some(bad) = text.chars().find(|&c| c.is_control() || r#""<>|"#.contains(c)) {
+            return Err(PatternError::BadCharacter(bad));
+        }
+        // Judged by what was typed: tidying makes `\Games` and `Games\` look like
+        // the name of a program.
+        let names_a_folder = text.contains(['\\', '/', ':']);
+        let pattern = Self(tidy_ending(text));
+        if pattern.0.is_empty() {
+            Err(PatternError::Empty)
+        } else if pattern.is_too_broad() {
+            Err(PatternError::TooBroad)
+        } else if names_a_folder && !(pattern.is_path() && pattern.could_be_full()) {
+            Err(PatternError::NotAFullPath)
+        } else {
+            Ok(pattern)
+        }
+    }
+
+    fn is_path(&self) -> bool {
+        self.0.contains(['\\', ':'])
+    }
+
+    fn could_be_full(&self) -> bool {
+        // A `?` can only stand for the drive letter.
+        paths::is_full(&self.0) || self.0.starts_with('*') || self.0.starts_with("?:")
+    }
+
+    /// Whether this would match any program at all. The program it is tried on
+    /// is spelled with a character no pattern may contain, so that nothing but
+    /// wildcards can match its name.
+    fn is_too_broad(&self) -> bool {
+        const UNTYPABLE: &str = "\u{1}";
+        let name = UNTYPABLE.repeat(self.0.chars().count()) + ".exe";
+        let path = format!(r"{UNTYPABLE}:\{name}\{name}");
+        stem(&self.0).is_empty() || self.matches_file(&name, Some(&path))
+    }
+
+    fn matches_file(&self, name: &str, path: Option<&str>) -> bool {
+        if self.is_path() {
+            path.is_some_and(|path| {
+                wildcard::matches(&self.0, path)
+                    || wildcard::matches(&format!(r"{}\*", self.0), path)
+            })
+        } else {
+            wildcard::matches(&self.0, name) || wildcard::matches(&self.0, stem(name))
+        }
+    }
+
+    fn matches_product(&self, product: &str) -> bool {
+        // Everything that comes with Windows shares one product name, so it says
+        // nothing about which program this is. The words around this part change
+        // with the language.
+        let is_windows = product.contains("Microsoft® Windows®");
+        !is_windows && !self.is_path() && wildcard::matches(stem(&self.0), product.trim())
+    }
+
+    /// Whether this names a single program, so that entries can be counted.
+    pub(crate) fn is_one_app(&self) -> bool {
+        !self.0.contains(['*', '?']) && (!self.is_path() || stem(&self.0) != self.0)
+    }
+}
