@@ -250,4 +250,56 @@ mod tests {
             assert!(rules.summary().is_empty(), "{rules:?}");
         }
     }
+
+    #[test]
+    fn each_rule_has_its_own_line() {
+        let devices = DeviceRules {
+            block_usb_storage: true,
+            block_optical: true,
+            block_printing: true,
+            block_task_manager: true,
+        };
+        for (rules, expected) in [
+            (
+                sites(ListMode::OnlyListed, &["a.com", "b.com", "c.com"]),
+                "Only 3 websites are available",
+            ),
+            (sites(ListMode::OnlyListed, &["a.com/x", "a.com/y"]), "Only 1 website is available"),
+            (sites(ListMode::OnlyListed, &[]), "No websites are available"),
+            (sites(ListMode::BlockAll, &["a.com"]), "No websites are available"),
+            (sites(ListMode::BlockListed, &["a.com"]), "1 website is blocked"),
+            (sites(ListMode::BlockListed, &["a.com", "b.com"]), "2 websites are blocked"),
+            (apps(ListMode::OnlyListed, &["word.exe", "excel"]), "Only 2 apps are available"),
+            (apps(ListMode::OnlyListed, &["word*"]), "Only some apps are available"),
+            (apps(ListMode::OnlyListed, &[]), "No apps are available"),
+            (apps(ListMode::BlockListed, &[r"C:\Games"]), "Some apps are blocked"),
+            (apps(ListMode::BlockAll, &[]), "No apps are available"),
+            (sound(true, Some(40)), "Sound is turned off"),
+            (sound(false, Some(0)), "Sound is turned off"),
+            (sound(false, Some(40)), "The volume is set to 40%"),
+            (
+                limit(90, LimitAction::ShutDown),
+                "You can use this PC for 1 hour 30 minutes a day, then it shuts down",
+            ),
+            (
+                limit(120, LimitAction::SignOut),
+                "You can use this PC for 2 hours a day, then you are signed out",
+            ),
+            (limit(1, LimitAction::Lock), "You can use this PC for 1 minute a day, then it locks"),
+            (limit(0, LimitAction::Lock), "You can't use this PC today"),
+        ] {
+            assert_eq!(rules.summary(), [expected]);
+            assert!(!rules.is_unrestricted(), "{expected}");
+        }
+        let lines = RuleSet { devices, ..RuleSet::default() }.summary();
+        assert_eq!(
+            lines,
+            [
+                "USB drives are blocked",
+                "CDs and DVDs are blocked",
+                "Printing is turned off",
+                "Task Manager is turned off",
+            ],
+        );
+    }
 }
