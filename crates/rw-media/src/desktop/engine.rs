@@ -116,3 +116,55 @@ impl From<Error> for Setback {
         Self::Lost(error)
     }
 }
+
+impl<P: Platform> Engine<P> {
+    pub fn new(platform: P) -> Self {
+        let now = platform.now();
+        Self {
+            platform,
+            screens: Vec::new(),
+            changes: 0,
+            seen: HashMap::new(),
+            failures: 0,
+            retry_at: now,
+            failing_since: None,
+            protected_until: None,
+            told_protected: false,
+            path: None,
+        }
+    }
+
+    /// How the last frame was captured.
+    pub fn path(&self) -> Option<CapturePath> {
+        self.path
+    }
+
+    pub fn is_blocked(&mut self) -> bool {
+        self.platform.is_protected()
+    }
+
+    pub fn monitors(&mut self) -> Result<Vec<MonitorInfo>, CaptureError> {
+        self.platform.monitors().map_err(CaptureError::Monitors)
+    }
+
+    pub fn next_frame(
+        &mut self,
+        choice: MonitorChoice,
+        timeout: Duration,
+    ) -> Result<Grab, CaptureError> {
+        let deadline = self.platform.now() + timeout;
+        // The first look doesn't wait, so what is ready is returned even when
+        // there is no time at all.
+        let mut wait = Duration::ZERO;
+        loop {
+            if let Some(grab) = self.look(choice, wait)? {
+                return Ok(grab);
+            }
+            let left = deadline.saturating_duration_since(self.platform.now());
+            if left.is_zero() {
+                return Ok(self.nothing_new());
+            }
+            wait = left.min(LONGEST_WAIT);
+        }
+    }
+}
