@@ -381,4 +381,46 @@ mod tests {
         assert_eq!(plan(InputEvent::ReleaseAll), 2, "Ctrl and the left button");
         assert_eq!(plan(InputEvent::ReleaseAll), 0);
     }
+
+    #[test]
+    fn text_is_typed_whatever_the_keyboard_layout() {
+        assert_eq!(type_letter('ß').len(), 2);
+        assert_eq!(type_letter('🙂').len(), 4, "two halves, each pressed and released");
+        // SAFETY: these are keyboard inputs.
+        let codes: Vec<u16> =
+            type_letter('é').iter().map(|input| unsafe { input.Anonymous.ki.wScan }).collect();
+        assert_eq!(codes, [0xE9, 0xE9]);
+        // SAFETY: as above.
+        assert_eq!(unsafe { type_letter('\n')[0].Anonymous.ki.wVk.0 }, RETURN);
+    }
+
+    #[test]
+    fn combinations_are_released_in_reverse() {
+        let modifiers = Modifiers { control: true, shift: true, ..Modifiers::default() };
+        let keys: Vec<(u16, bool)> = with_modifiers(modifiers, 0x1B)
+            .iter()
+            .map(|input| {
+                // SAFETY: these are keyboard inputs.
+                let input = unsafe { input.Anonymous.ki };
+                (input.wVk.0, !input.dwFlags.contains(KEYEVENTF_KEYUP))
+            })
+            .collect();
+        let expected = [
+            (CONTROL, true),
+            (SHIFT, true),
+            (0x1B, true),
+            (0x1B, false),
+            (SHIFT, false),
+            (CONTROL, false),
+        ];
+        assert_eq!(keys, expected);
+    }
+
+    #[test]
+    #[ignore = "locks the real keyboard and mouse; only for the test PC"]
+    fn the_lock_ends_when_it_is_dropped() {
+        let lock = InputLock::engage().unwrap();
+        std::thread::sleep(Duration::from_secs(3));
+        drop(lock);
+    }
 }
