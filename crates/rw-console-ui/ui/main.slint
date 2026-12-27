@@ -51,4 +51,48 @@ export component MainWindow inherits Window {
     in property <string> fingerprint;
     in property <string> message-title;
     in property <string> message;
+
+    // A short confirmation along the bottom, such as "Saved 4 pictures".
+    in property <string> toast;
+
+    in-out property <length> tile <=> board.tile;
+    out property <length> step-x: board.step-x;
+    out property <length> step-y: board.step-y;
+    out property <length> board-margin: board.margin;
+    out property <length> board-head: board.head;
+    out property <int> columns: board.columns;
+    out property <bool> desks-compact: board.compact;
+    out property <length> visible-width: board.visible-width;
+    out property <length> visible-height: board.visible-height;
+    out property <length> scroll-x: board.scroll-x;
+    out property <length> scroll-y: board.scroll-y;
+
+    callback desk-pressed(id: int, control: bool, shift: bool);
+    callback desk-opened(id: int);
+    callback desk-chosen-for-menu(id: int);
+    callback desk-moved(id: int, dx: float, dy: float);
+    callback band-selected(left: length, top: length, right: length, bottom: length, add: bool);
+    callback key-moved(direction: Direction, extend: bool);
+    callback toggle-current;
+    callback open-current;
+    callback select-all;
+    callback select-none;
+    callback view-changed;
+    callback filter-changed;
+    callback fit;
+    callback need-chosen(id: int);
+    callback look;
+    callback save-picture;
+    callback refresh;
+    callback pause-changed(paused: bool);
+    callback sheet-opening(kind: SheetKind);
+    callback rename(name: string);
+    callback regroup(group: string);
+    callback remove;
+    callback save-settings(settings: SettingsView);
+    callback create-file(role: int, hours: int);
+    callback add-address(address: string);
+    callback search-network;
+    callback tidy-plan;
+    callback quit;
 }
