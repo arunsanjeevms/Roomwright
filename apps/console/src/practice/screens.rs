@@ -1,0 +1,1062 @@
+//! One thread that draws every made-up PC and lives its student's life: they
+//! write, scroll and draw, read messages and answer questions.
+
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
+    thread,
+    time::{Duration, Instant},
+};
+
+use anyhow::Context;
+use jiff::{Timestamp, tz::TimeZone};
+use roomwright_student::{
+    Placement, SceneInbox, StudentWindows,
+    ui::{BannerWindow, EyesUpWindow},
+};
+use rw_media::Frame;
+use rw_proto::{InputEvent, LetterKind, MessageId, Modifiers, PointerButton, StudentStatus};
+use rw_student::{DeskHandle, Scene};
+use rw_ui::offscreen::{Canvas, Stage};
+use slint::{
+    ComponentHandle, LogicalPosition, Model, ModelRc, PlatformError, SharedString, VecModel,
+    platform::{Key, PointerEventButton, WindowEvent},
+};
+
+use super::texts::{CODE, ESSAYS, REMARKS};
+use crate::{
+    keys,
+    ui::{Dot, PracticeCaption, PracticeScreen, Program},
+};
+
+/// Made-up monitors have the shape of a desk on the board.
+pub const SIZE: (u32, u32) = (1280, 800);
+const FULL: (f32, f32) = (SIZE.0 as f32, SIZE.1 as f32);
+const TASKBAR: f32 = 48.0;
+const TICK: Duration = Duration::from_millis(100);
+const LETTER_WIDTH: f32 = 480.0;
+const CAPTION: f32 = 32.0;
+/// Where the pages in the browser are. The windows know them in the same order.
+const ADDRESSES: [&str; 3] = ["atlas.example/rivers", "sky.example/clouds", "power.example/dam"];
+const MONTHS: i32 = 12;
+const MOST_DOTS: usize = 400;
+
+/// What someone in the class is doing when the lesson begins.
+#[derive(Clone, Copy)]
+pub struct Work {
+    pub program: Program,
+    /// Which essay or page it is.
+    pub number: usize,
+    /// How much of it is done, from 0 to 1.
+    pub done: f32,
+    /// Hasn't touched the PC for a while, and won't.
+    pub idle: bool,
+}
+
+pub enum Job {
+    /// Whose desk hears what this student does.
+    Meet(usize, DeskHandle),
+    Show(usize, Scene),
+    Input(usize, InputEvent),
+    Press(usize, Modifiers, u16),
+    /// A picture, unless it is still the one with this number.
+    Picture {
+        seat: usize,
+        seen: u64,
+        reply: mpsc::SyncSender<Option<(u64, Frame)>>,
+    },
+    Stop,
+}
+
+/// What a made-up PC tells about itself from any thread.
+#[derive(Default)]
+pub struct Facts {
+    pub status: Mutex<StudentStatus>,
+    pub copied: Mutex<String>,
+}
+
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Ends the thread when it is dropped.
+pub struct Screens {
+    pub jobs: mpsc::Sender<Job>,
+    pub facts: Vec<Arc<Facts>>,
+}
+
+impl Screens {
+    /// `haste` divides the time the students take to read and answer, for tests.
+    pub fn start(class: Vec<Work>, haste: u32) -> anyhow::Result<Self> {
+        let (jobs, inbox) = mpsc::channel();
+        let facts: Vec<Arc<Facts>> = class.iter().map(|_| Arc::default()).collect();
+        let (ready, started) = mpsc::channel();
+        let own_facts = facts.clone();
+        thread::Builder::new()
+            .name("rw-practice".into())
+            .spawn(move || {
+                let class = Stage::set_up().and_then(|stage| {
+                    let students = class.iter().zip(own_facts).enumerate();
+                    let students = students.map(|(seat, (work, facts))| {
+                        Student::new(seat, *work, facts, haste.max(1))
+                    });
+                    Ok(Class {
+                        students: students.collect::<Result<_, _>>()?,
+                        canvas: Canvas::new(SIZE.0, SIZE.1),
+                        caption: PracticeCaption::new()?,
+                        zone: TimeZone::system(),
+                        stage,
+                    })
+                });
+                match class {
+                    Ok(class) => {
+                        let _ = ready.send(Ok(()));
+                        class.live(&inbox);
+                    }
+                    Err(error) => drop(ready.send(Err(error.to_string()))),
+                }
+            })
+            .context("starting the made-up screens")?;
+        match started.recv() {
+            Ok(Ok(())) => Ok(Self { jobs, facts }),
+            Ok(Err(problem)) => anyhow::bail!("the made-up screens can't be drawn: {problem}"),
+            Err(_) => anyhow::bail!("the made-up screens ended at once"),
+        }
+    }
+
+    pub fn meet(&self, seat: usize, desk: DeskHandle) {
+        let _ = self.jobs.send(Job::Meet(seat, desk));
+    }
+
+    #[cfg(test)]
+    fn picture(&self, seat: usize) -> Option<Frame> {
+        let (reply, answer) = mpsc::sync_channel(1);
+        self.jobs.send(Job::Picture { seat, seen: 0, reply }).ok()?;
+        answer.recv().ok()?.map(|(_, frame)| frame)
+    }
+}
+
+impl Drop for Screens {
+    fn drop(&mut self) {
+        let _ = self.jobs.send(Job::Stop);
+    }
+}
+
+struct Class {
+    stage: Stage,
+    students: Vec<Student>,
+    canvas: Canvas,
+    caption: PracticeCaption,
+    zone: TimeZone,
+}
+
+impl Class {
+    fn live(mut self, jobs: &mpsc::Receiver<Job>) {
+        let began = Instant::now();
+        let mut next_tick = began;
+        loop {
+            let wait = next_tick.saturating_duration_since(Instant::now());
+            let job = match jobs.recv_timeout(wait) {
+                Ok(Job::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                Ok(job) => Some(job),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+            };
+            self.stage.catch_up(began.elapsed());
+            if let Some(job) = job {
+                self.take(job);
+            }
+            let now = Instant::now();
+            if now >= next_tick {
+                next_tick = now + TICK;
+                let time = Timestamp::now().to_zoned_datetime(self.zone.clone());
+                let clock = SharedString::from(time.strftime("%H:%M").to_string());
+                for student in &mut self.students {
+                    student.screen.set_clock(clock.clone());
+                    student.go_on(now);
+                }
+            }
+        }
+    }
+
+    fn take(&mut self, job: Job) {
+        match job {
+            Job::Meet(seat, desk) => self.with(seat, |student| student.meet(desk)),
+            Job::Show(seat, scene) => self.with(seat, |student| student.show(scene)),
+            Job::Input(seat, event) => self.at_keyboard(seat, |student| student.input(event)),
+            Job::Press(seat, modifiers, key) => {
+                self.at_keyboard(seat, |student| student.press(modifiers, key));
+            }
+            Job::Picture { seat, seen, reply } => drop(reply.send(self.picture(seat, seen))),
+            Job::Stop => {}
+        }
+    }
+
+    fn with(&mut self, seat: usize, action: impl FnOnce(&mut Student)) {
+        if let Some(student) = self.students.get_mut(seat) {
+            action(student);
+        }
+    }
+
+    /// Every made-up PC has a clipboard of its own.
+    fn at_keyboard(&mut self, seat: usize, action: impl FnOnce(&mut Student)) {
+        let Some(student) = self.students.get_mut(seat) else { return };
+        let clipboard = self.stage.clipboard();
+        lock(&student.facts.copied).clone_into(&mut clipboard.borrow_mut());
+        action(student);
+        clipboard.borrow().clone_into(&mut lock(&student.facts.copied));
+    }
+
+    fn picture(&mut self, seat: usize, seen: u64) -> Option<(u64, Frame)> {
+        let student = self.students.get_mut(seat)?;
+        if student.has_changed(&self.stage) {
+            student.number += 1;
+        }
+        if student.number == seen {
+            return None;
+        }
+        if let Err(error) = student.draw(&self.stage, &mut self.canvas, &self.caption) {
+            tracing::error!(%error, "a made-up screen could not be drawn");
+            return None;
+        }
+        let frame = Frame::new(SIZE.0, SIZE.1, self.canvas.to_bgra()).ok()?;
+        Some((student.number, frame))
+    }
+}
+
+/// The student's own windows are put on the made-up screen when it is drawn.
+struct MadeUpScreen;
+
+impl Placement for MadeUpScreen {
+    fn monitors(&self) -> usize {
+        1
+    }
+    fn banner(&self, _window: &BannerWindow) {}
+    fn cover(&self, _window: &EyesUpWindow, _monitor: usize) {}
+}
+
+/// A message or question that this student is reading.
+struct Reading {
+    id: MessageId,
+    /// When they get around to it.
+    due: Instant,
+    has_answer: bool,
+}
+
+struct Student {
+    seat: usize,
+    haste: u32,
+    work: Work,
+    screen: PracticeScreen,
+    inbox: SceneInbox,
+    windows: Rc<StudentWindows>,
+    desk: Rc<RefCell<Option<DeskHandle>>>,
+    facts: Arc<Facts>,
+    scene: Scene,
+    dots: Rc<VecModel<Dot>>,
+    began: Instant,
+    /// Goes up whenever the screen looks different.
+    number: u64,
+
+    /// What is still to be written.
+    rest: std::str::Chars<'static>,
+    next: Instant,
+    /// Where the page or the curve is moving to.
+    target: f32,
+    reading: Option<Reading>,
+    random: Random,
+
+    pointer: Option<(f32, f32)>,
+    /// Whether the pointer and the keyboard are in the message on show.
+    over_letter: bool,
+    in_letter: bool,
+    held: Vec<u16>,
+    buttons: Vec<PointerButton>,
+}
+
+impl Student {
+    fn new(seat: usize, work: Work, facts: Arc<Facts>, haste: u32) -> Result<Self, PlatformError> {
+        let screen = PracticeScreen::new()?;
+        let desk = Rc::<RefCell<Option<DeskHandle>>>::default();
+        let act = Rc::clone(&desk);
+        let act = Box::new(move |action| {
+            if let Some(desk) = &*act.borrow() {
+                desk.student(action);
+            }
+        });
+        let inbox = SceneInbox::new(|| ());
+        let name = format!("LAB-{:02}", seat + 1);
+        let windows = StudentWindows::new(&name, inbox.clone(), Box::new(MadeUpScreen), act)?;
+        let now = Instant::now();
+        let mut student = Self {
+            seat,
+            haste,
+            work,
+            screen,
+            inbox,
+            windows,
+            desk,
+            facts,
+            scene: Scene::default(),
+            dots: Rc::default(),
+            began: now,
+            number: 1,
+            rest: "".chars(),
+            next: now,
+            target: 0.0,
+            reading: None,
+            random: Random(seat as u64 + 1),
+            pointer: None,
+            over_letter: false,
+            in_letter: false,
+            held: Vec::new(),
+            buttons: Vec::new(),
+        };
+        student.set_up();
+        Ok(student)
+    }
+
+    /// Gets the desk to where this student is when the lesson begins.
+    fn set_up(&mut self) {
+        self.screen.set_dots(ModelRc::from(Rc::clone(&self.dots)));
+        let page = self.work.number % ADDRESSES.len();
+        self.screen.set_page(page as i32);
+        self.screen.set_essay_title("New document".into());
+        self.screen.set_filled_rows((self.work.done * MONTHS as f32) as i32);
+        self.screen.set_beat(self.seat as i32 * 37);
+        self.screen.set_bend(self.work.done);
+        match self.work.program {
+            Program::Writer => self.begin_text(self.work.number, self.work.done),
+            Program::Code => self.begin_text(0, self.work.done),
+            Program::Graphs => self.target = self.work.done,
+            Program::Draw => {
+                for _ in 0..(self.work.done * 120.0) as u32 {
+                    self.paint_something();
+                }
+            }
+            _ => {}
+        }
+        let screen = self.screen.as_weak();
+        let facts = Arc::clone(&self.facts);
+        self.screen.on_open(move |program| {
+            if let Some(screen) = screen.upgrade() {
+                open(&screen, &facts, program);
+            }
+        });
+        let screen = self.screen.as_weak();
+        self.screen.on_visit(move |address| {
+            if let Some(screen) = screen.upgrade() {
+                visit(&screen, &address);
+            }
+        });
+        let dots = Rc::downgrade(&self.dots);
+        let screen = self.screen.as_weak();
+        self.screen.on_paint(move |x, y| {
+            if let (Some(dots), Some(screen)) = (dots.upgrade(), screen.upgrade()) {
+                dots.push(Dot { x, y, tint: screen.get_tint() });
+            }
+        });
+        open(&self.screen, &self.facts, self.work.program);
+        // Not everyone does something in the same moment.
+        self.next = self.began + self.takes(500, 5_000);
+    }
+
+    fn meet(&mut self, desk: DeskHandle) {
+        *self.desk.borrow_mut() = Some(desk);
+    }
+
+    fn show(&mut self, scene: Scene) {
+        self.inbox.put(scene.clone());
+        self.windows.update();
+        self.scene = scene;
+        // Something may have appeared or gone, which no single window notices.
+        self.number += 1;
+        if self.scene.letters.is_empty() {
+            self.in_letter = false;
+            self.over_letter = false;
+        }
+        if self.scene.watching.control.is_none() {
+            self.pointer = None;
+        }
+    }
+
+    // ---- What the student does
+
+    /// How long something takes, in milliseconds.
+    fn takes(&mut self, least: u64, most: u64) -> Duration {
+        Duration::from_millis(least + self.random.next() % (most - least)) / self.haste
+    }
+
+    fn go_on(&mut self, now: Instant) {
+        if self.work.idle {
+            let idle = now - self.began + Duration::from_secs(6 * 60);
+            lock(&self.facts.status).idle_seconds = idle.as_secs() as u32;
+            return;
+        }
+        self.read(now);
+        let has_to_wait = self.scene.locked_by.is_some()
+            || self.scene.eyes_up.is_some()
+            || self.scene.watching.control.is_some()
+            || !self.scene.letters.is_empty();
+        if has_to_wait {
+            self.finish_the_word();
+            // They pick up where they left off, but not at once.
+            self.next = now + Duration::from_millis(800);
+            return;
+        }
+        if self.screen.get_program() == Program::Game {
+            self.screen.set_beat(self.screen.get_beat() + 1);
+        }
+        self.move_along();
+        if now >= self.next {
+            let pause = self.work_a_little();
+            self.next = now + pause;
+        }
+    }
+
+    /// Small steps towards where the page or the curve should be.
+    fn move_along(&mut self) {
+        match self.screen.get_program() {
+            Program::Browser => {
+                let missing = self.target - self.screen.get_scroll();
+                if missing.abs() > 1.0 {
+                    self.screen.set_scroll(self.screen.get_scroll() + missing / 3.0);
+                }
+            }
+            Program::Graphs => {
+                let missing = self.target - self.screen.get_bend();
+                if missing.abs() > 0.005 {
+                    self.screen.set_bend(self.screen.get_bend() + missing / 5.0);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Does one small thing and says how long to wait before the next.
+    fn work_a_little(&mut self) -> Duration {
+        match self.screen.get_program() {
+            // Nobody leaves the PC alone for long.
+            Program::Desktop => {
+                if self.random.next().is_multiple_of(4) {
+                    open(&self.screen, &self.facts, self.work.program);
+                }
+                self.takes(1_500, 3_000)
+            }
+            Program::Writer | Program::Code if self.screen.get_program() == self.work.program => {
+                self.write_a_letter()
+            }
+            Program::Browser => {
+                // Down the page, and back up when it ends.
+                self.target -= 90.0 + (self.random.next() % 120) as f32;
+                if self.target < -460.0 {
+                    self.target = 0.0;
+                }
+                self.takes(4_000, 9_000)
+            }
+            Program::Tables => {
+                let filled = self.screen.get_filled_rows();
+                if filled < MONTHS {
+                    self.screen.set_filled_rows(filled + 1);
+                    self.takes(2_500, 6_000)
+                } else {
+                    self.screen.set_filled_rows(3);
+                    self.takes(20_000, 40_000)
+                }
+            }
+            Program::Graphs => {
+                self.target = 0.08 + (self.random.next() % 90) as f32 / 100.0;
+                self.takes(4_000, 9_000)
+            }
+            Program::Draw => {
+                if self.dots.row_count() > MOST_DOTS {
+                    self.dots.set_vec(Vec::new());
+                }
+                self.paint_something();
+                self.takes(150, 450)
+            }
+            _ => self.takes(1_000, 2_000),
+        }
+    }
+
+    fn begin_text(&mut self, number: usize, done: f32) {
+        let text = if self.work.program == Program::Code {
+            CODE
+        } else {
+            let essay = &ESSAYS[number % ESSAYS.len()];
+            self.screen.set_essay_title(essay.title.into());
+            essay.text
+        };
+        self.work.number = number;
+        // Whole words look better at the beginning.
+        let wanted = (text.len() as f32 * done) as usize;
+        let starts = text.char_indices().map(|(at, _)| at).filter(|at| *at <= wanted);
+        let end = starts.rev().find(|at| text[..*at].ends_with([' ', '\n'])).unwrap_or(0);
+        self.write(&text[..end], true);
+        self.rest = text[end..].chars();
+    }
+
+    fn write(&self, text: &str, anew: bool) {
+        let is_code = self.work.program == Program::Code;
+        let before =
+            if is_code { self.screen.get_code() } else { self.screen.get_essay() }.to_string();
+        let all = if anew { text.to_owned() } else { before + text };
+        if is_code {
+            self.screen.set_code(all.into());
+        } else {
+            self.screen.set_essay(all.into());
+        }
+        self.screen.set_typed(self.screen.get_typed() + 1);
+    }
+
+    fn write_a_letter(&mut self) -> Duration {
+        let Some(letter) = self.rest.next() else {
+            // The next one, after a rest.
+            let next = self.work.number + 1;
+            self.begin_text(next, 0.0);
+            return self.takes(15_000, 30_000);
+        };
+        self.write(letter.encode_utf8(&mut [0; 4]), false);
+        match letter {
+            '.' | '!' | '?' | '\n' => self.takes(900, 3_500),
+            ' ' if self.random.next().is_multiple_of(9) => self.takes(1_000, 4_000),
+            _ => self.takes(100, 320),
+        }
+    }
+
+    /// Nobody stops in the middle of a word.
+    fn finish_the_word(&mut self) {
+        let left = self.rest.as_str();
+        let end = left.find(|letter: char| !letter.is_alphanumeric()).unwrap_or(left.len());
+        if end > 0 && self.screen.get_program() == self.work.program && !self.is_at_word_start() {
+            self.write(&left[..end], false);
+            self.rest = left[end..].chars();
+        }
+    }
+
+    fn is_at_word_start(&self) -> bool {
+        let text = match self.work.program {
+            Program::Code => self.screen.get_code(),
+            _ => self.screen.get_essay(),
+        };
+        !text.ends_with(char::is_alphanumeric)
+    }
+
+    /// Flowers for the meadow, petal by petal.
+    fn paint_something(&mut self) {
+        let done = self.dots.row_count();
+        let (flower, petal) = (done / 6, done % 6);
+        let mut place = Random((self.seat as u64) << 32 | flower as u64);
+        let x = 0.04 + (place.next() % 92) as f32 / 100.0;
+        let y = 0.84 + (place.next() % 13) as f32 / 100.0;
+        let tint = [0, 1, 4, 5, 6][(place.next() % 5) as usize];
+        let angle = petal as f32 * std::f32::consts::TAU / 5.0;
+        self.dots.push(match petal {
+            5 => Dot { x, y, tint: 2 },
+            _ => Dot { x: x + angle.sin() * 0.011, y: y + angle.cos() * 0.019, tint },
+        });
+    }
+
+    /// Reads what the teacher sent, and answers it after a while.
+    fn read(&mut self, now: Instant) {
+        let Some(first) = self.scene.letters.first() else {
+            self.reading = None;
+            return;
+        };
+        let (id, can_close) = (first.letter.id, first.can_close);
+        let kind = first.letter.kind.clone();
+        if self.reading.as_ref().is_none_or(|reading| reading.id != id) {
+            // Some are quick and some take their time.
+            let slowness = self.seat as u64 * 7 % 11;
+            let due = now + self.takes(1_800 + slowness * 700, 2_800 + slowness * 900);
+            self.reading = Some(Reading { id, due, has_answer: false });
+        }
+        // Nobody can answer with a teacher's hand on the mouse, or behind a cover.
+        let is_free = self.scene.eyes_up.is_none()
+            && self.scene.locked_by.is_none()
+            && self.scene.watching.control.is_none();
+        let Some(reading) = &mut self.reading else { return };
+        if now < reading.due || !is_free {
+            return;
+        }
+        match kind {
+            LetterKind::Message { .. } if can_close => self.windows.letter().invoke_dismiss(),
+            LetterKind::Message { .. } => {}
+            LetterKind::Question { .. } if reading.has_answer => {
+                self.windows.letter().invoke_send();
+                // Asked again in case it got lost.
+                reading.due = now + Duration::from_secs(2);
+            }
+            LetterKind::Question { choices, several, own_words } => {
+                reading.has_answer = true;
+                self.think(choices.len(), several, own_words);
+                let due = now + self.takes(700, 1_600);
+                if let Some(reading) = &mut self.reading {
+                    reading.due = due;
+                }
+            }
+        }
+    }
+
+    /// Fills in an answer. Most agree, and a few don't.
+    fn think(&mut self, choices: usize, several: bool, own_words: bool) {
+        let letter = self.windows.letter();
+        if choices > 0 {
+            // Yes, B, or somewhere in the middle.
+            let favourite = if choices == 2 { 0 } else { choices / 2 };
+            let other = 1 + self.random.next() as usize % (choices.max(2) - 1);
+            let agrees = self.random.next() % 10 < 6;
+            let picked = if agrees { favourite } else { (favourite + other) % choices };
+            letter.invoke_pick(picked as i32);
+            if several && self.random.next().is_multiple_of(3) && choices > 1 {
+                letter.invoke_pick(((picked + 1) % choices) as i32);
+            }
+        }
+        if own_words && (choices == 0 || self.random.next().is_multiple_of(3)) {
+            let remark = REMARKS[(self.random.next() % REMARKS.len() as u64) as usize];
+            letter.set_answer(remark.into());
+            letter.invoke_answer_edited();
+        }
+    }
+
+    // ---- What a teacher does with their mouse and keyboard
+
+    fn letter_place(&self) -> Option<(f32, f32, f32)> {
+        let letter = self.windows.letter();
+        letter.window().is_visible().then(|| {
+            let height = letter.get_wanted_height().round();
+            let top = ((FULL.1 - TASKBAR - height + CAPTION) / 2.0).round();
+            (((FULL.0 - LETTER_WIDTH) / 2.0).round(), top.max(CAPTION + 40.0), height)
+        })
+    }
+
+    fn input(&mut self, event: InputEvent) {
+        let place = |x: u16, y: u16| {
+            let part = |value: u16, size: f32| f32::from(value) / f32::from(u16::MAX) * size;
+            (part(x, FULL.0), part(y, FULL.1))
+        };
+        match event {
+            InputEvent::Move { x, y } => self.move_to(place(x, y)),
+            InputEvent::Button { button, down, x, y } => {
+                self.move_to(place(x, y));
+                self.click(button, down);
+            }
+            InputEvent::Wheel { dx, dy } => {
+                // 120 units are a notch, which is 60 pixels here.
+                let (delta_x, delta_y) = (-f32::from(dx) / 2.0, f32::from(dy) / 2.0);
+                let position = self.position();
+                self.send(
+                    WindowEvent::PointerScrolled { position, delta_x, delta_y },
+                    self.over_letter,
+                );
+                self.target = self.screen.get_scroll();
+            }
+            InputEvent::Key { key, down } => self.key(key, down),
+            InputEvent::Text(letter) => {
+                let text = SharedString::from(letter);
+                self.send(WindowEvent::KeyPressed { text: text.clone() }, self.in_letter);
+                self.send(WindowEvent::KeyReleased { text }, self.in_letter);
+            }
+            InputEvent::ReleaseAll => {
+                for key in std::mem::take(&mut self.held) {
+                    self.key(key, false);
+                }
+                for button in std::mem::take(&mut self.buttons) {
+                    self.click(button, false);
+                }
+            }
+        }
+    }
+
+    fn press(&mut self, modifiers: Modifiers, key: u16) {
+        let together = [
+            (modifiers.control, 0xA2),
+            (modifiers.alt, 0xA4),
+            (modifiers.shift, 0xA0),
+            (modifiers.windows, 0x5B),
+        ];
+        let together: Vec<u16> =
+            together.into_iter().filter_map(|(used, key)| used.then_some(key)).collect();
+        together.iter().for_each(|key| self.key(*key, true));
+        self.key(key, true);
+        self.key(key, false);
+        together.iter().rev().for_each(|key| self.key(*key, false));
+    }
+
+    fn key(&mut self, key: u16, down: bool) {
+        self.held.retain(|held| *held != key);
+        if down {
+            let has = |wanted: Key| {
+                self.held.iter().any(|held| keys::heard(*held) == Some(char::from(wanted)))
+            };
+            // What Windows itself does with keys.
+            let closes = key == 0x73 && has(Key::Alt);
+            let clears = key == u16::from(b'D') && has(Key::Meta);
+            if closes || clears {
+                open(&self.screen, &self.facts, Program::Desktop);
+                return;
+            }
+            self.held.push(key);
+        }
+        if let Some(letter) = keys::heard(key) {
+            let text = SharedString::from(letter);
+            let event = match down {
+                true => WindowEvent::KeyPressed { text },
+                false => WindowEvent::KeyReleased { text },
+            };
+            self.send(event, self.in_letter);
+        }
+    }
+
+    fn position(&self) -> LogicalPosition {
+        let (x, y) = self.pointer.unwrap_or_default();
+        match self.letter_place() {
+            Some((left, top, _)) if self.over_letter => LogicalPosition::new(x - left, y - top),
+            _ => LogicalPosition::new(x, y),
+        }
+    }
+
+    fn move_to(&mut self, (x, y): (f32, f32)) {
+        self.pointer = Some((x, y));
+        self.number += 1;
+        // While a button is down, the window it was pressed in keeps the pointer.
+        if self.buttons.is_empty() {
+            let over = self.letter_place().is_some_and(|(left, top, height)| {
+                (left..left + LETTER_WIDTH).contains(&x) && (top..top + height).contains(&y)
+            });
+            if over != self.over_letter {
+                self.send(WindowEvent::PointerExited, self.over_letter);
+                self.over_letter = over;
+            }
+        }
+        let position = self.position();
+        self.send(WindowEvent::PointerMoved { position }, self.over_letter);
+    }
+
+    fn click(&mut self, button: PointerButton, down: bool) {
+        self.buttons.retain(|held| *held != button);
+        if self.scene.eyes_up.is_some() {
+            return;
+        }
+        if down {
+            self.buttons.push(button);
+            self.in_letter = self.over_letter;
+            let (x, y) = self.pointer.unwrap_or_default();
+            let closes = self.letter_place().is_some_and(|(left, top, _)| {
+                (left + LETTER_WIDTH - 46.0..left + LETTER_WIDTH).contains(&x)
+                    && (top - CAPTION..top).contains(&y)
+            });
+            if closes {
+                return self.windows.letter().window().dispatch_event(WindowEvent::CloseRequested);
+            }
+        }
+        let position = self.position();
+        let button = match button {
+            PointerButton::Left => PointerEventButton::Left,
+            PointerButton::Right => PointerEventButton::Right,
+            PointerButton::Middle => PointerEventButton::Middle,
+            PointerButton::Back => PointerEventButton::Back,
+            PointerButton::Forward => PointerEventButton::Forward,
+        };
+        let event = match down {
+            true => WindowEvent::PointerPressed { position, button },
+            false => WindowEvent::PointerReleased { position, button },
+        };
+        self.send(event, self.over_letter);
+    }
+
+    fn send(&self, event: WindowEvent, to_letter: bool) {
+        match to_letter {
+            true => self.windows.letter().window().dispatch_event(event),
+            false => self.screen.window().dispatch_event(event),
+        }
+    }
+
+    // ---- What it looks like
+
+    fn has_changed(&self, stage: &Stage) -> bool {
+        let covers = self.windows.covers();
+        let changed = [
+            stage.has_changed(&self.screen),
+            stage.has_changed(self.windows.letter()),
+            stage.has_changed(self.windows.banner()),
+            covers.iter().any(|cover| stage.has_changed(cover)),
+        ];
+        changed.contains(&true)
+    }
+
+    fn draw(
+        &self,
+        stage: &Stage,
+        canvas: &mut Canvas,
+        caption: &PracticeCaption,
+    ) -> Result<(), PlatformError> {
+        if let Some(cover) = self.windows.covers().first() {
+            canvas.draw(stage, cover, (0, 0), FULL)?;
+        } else {
+            canvas.draw(stage, &self.screen, (0, 0), FULL)?;
+            // The first drawing may only now have built what the size depends on.
+            if let Some((left, top, height)) = self.letter_place() {
+                let letter = self.windows.letter();
+                let (x, y) = (left as u32, top as u32);
+                let whole = height + CAPTION;
+                for spread in 1..=6 {
+                    let size = (LETTER_WIDTH as u32 + 2 * spread, whole as u32 + 2 * spread);
+                    let corner = (x - spread, y - CAPTION as u32 - spread + 3);
+                    canvas.fill(corner, size, [0, 0, 0, 12]);
+                }
+                caption.set_text(match letter.get_question() {
+                    true => format!("Question from {}", letter.get_from()).into(),
+                    false => format!("Message from {}", letter.get_from()).into(),
+                });
+                canvas.draw(stage, caption, (x, y - CAPTION as u32), (LETTER_WIDTH, CAPTION))?;
+                canvas.draw(stage, letter, (x, y), (LETTER_WIDTH, height))?;
+            }
+        }
+        let banner = self.windows.banner();
+        if banner.window().is_visible() {
+            let width = banner.get_wanted_width().ceil();
+            canvas.draw(stage, banner, (((FULL.0 - width) / 2.0) as u32, 0), (width, 38.0))?;
+        }
+        if let Some((x, y)) = self.pointer {
+            draw_pointer(canvas, x as u32, y as u32);
+        }
+        Ok(())
+    }
+}
+
+fn open(screen: &PracticeScreen, facts: &Facts, program: Program) {
+    screen.set_program(program);
+    screen.set_typed(screen.get_typed() + 1);
+    lock(&facts.status).active_app = name_of(program).map(str::to_owned);
+}
+
+pub fn name_of(program: Program) -> Option<&'static str> {
+    match program {
+        Program::Desktop => None,
+        Program::Writer => Some("Writer"),
+        Program::Browser => Some("Browser"),
+        Program::Tables => Some("Tables"),
+        Program::Graphs => Some("Graphs"),
+        Program::Draw => Some("Draw"),
+        Program::Code => Some("Code"),
+        Program::Game => Some("Star Hopper"),
+    }
+}
+
+fn visit(screen: &PracticeScreen, address: &str) {
+    let address = address.trim();
+    screen.set_scroll(0.0);
+    match ADDRESSES.iter().position(|own| *own == address) {
+        Some(page) => {
+            screen.set_page(page as i32);
+            screen.set_visited(SharedString::new());
+        }
+        None => screen.set_visited(address.into()),
+    }
+}
+
+/// An arrow with a white edge. `#` is dark, `.` is white.
+const ARROW: [&str; 19] = [
+    ".",
+    "..",
+    ".#.",
+    ".##.",
+    ".###.",
+    ".####.",
+    ".#####.",
+    ".######.",
+    ".#######.",
+    ".########.",
+    ".#########.",
+    ".######.....",
+    ".###.##.",
+    ".##..##.",
+    ".#.  .##.",
+    "..   .##.",
+    ".     .##.",
+    "      .##.",
+    "       ..",
+];
+
+fn draw_pointer(canvas: &mut Canvas, x: u32, y: u32) {
+    for (row, line) in ARROW.iter().enumerate() {
+        for (column, dot) in line.bytes().enumerate() {
+            let colour = match dot {
+                b'#' => [20, 26, 32, 255],
+                b'.' => [255, 255, 255, 255],
+                _ => continue,
+            };
+            canvas.fill((x + column as u32, y + row as u32), (1, 1), colour);
+        }
+    }
+}
+
+/// SplitMix64: small, and the same every time.
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rw_proto::{Letter, MonitorChoice};
+    use rw_student::{EyesUp, Received, Watching};
+
+    use super::*;
+
+    const PATIENCE: Duration = Duration::from_secs(10);
+
+    fn working(program: Program) -> Work {
+        Work { program, number: 0, done: 0.5, idle: false }
+    }
+
+    fn eventually(what: &str, mut check: impl FnMut() -> bool) {
+        let end = Instant::now() + PATIENCE;
+        while !check() {
+            assert!(Instant::now() < end, "gave up waiting until {what}");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn helped() -> Scene {
+        let watching = Watching { control: Some("Ms Okonkwo".into()), ..Watching::default() };
+        Scene { watching, ..Scene::default() }
+    }
+
+    /// Saves the picture of every program and window, to look at them.
+    /// `PRACTICE_PICTURES=<folder> cargo test -p roomwright-console -- pictures`
+    #[test]
+    fn pictures_of_everything_can_be_drawn() {
+        let folder = std::env::var_os("PRACTICE_PICTURES").map(std::path::PathBuf::from);
+        let programs = [
+            Program::Desktop,
+            Program::Writer,
+            Program::Browser,
+            Program::Tables,
+            Program::Graphs,
+            Program::Draw,
+            Program::Code,
+            Program::Game,
+        ];
+        let screens = Screens::start(programs.map(working).to_vec(), 1).unwrap();
+        let letter = |id, text: &str, kind| {
+            let letter = Letter { id: MessageId(id), text: text.into(), kind };
+            vec![Received { from: "Ms Okonkwo".into(), letter, can_close: true }]
+        };
+        let choices = ["Evaporation", "Condensation", "Precipitation"].map(String::from).to_vec();
+        let question = LetterKind::Question { choices, several: false, own_words: true };
+        let message = LetterKind::Message { keep_open: false, lock_input: false };
+        let scenes = [
+            Scene::default(),
+            Scene {
+                watching: Watching { close_up: vec!["Ms Okonkwo".into()], ..Watching::default() },
+                letters: letter(1, "Which step makes clouds?", question),
+                ..Scene::default()
+            },
+            Scene {
+                locked_by: Some("Ms Okonkwo".into()),
+                letters: letter(2, "Five more minutes. Then we look at your drawings.", message),
+                ..Scene::default()
+            },
+            Scene {
+                eyes_up: Some(EyesUp { from: "Ms Okonkwo".into(), text: "Eyes up, please".into() }),
+                ..Scene::default()
+            },
+        ];
+        let mut seen = Vec::new();
+        for (number, scene) in scenes.into_iter().enumerate() {
+            for seat in 0..programs.len() {
+                if number > 0 && seat != 1 {
+                    continue;
+                }
+                screens.jobs.send(Job::Show(seat, scene.clone())).unwrap();
+                let frame = screens.picture(seat).unwrap();
+                assert!(!seen.contains(&frame.pixels), "{number} {seat} looks like another one");
+                if let Some(folder) = &folder {
+                    let mut rgba = slint::SharedPixelBuffer::new(frame.width, frame.height);
+                    frame.write_rgba(rgba.make_mut_bytes());
+                    let name = format!("practice-{number}-{seat}.png");
+                    rw_ui::offscreen::save_png(&folder.join(name), &rgba).unwrap();
+                }
+                seen.push(frame.pixels);
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_comes_only_when_something_has_changed() {
+        let idle = Work { idle: true, ..working(Program::Writer) };
+        let screens = Screens::start(vec![idle], 1).unwrap();
+        let ask = |seen| {
+            let (reply, answer) = mpsc::sync_channel(1);
+            screens.jobs.send(Job::Picture { seat: 0, seen, reply }).unwrap();
+            answer.recv().unwrap().map(|(number, _)| number)
+        };
+        let first = ask(0).unwrap();
+        // The cursor and the clock may have to settle first.
+        let mut last = first;
+        eventually("nothing changes any more", || match ask(last) {
+            Some(number) => {
+                last = number;
+                false
+            }
+            None => true,
+        });
+        screens.jobs.send(Job::Input(0, InputEvent::Move { x: 9000, y: 9000 })).unwrap();
+        assert!(ask(last).unwrap() > last, "the pointer can be seen");
+    }
+
+    #[test]
+    fn a_helping_teacher_types_and_pastes_into_an_essay() {
+        let screens = Screens::start(vec![working(Program::Writer)], 1).unwrap();
+        let pc = super::super::pc::PracticePc::new(&screens, 0);
+        let send = |job| screens.jobs.send(job).unwrap();
+        send(Job::Show(0, helped()));
+        let before = screens.picture(0).unwrap();
+        let control = Modifiers { control: true, ..Modifiers::default() };
+        send(Job::Press(0, control, u16::from(b'A')));
+        send(Job::Press(0, control, u16::from(b'C')));
+        use rw_student::Platform;
+        eventually("the essay is on the clipboard", || {
+            pc.clipboard().unwrap().starts_with("Water never stops moving.")
+        });
+        pc.set_clipboard("Well done!").unwrap();
+        send(Job::Press(0, control, u16::from(b'V')));
+        " Go on."
+            .chars()
+            .for_each(|letter| pc.input(InputEvent::Text(letter), MonitorChoice::Primary));
+        send(Job::Press(0, control, u16::from(b'A')));
+        send(Job::Press(0, control, u16::from(b'X')));
+        eventually("the new text is", || pc.clipboard().unwrap() == "Well done! Go on.");
+        assert!(screens.picture(0).unwrap() != before);
+    }
+
+    #[test]
+    fn programs_open_and_close_like_real_ones() {
+        let screens = Screens::start(vec![working(Program::Writer)], 1).unwrap();
+        let pc = super::super::pc::PracticePc::new(&screens, 0);
+        use rw_student::Platform;
+        let program = || pc.status().active_app;
+        assert_eq!(program().as_deref(), Some("Writer"));
+        screens.jobs.send(Job::Show(0, helped())).unwrap();
+        let alt = Modifiers { alt: true, ..Modifiers::default() };
+        screens.jobs.send(Job::Press(0, alt, 0x73)).unwrap();
+        eventually("the program is closed", || program().is_none());
+        screens.picture(0).unwrap();
+        // The second button along the bottom.
+        let (x, y) = (65_535 / 1280 * 87, 65_535 / 800 * 776);
+        for down in [true, false] {
+            let click = InputEvent::Button { button: PointerButton::Left, down, x, y };
+            pc.input(click, MonitorChoice::Primary);
+        }
+        eventually("the browser is open", || program().as_deref() == Some("Browser"));
+    }
+}
