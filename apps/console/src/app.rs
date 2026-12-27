@@ -98,8 +98,13 @@ impl Mailbox {
 /// `None` if they changed their mind.
 pub type AskWhere = Box<dyn Fn(String, Box<dyn FnOnce(Option<PathBuf>) + Send>)>;
 
+/// Puts a window that is about to open where all of it can be seen: where it was
+/// before, or else in the middle of the screen in this logical size.
+pub type PlaceWindow = Box<dyn Fn(&slint::Window, (f32, f32), Option<WindowPlace>)>;
+
 /// What the app needs from the PC it runs on, so that tests can stand in.
 pub struct Surroundings {
+    pub place_window: PlaceWindow,
     pub ask_where: AskWhere,
     /// Where to look for PCs: usually every network's broadcast address.
     pub search_targets: Box<dyn Fn() -> Vec<SocketAddr>>,
@@ -129,7 +134,7 @@ pub struct App {
     pub(crate) room: RefCell<Room>,
     look: RefCell<Option<Look>>,
     pictures: Pictures,
-    around: Surroundings,
+    pub(crate) around: Surroundings,
     runtime: Handle,
 
     images: RefCell<HashMap<PublicKey, Image>>,
