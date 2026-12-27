@@ -140,3 +140,54 @@ fn filters_combine_and_a_group_includes_the_groups_inside_it() {
     assert!(room.apply(&event, at("2026-12-27T10:05:00Z")));
     assert!(names(&room).is_empty());
 }
+
+#[test]
+fn search_finds_the_signed_in_user_too() {
+    let mut room = room();
+    go_online(&mut room, 5);
+    report(&mut room, 5, StudentStatus { user: Some("p.nair".into()), ..StudentStatus::default() });
+    room.set_filter(Filter { search: "  NAIR ".into(), ..Filter::default() });
+    assert_eq!(names(&room), ["LAB-5"]);
+}
+
+#[test]
+fn numbers_in_names_sort_as_numbers() {
+    let mut names = ["LAB-10", "lab-2", "LAB-1", "LAB-02b", "Annex", "LAB-2"];
+    names.sort_by(|a, b| natural(a, b));
+    assert_eq!(names, ["Annex", "LAB-1", "LAB-2", "lab-2", "LAB-02b", "LAB-10"]);
+}
+
+#[test]
+fn arrow_keys_follow_the_room() {
+    let (mut room, at) = (room(), metrics(false));
+    let go = |room: &mut Room, direction| {
+        room.step(direction, false, &at);
+        room.chosen()
+    };
+    assert_eq!(go(&mut room, Direction::Down), [key(1)], "the first press lands on the first desk");
+    assert_eq!(go(&mut room, Direction::Right), [key(2)]);
+    assert_eq!(go(&mut room, Direction::Down), [key(5)]);
+    assert_eq!(go(&mut room, Direction::Left), [key(4)]);
+    assert_eq!(go(&mut room, Direction::Left), [key(4)], "there is nothing further left");
+    assert_eq!(go(&mut room, Direction::Last), [key(9)]);
+
+    let shown = room.step(Direction::Up, false, &at).unwrap();
+    assert_eq!(room.current(), Some(key(6)));
+    assert_eq!((shown.left, shown.top), (24.0 + 2.0 * 214.0, 68.0 + 177.75));
+
+    room.step(Direction::Up, true, &at);
+    assert_eq!(room.chosen(), [key(3), key(6)], "holding shift extends the choice");
+}
+
+#[test]
+fn arrow_keys_follow_the_grid() {
+    let (mut room, at) = (room(), metrics(true));
+    room.set_grid(true);
+    room.step(Direction::First, false, &at);
+    room.step(Direction::Down, false, &at);
+    assert_eq!(room.current(), Some(key(5)), "four columns, so one row down is four further");
+    room.step(Direction::Down, false, &at);
+    assert_eq!(room.current(), Some(key(9)));
+    room.step(Direction::Down, false, &at);
+    assert_eq!(room.current(), Some(key(9)));
+}
