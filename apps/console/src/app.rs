@@ -1051,3 +1051,48 @@ async fn save_new(path: PathBuf, bytes: Vec<u8>) -> std::io::Result<()> {
     };
     tokio::task::spawn_blocking(write).await.map_err(std::io::Error::other)?
 }
+
+fn saved_message(folder: &Path, outcomes: &[(String, Result<(), String>)]) -> String {
+    let saved = outcomes.iter().filter(|(_, result)| result.is_ok()).count();
+    let mut failed =
+        outcomes.iter().filter_map(|(label, result)| Some((label, result.as_ref().err()?)));
+    let pictures = if saved == 1 { "1 picture".to_owned() } else { format!("{saved} pictures") };
+    match (failed.next(), failed.count()) {
+        (None, _) => format!("Saved {pictures} in {}", folder.display()),
+        (Some((label, reason)), 0) if saved == 0 => {
+            format!("No picture of {label}: {reason}")
+        }
+        (Some((label, reason)), 0) => format!("Saved {pictures}. None of {label}: {reason}"),
+        (Some(_), more) => format!("Saved {pictures}. {} PCs gave none", more + 1),
+    }
+}
+
+fn log_row(action: &LoggedAction, now: Timestamp, zone: &TimeZone) -> LogRow {
+    let at = action.at.to_zoned_datetime(zone.clone());
+    let is_today = at.date() == now.to_zoned_datetime(zone.clone()).date();
+    let format = if is_today { "Today %H:%M" } else { "%-d %b %Y %H:%M" };
+    let (outcome, failed) = match &action.record.outcome {
+        Outcome::Done => ("Done".to_owned(), false),
+        Outcome::Refused(reason) => (capital(reason), true),
+    };
+    LogRow {
+        time: at.strftime(format).to_string().into(),
+        who: action.record.actor.as_str().into(),
+        pc: action.record.target.as_str().into(),
+        action: action_in_words(&action.record.action).into(),
+        outcome: outcome.into(),
+        failed,
+    }
+}
+
+/// What the stable names in the log mean. A name from a newer version is shown
+/// as it is.
+fn action_in_words(name: &str) -> &str {
+    match name {
+        "look.wall.start" => "Showed the screen on the board",
+        "look.view.open" => "Looked at the screen",
+        "look.view.close" => "Stopped looking at the screen",
+        "look.snapshot" => "Saved a picture of the screen",
+        other => other,
+    }
+}
