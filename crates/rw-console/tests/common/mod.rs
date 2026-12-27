@@ -138,3 +138,13 @@ impl Student {
         SettingsFile::new(self.folder.path().join("student.toml")).load().unwrap().value
     }
 }
+
+/// A teacher with one student who is connected already.
+pub async fn connected(role: Role) -> (Teacher, Student, PublicKey) {
+    let mut teacher = Teacher::start(None).await;
+    let student = Student::start(1, vec![teacher.enrolment(role).into()]).await;
+    let key = student.node.public_key();
+    teacher.handle.add_by_address(student.address()).await.unwrap();
+    teacher.wait_for_link(key, LinkState::Online).await;
+    (teacher, student, key)
+}
