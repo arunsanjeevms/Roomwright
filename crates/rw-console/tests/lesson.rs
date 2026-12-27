@@ -170,3 +170,54 @@ async fn a_pc_behind_a_firewall_connects_to_the_console() {
     teacher.handle.set_wall(&key, Some(WALL));
     assert_eq!(teacher.next_picture(WALL.stream).await.0, key);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pictures_come_back_after_a_pc_restarts() {
+    let mut teacher = Teacher::start(None).await;
+    let folder = TempDir::new().unwrap();
+    let console = teacher.enrolment(Role::Teacher).into();
+    let settings = StudentSettings { consoles: vec![console], ..StudentSettings::default() };
+    SettingsFile::new(folder.path().join("student.toml")).save(&settings).unwrap();
+    let identity = Identity::generate().unwrap();
+    let copy = || Identity::from_private((*identity.private_bytes()).into()).unwrap();
+
+    let student = Student::resume(folder, 3, copy(), 0).await;
+    let (key, port) = (student.node.public_key(), student.node.address().port());
+    teacher.handle.add_by_address(student.address()).await.unwrap();
+    teacher.wait_for_link(key, LinkState::Online).await;
+    teacher.handle.set_wall(&key, Some(WALL));
+    teacher.next_picture(WALL.stream).await;
+
+    // The student PC restarts.
+    let folder = student.folder;
+    student.node.stop().await;
+    drop(student.pc);
+    teacher.wait_for_link(key, LinkState::Offline).await;
+    while teacher.pictures.try_recv().is_ok() {}
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let student = Student::resume(folder, 3, copy(), port).await;
+    teacher.wait_for_link(key, LinkState::Online).await;
+    assert_eq!(teacher.next_picture(WALL.stream).await.0, key, "nobody had to ask again");
+    student.sees("they are on the wall again", |w| w.on_wall == ["Ms Okonkwo"]).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_console_finds_its_pcs_again_after_it_restarts() {
+    let folder = TempDir::new().unwrap();
+    let identity = Identity::generate().unwrap();
+    let copy = || Identity::from_private((*identity.private_bytes()).into()).unwrap();
+    let mut teacher = Teacher::resume(folder, copy(), None).await;
+    let student = Student::start(8, vec![teacher.enrolment(Role::Teacher).into()]).await;
+    let key = student.node.public_key();
+    teacher.handle.add_by_address(student.address()).await.unwrap();
+    teacher.wait_for_link(key, LinkState::Online).await;
+
+    let Teacher { console, handle, folder, .. } = teacher;
+    drop(handle);
+    console.stop().await;
+    student.sees("the console is gone", |w| w.connected.is_empty()).await;
+
+    let mut teacher = Teacher::resume(folder, copy(), None).await;
+    teacher.wait_for_link(key, LinkState::Online).await;
+    student.sees("the console is back", |w| w.connected.len() == 1).await;
+}
