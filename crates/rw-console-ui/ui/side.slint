@@ -3,8 +3,9 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
-import { Words, Fine, Heading, Glyph, Rule, ActionRow, IconButton } from "@rw/controls.slint";
-import { NeedView, SelectionView, States } from "types.slint";
+import { Words, Fine, Heading, Glyph, Rule, ActionRow, IconButton, ProgressBar } from "@rw/controls.slint";
+import { AudienceView, NeedView, SelectionView, States } from "types.slint";
+import { SentView } from "talk.slint";
 
 component NeedRow {
     in property <NeedView> need;
@@ -48,9 +49,74 @@ component NeedRow {
     }
 }
 
+// A message or question that was sent, and how far everyone is with it.
+component SentRow {
+    in property <SentView> sent;
+    callback clicked;
+
+    min-height: 58px;
+    accessible-role: button;
+    accessible-label: root.sent.text;
+    accessible-description: root.sent.note;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        border-radius: Theme.corner;
+        background: area.has-hover ? Theme.sunken : transparent;
+    }
+
+    HorizontalLayout {
+        padding: 8px;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: start;
+            Glyph {
+                source: root.sent.question ? Icons.ask : Icons.message;
+                size: 20px;
+                colorize: root.sent.stays-open ? Theme.red : Theme.blue;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Words { text: root.sent.text; font-weight: 600; overflow: elide; }
+            Fine { text: root.sent.note; overflow: elide; }
+            if !root.sent.stays-open: ProgressBar { value: root.sent.share; label: root.sent.note; marker: Theme.green; }
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Title {
+    in property <string> text;
+    HorizontalLayout {
+        padding: 8px;
+        padding-bottom: 6px;
+        Words { text: root.text; font-weight: 600; }
+    }
+}
+
+component Divider {
+    VerticalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        Rule { }
+    }
+}
+
 export component SidePanel inherits Rectangle {
     in property <SelectionView> selection;
     in property <[NeedView]> needs;
+    in property <[SentView]> sent;
     in property <string> class-title;
     in property <string> class-subtitle;
     callback need-chosen(id: int);
