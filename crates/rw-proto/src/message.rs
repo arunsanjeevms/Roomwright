@@ -65,3 +65,54 @@ pub enum Command {
     Help(HelpCommand),
     Talk(TalkCommand),
 }
+
+impl Command {
+    /// The least powerful role that may use this command. The student side
+    /// checks it, so a modified console gains nothing.
+    pub fn required_role(&self) -> Role {
+        match self {
+            Command::Look(_) => Role::Viewer,
+            Command::Help(_) | Command::Talk(_) => Role::Teacher,
+        }
+    }
+
+    /// Whether this follows from scrolling or a lost packet rather than from
+    /// something the teacher did. Logging it would only bury real actions.
+    pub fn is_routine(&self) -> bool {
+        matches!(self, Command::Look(LookCommand::Refresh(_) | LookCommand::StopWall))
+    }
+
+    /// A short, stable name for the audit log.
+    pub fn audit_name(&self) -> &'static str {
+        match self {
+            Command::Look(look) => match look {
+                LookCommand::WatchWall(_) => "look.wall.start",
+                LookCommand::StopWall => "look.wall.stop",
+                LookCommand::OpenView(_) => "look.view.open",
+                LookCommand::CloseView(_) => "look.view.close",
+                LookCommand::Refresh(_) => "look.refresh",
+                LookCommand::Snapshot(_) => "look.snapshot",
+            },
+            Command::Help(help) => match help {
+                HelpCommand::TakeControl(_) => "help.control.start",
+                HelpCommand::EndControl => "help.control.end",
+                HelpCommand::Hold(hold) => match (hold.lock_input, hold.eyes_up.is_some()) {
+                    (_, true) => "help.eyes-up",
+                    (true, false) => "help.lock",
+                    (false, false) => "help.release",
+                },
+                HelpCommand::SetClipboard(_) => "help.clipboard.set",
+                HelpCommand::GetClipboard => "help.clipboard.get",
+                HelpCommand::PressKeys(_) => "help.keys",
+            },
+            Command::Talk(talk) => match talk {
+                TalkCommand::Send(letter) => match letter.kind {
+                    LetterKind::Message { .. } => "talk.message",
+                    LetterKind::Question { .. } => "talk.question",
+                },
+                TalkCommand::Withdraw(_) => "talk.withdraw",
+                TalkCommand::LowerHand => "talk.lower-hand",
+            },
+        }
+    }
+}
