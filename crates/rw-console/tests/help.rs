@@ -211,3 +211,19 @@ async fn hands_go_up_and_down_on_both_sides() {
     assert!(!student.pc.scene().hand_up);
     teacher.wait_for("the hand is down", hand(false)).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_clipboard_and_keys_reach_the_pc() {
+    let (teacher, student, key) = connected(Role::Teacher).await;
+    let ask = |command| teacher.handle.request(&key, Command::Help(command));
+    ask(HelpCommand::SetClipboard("https://example.org".into())).await.unwrap();
+    let copied = ask(HelpCommand::GetClipboard).await;
+    assert_eq!(copied, Ok(Reply::Clipboard("https://example.org".into())));
+
+    let alt_f4 =
+        KeyStep::Press { modifiers: Modifiers { alt: true, ..Modifiers::default() }, key: 0x73 };
+    ask(HelpCommand::PressKeys(vec![alt_f4.clone()])).await.unwrap();
+    assert_eq!(student.pc.pressed(), [Pressed::Keys(vec![alt_f4.clone()])]);
+    let refused = ask(HelpCommand::PressKeys(vec![alt_f4; 201])).await;
+    assert_eq!(refused, Err(RequestError::Refused(Refusal::Unsupported)));
+}
