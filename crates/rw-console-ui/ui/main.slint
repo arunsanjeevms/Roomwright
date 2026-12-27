@@ -190,11 +190,26 @@ export component MainWindow inherits Window {
         }
 
         Menu {
+            title: @tr("Class");
+            MenuItem { title: @tr("Eyes up"); checkable: true; checked: root.audience.eyes-up; enabled: root.anyone; shortcut: @keys(Control + E); activated => { root.toggle-eyes-up(); } }
+            MenuItem { title: @tr("Eyes up in other words…"); enabled: root.anyone; activated => { root.open(SheetKind.eyes-up); } }
+            MenuItem { title: @tr("Lock mouse and keyboard"); checkable: true; checked: root.audience.locked; enabled: root.anyone; shortcut: @keys(Control + L); activated => { root.toggle-lock(); } }
+            MenuItem { title: @tr("Give everything back"); enabled: root.free && root.attention != ""; shortcut: @keys(Control + B); activated => { root.give-back(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Send a message…"); enabled: root.anyone; shortcut: @keys(Control + M); activated => { root.open(SheetKind.write); } }
+            MenuItem { title: @tr("Ask a question…"); enabled: root.anyone; shortcut: @keys(Control + Shift + M); activated => { root.open(SheetKind.ask); } }
+            MenuItem { title: @tr("Take hands down"); enabled: root.free && root.audience.hands > 0; shortcut: @keys(Control + H); activated => { root.lower-hands(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Press keys…"); enabled: root.anyone; shortcut: @keys(Control + K); activated => { root.open(SheetKind.keys); } }
+        }
+
+        Menu {
             title: @tr("Desks");
             MenuItem { title: @tr("Choose everyone"); enabled: root.free && root.desks.length > 0; activated => { root.select-all(); } }
             MenuItem { title: @tr("Choose nobody"); enabled: root.chosen; activated => { root.select-none(); } }
             MenuSeparator { }
             MenuItem { title: @tr("Look at screen"); enabled: root.reachable; activated => { root.look(); } }
+            MenuItem { title: @tr("Help with mouse and keyboard"); enabled: root.reachable && root.one-chosen; activated => { root.take-control(); } }
             MenuItem { title: @tr("Save a picture"); enabled: root.reachable; shortcut: @keys(Control + S); activated => { root.save-picture(); } }
             MenuSeparator { }
             MenuItem { title: @tr("Rename…"); enabled: root.one-chosen; shortcut: @keys(F2); activated => { root.open(SheetKind.rename); } }
