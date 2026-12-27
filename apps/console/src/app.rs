@@ -107,8 +107,12 @@ pub struct Surroundings {
     pub own_addresses: Box<dyn Fn() -> Vec<String>>,
     /// Where saved pictures go unless the settings say otherwise.
     pub picture_folder: PathBuf,
+    /// Opens another console with a made-up class. `None` in that console.
+    pub open_practice: Option<OpenPractice>,
     pub zone: TimeZone,
 }
+
+pub type OpenPractice = Box<dyn Fn() -> std::io::Result<()>>;
 
 pub struct App {
     pub(crate) window: MainWindow,
@@ -193,6 +197,7 @@ impl App {
         window.set_needs(ModelRc::from(self.needs.clone()));
         window.set_version(env!("CARGO_PKG_VERSION").into());
         window.set_fingerprint(rw_link::fingerprint(&self.console.public_key()).into());
+        window.set_practice(self.around.open_practice.is_none());
         window.set_grid(settings.view.grid);
         window.set_side_panel(settings.view.side_panel);
         window.set_tile(settings.view.tile);
@@ -285,6 +290,11 @@ impl App {
         on!(on_search_network() => |app| {
             let targets = (app.around.search_targets)();
             app.search(targets);
+        });
+        on!(on_open_practice() => |app| {
+            if let Some(Err(error)) = app.around.open_practice.as_ref().map(|open| open()) {
+                app.tell("The practice class didn't start", &format!("The reason: {error}."));
+            }
         });
         on!(on_quit() => |app| {
             app.remember_view();

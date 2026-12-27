@@ -2,7 +2,7 @@
 //! and real connections to made-up student PCs on this computer.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     net::SocketAddr,
     path::PathBuf,
     rc::Rc,
@@ -53,6 +53,7 @@ struct Teacher {
     /// Where the "save file" dialog says to save.
     save_as: Rc<RefCell<Option<PathBuf>>>,
     search_targets: Rc<RefCell<Vec<SocketAddr>>>,
+    practice_opened: Rc<Cell<u32>>,
 }
 
 impl Teacher {
@@ -78,6 +79,7 @@ impl Teacher {
 
         let save_as = Rc::<RefCell<Option<PathBuf>>>::default();
         let search_targets = Rc::<RefCell<Vec<SocketAddr>>>::default();
+        let practice_opened = Rc::<Cell<u32>>::default();
         let around = Surroundings {
             ask_where: Box::new({
                 let save_as = Rc::clone(&save_as);
@@ -89,12 +91,19 @@ impl Teacher {
             }),
             own_addresses: Box::new(|| vec!["127.0.0.1".into()]),
             picture_folder: folder.path().join("Pictures"),
+            open_practice: Some(Box::new({
+                let opened = Rc::clone(&practice_opened);
+                move || {
+                    opened.set(opened.get() + 1);
+                    Ok(())
+                }
+            })),
             zone: TimeZone::UTC,
         };
         let handle = runtime.handle().clone();
         let app = App::start(console.handle(), events, pictures, mailbox, around, handle).unwrap();
         stage.show(app.window(), WIDTH, HEIGHT, 1.0).unwrap();
-        Self { stage, app, console, runtime, folder, save_as, search_targets }
+        Self { stage, app, console, runtime, folder, save_as, search_targets, practice_opened }
     }
 
     /// With this many students, already connected and on the board.
@@ -567,4 +576,11 @@ fn a_pc_enrolled_elsewhere_stays_out() {
     assert!(teacher.names().is_empty());
     assert!(stranger.watching().connected.is_empty());
     teacher.close();
+}
+
+#[test]
+fn an_empty_room_offers_a_practice_class() {
+    let teacher = Teacher::new();
+    teacher.click("Try a practice class");
+    assert_eq!(teacher.practice_opened.get(), 1);
 }

@@ -13,8 +13,9 @@ use std::{
 use anyhow::{Context, bail};
 use jiff::tz::TimeZone;
 use roomwright_console::{
-    app::{App, Mailbox, Surroundings},
+    app::{App, Mailbox, OpenPractice, Surroundings},
     pictures::Pictures,
+    practice::PracticeClass,
 };
 use rw_console::{Console, ConsoleConfig};
 use rw_link::Identity;
@@ -26,6 +27,7 @@ use rw_win::{
     system,
 };
 use slint::{CloseRequestResponse, ComponentHandle};
+use tempfile::TempDir;
 use zeroize::Zeroizing;
 
 thread_local! {
@@ -41,7 +43,17 @@ fn main() {
 }
 
 fn run() -> anyhow::Result<()> {
-    let folder = data_folder()?;
+    let practice = std::env::args_os().nth(1).is_some_and(|option| option == "--practice");
+    // The made-up class gets a console with a folder of its own, which goes away
+    // with it. The real one's settings and key stay out of it.
+    let own_folder = match practice {
+        true => Some(TempDir::with_prefix("Roomwright practice ").context("making a folder")?),
+        false => None,
+    };
+    let folder = match &own_folder {
+        Some(own) => own.path().to_owned(),
+        None => data_folder()?,
+    };
     fs::create_dir_all(&folder).with_context(|| format!("creating {}", folder.display()))?;
     start_log(&folder);
     let identity = identity(&folder)?;
@@ -72,9 +84,19 @@ fn run() -> anyhow::Result<()> {
         let name = system::user_name().unwrap_or_else(|_| "Teacher".into());
         handle.change_settings(|settings| settings.display_name = name)?;
     }
+    let class = match practice {
+        true => Some(runtime.block_on(PracticeClass::start(&handle))?),
+        false => None,
+    };
 
-    let app =
-        App::start(handle, events, pictures, mailbox, surroundings()?, runtime.handle().clone())?;
+    let app = App::start(
+        handle,
+        events,
+        pictures,
+        mailbox,
+        surroundings(practice)?,
+        runtime.handle().clone(),
+    )?;
     CURRENT.set(Rc::downgrade(&app));
     app.pump();
     let closing = Rc::downgrade(&app);
@@ -91,13 +113,16 @@ fn run() -> anyhow::Result<()> {
 
     CURRENT.set(Weak::new());
     drop(app);
+    if let Some(class) = class {
+        runtime.block_on(class.stop());
+    }
     runtime.block_on(console.stop());
     runtime.shutdown_timeout(Duration::from_secs(1));
     Ok(())
 }
 
 /// Usually this user's own folder. `--folder <path>` uses another one, to try
-/// things out without touching the real data.
+/// things out without touching the real data. `--practice` uses neither.
 fn data_folder() -> anyhow::Result<PathBuf> {
     let mut arguments = std::env::args_os().skip(1);
     match arguments.next() {
@@ -132,7 +157,7 @@ fn start_log(folder: &Path) {
     }
 }
 
-fn surroundings() -> anyhow::Result<Surroundings> {
+fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
     Ok(Surroundings {
         ask_where: Box::new(|suggested_name, done| {
             let dialog = FileDialog {
@@ -158,6 +183,12 @@ fn surroundings() -> anyhow::Result<Surroundings> {
             name.into_iter().chain(addresses.iter().map(|own| own.address.to_string())).collect()
         }),
         picture_folder: folders::pictures()?.join("Roomwright"),
+        open_practice: (!practice).then(|| -> OpenPractice {
+            Box::new(|| {
+                let program = std::env::current_exe()?;
+                std::process::Command::new(program).arg("--practice").spawn().map(drop)
+            })
+        }),
         zone: TimeZone::system(),
     })
 }
