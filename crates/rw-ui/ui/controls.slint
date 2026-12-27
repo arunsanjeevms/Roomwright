@@ -85,3 +85,67 @@ component Pressable inherits Rectangle {
 
     @children
 }
+
+export component PushButton {
+    in property <string> text;
+    in property <image> icon;
+    in property <Tone> tone: Tone.plain;
+    in property <bool> enabled: true;
+    in property <bool> fill-width;
+    callback clicked;
+    forward-focus: press;
+
+    property <color> marker: root.tone == Tone.danger ? Theme.red : Theme.blue;
+    property <bool> solid: root.tone == Tone.primary || root.tone == Tone.danger;
+    property <color> words: !root.enabled ? Theme.soft
+        : root.solid ? Theme.on-marker
+        : root.tone == Tone.quiet ? Theme.blue
+        : Theme.ink;
+
+    min-height: 34px;
+    horizontal-stretch: root.fill-width ? 1 : 0;
+    vertical-stretch: 0;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { press.clicked(); }
+
+    Rectangle {
+        border-radius: Theme.corner;
+        border-width: root.tone == Tone.quiet || (root.solid && root.enabled) ? 0px : 1px;
+        border-color: root.enabled ? Theme.edge : Theme.frame;
+        background: !root.enabled ? Theme.sunken
+            : root.solid ? (press.pressed ? root.marker.darker(18%) : press.hovered ? root.marker.brighter(10%) : root.marker)
+            : press.pressed ? Theme.frame
+            : press.hovered ? Theme.sunken
+            : root.tone == Tone.quiet ? transparent : Theme.panel;
+        animate background { duration: Theme.quick; }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 14px;
+        spacing: 8px;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        if root.icon.width > 0: Glyph {
+            source: root.icon;
+            colorize: root.words;
+        }
+
+        Words {
+            text: root.text;
+            color: root.words;
+            font-weight: root.solid ? 600 : 500;
+            overflow: elide;
+        }
+    }
+
+    press := Pressable {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+
+    if press.focused: FocusRing { }
+}
