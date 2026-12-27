@@ -42,3 +42,16 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | HLP-04 | Blank the student's screen ("eyes up"), with your own text | 3 | Built | Both sides work in the [help tests](crates/rw-console/tests/help.rs). The console's buttons come next |
 | HLP-05 | Shared clipboard | 3 | Built | Differs: off until the teacher turns it on for that session. [help tests](crates/rw-console/tests/help.rs). The console's buttons come next |
 | HLP-06 | Send key combinations and saved key sequences | 3 | Built | Ctrl+Alt+Del only where Windows policy already allows it. [help tests](crates/rw-console/tests/help.rs). The console's buttons come next |
+
+## Talk
+
+| ID | Feature | Milestone | Status | Evidence and notes |
+|---|---|---|---|---|
+| TLK-01 | Message one, several or all students | 3 | Built | [help tests](crates/rw-console/tests/help.rs), [student window tests](apps/student/tests/windows.rs). The console's buttons come next |
+| TLK-02 | Ask a question and collect answers | 3 | Built | [help tests](crates/rw-console/tests/help.rs), [student window tests](apps/student/tests/windows.rs). The console's buttons come next |
+| TLK-03 | Reusable messages and history | 3 | Planned | |
+| TLK-04 | Keep a message open, lock input meanwhile, withdraw it | 3 | Built | [help tests](crates/rw-console/tests/help.rs), [student window tests](apps/student/tests/windows.rs). The console's buttons come next |
+| TLK-05 | Hand-up button for students | 3 | Tested | [student window tests](apps/student/tests/windows.rs), [room tests](apps/console/src/room_tests.rs) |
+| TLK-06 | Teacher's voice to the class | 8 | Planned | |
+| TLK-07 | Voice with one student | 8 | Planned | Differs: The student must accept, and a banner stays up while it is live |
+| TLK-08 | Record a voice conversation | 8 | Planned | Differs: Only while a call the student accepted is live |
