@@ -156,3 +156,54 @@ pub(crate) struct Shared {
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+impl Shared {
+    pub(crate) fn settings(&self) -> MutexGuard<'_, ConsoleSettings> {
+        lock(&self.settings)
+    }
+
+    pub(crate) fn sessions(&self) -> MutexGuard<'_, HashMap<PublicKey, Session>> {
+        lock(&self.sessions)
+    }
+
+    /// Brings a PC in line with the wall picture wanted from it. Holding the lock
+    /// while submitting means the PC always ends up with the latest wish, however
+    /// this and a reconnection interleave.
+    pub(crate) fn ask_for_wall(self: &Arc<Self>, pc: &PublicKey, stop: bool) {
+        let walls = lock(&self.walls);
+        let look = match walls.get(pc) {
+            Some(options) => LookCommand::WatchWall(*options),
+            None if stop => LookCommand::StopWall,
+            None => return,
+        };
+        self.send(pc, &Command::Look(look));
+        drop(walls);
+    }
+
+    /// The same for what is held in place.
+    pub(crate) fn ask_for_hold(self: &Arc<Self>, pc: &PublicKey, release: bool) {
+        let holds = lock(&self.holds);
+        let hold = match holds.get(pc) {
+            Some(hold) => hold.clone(),
+            None if release => Hold::default(),
+            None => return,
+        };
+        self.send(pc, &Command::Help(HelpCommand::Hold(hold)));
+        drop(holds);
+    }
+
+    /// Submits a command now and deals with the answer in the background.
+    fn send(self: &Arc<Self>, pc: &PublicKey, command: &Command) {
+        let Some(session) = self.sessions().get(pc).cloned() else {
+            return;
+        };
+        let (shared, pc, name) = (Arc::clone(self), *pc, command.audit_name());
+        let submitted = session.submit(command);
+        self.runtime.spawn(async move {
+            match session.finish(&shared, submitted).await {
+                Ok(_) | Err(RequestError::Offline) => {}
+                Err(error) => tracing::warn!(?pc, %error, name, "a request failed"),
+            }
+        });
+    }
+}
