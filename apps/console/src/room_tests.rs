@@ -287,3 +287,48 @@ fn every_state_is_told_apart() {
     room.apply(&ConsoleEvent::Link { pc: key(1), state: LinkState::Incompatible }, now);
     assert_eq!(state(&room, 1), DeskState::Outdated);
 }
+
+#[test]
+fn notes_say_what_matters_most() {
+    let mut room = room();
+    go_online(&mut room, 1);
+    let using = |idle_seconds| StudentStatus {
+        active_app: Some("Writer".into()),
+        idle_seconds,
+        ..StudentStatus::default()
+    };
+    report(&mut room, 1, using(299));
+    assert_eq!(views(&room)[0].note, "Writer");
+    report(&mut room, 1, using(390));
+    assert_eq!(views(&room)[0].note, "Idle for 6 minutes");
+    let gone = ConsoleEvent::Link { pc: key(1), state: LinkState::Offline };
+    room.apply(&gone, at("2026-12-27T10:42:30Z"));
+    assert_eq!(views(&room)[0].note, "Off since 10:42");
+    assert_eq!(views(&room)[1].note, "", "a PC that was never here isn't “off since” anything");
+}
+
+#[test]
+fn needs_list_puts_the_longest_wait_first() {
+    let mut room = room();
+    for id in 1..=4 {
+        go_online(&mut room, id);
+    }
+    let hand = |pc: u8, raised| ConsoleEvent::Hand { pc: key(pc), raised };
+    room.apply(&hand(3, true), at("2026-12-27T10:10:00Z"));
+    room.apply(&hand(1, true), at("2026-12-27T10:11:30Z"));
+    // Reporting the same hand again must not restart the wait.
+    room.apply(&hand(3, true), at("2026-12-27T10:11:50Z"));
+    room.apply(
+        &ConsoleEvent::Link { pc: key(2), state: LinkState::Offline },
+        at("2026-12-27T10:09:00Z"),
+    );
+
+    let needs = room.needs(at("2026-12-27T10:12:00Z"), &TimeZone::UTC);
+    let lines: Vec<String> = needs.iter().map(|n| format!("{}: {}", n.title, n.note)).collect();
+    assert_eq!(
+        lines,
+        ["LAB-3: Hand up for 2 minutes", "LAB-1: Hand up", "LAB-2: Lost connection at 10:09"]
+    );
+    room.apply(&hand(3, false), at("2026-12-27T10:13:00Z"));
+    assert_eq!(room.needs(at("2026-12-27T10:13:00Z"), &TimeZone::UTC)[0].title, "LAB-1");
+}
