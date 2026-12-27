@@ -28,3 +28,60 @@ pub struct Canvas {
     video: Option<H264Decoder>,
     part: Vec<u8>,
 }
+
+impl Canvas {
+    /// Larger pictures are refused. Ask for no more than was requested from the
+    /// sender: a wall of canvases each holding a 4K picture needs gigabytes.
+    pub fn new(max_pixels: u32) -> Self {
+        Self {
+            max_pixels,
+            frame: None,
+            state: ScreenState::Live,
+            next_sequence: None,
+            in_step: false,
+            video: None,
+            part: Vec::new(),
+        }
+    }
+
+    /// The latest picture. It stays available while the screen is blocked, so
+    /// look at `state` before showing it.
+    pub fn frame(&self) -> Option<&Frame> {
+        self.frame.as_ref()
+    }
+
+    pub fn state(&self) -> ScreenState {
+        self.state
+    }
+
+    /// Applies one packet of this canvas's stream. After an error the picture
+    /// can't be trusted, and only a complete one is accepted next.
+    pub fn apply(&mut self, packet: &MediaPacket) -> Result<Applied, MediaError> {
+        let expected = self.next_sequence.replace(packet.sequence.wrapping_add(1));
+        let missed = expected.is_some_and(|expected| expected != packet.sequence);
+        let was_in_step = std::mem::take(&mut self.in_step) && !missed;
+        let size = (u32::from(packet.width), u32::from(packet.height));
+        if !was_in_step {
+            self.video = None;
+        }
+
+        let applied = match &packet.payload {
+            MediaPayload::Picture(jpeg) => self.replace(jpeg, size)?,
+            MediaPayload::Patches(patches) => {
+                if !was_in_step || self.video.is_some() {
+                    return Ok(Applied::NeedsRefresh);
+                }
+                self.patch(patches, size)?
+            }
+            MediaPayload::State(state) => {
+                self.state = *state;
+                self.in_step = was_in_step;
+                return Ok(if missed { Applied::NeedsRefresh } else { Applied::Unchanged });
+            }
+            MediaPayload::H264 { key, data } => self.play(*key, data, size)?,
+        };
+        self.in_step = applied != Applied::NeedsRefresh;
+        self.state = ScreenState::Live;
+        Ok(applied)
+    }
+}
