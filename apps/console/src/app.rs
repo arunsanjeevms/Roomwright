@@ -547,10 +547,6 @@ impl App {
                 self.with_look(|look| look.show(pc, shown));
                 continue;
             }
-            // It may have been on its way when the PC disconnected.
-            if !self.console.is_online(&pc) {
-                continue;
-            }
             if let Some(picture) = shown.picture {
                 self.images.borrow_mut().insert(pc, Image::from_rgba8(picture));
                 self.room.borrow_mut().set_has_picture(&pc, true);
@@ -586,13 +582,15 @@ impl App {
                      settings if this keeps happening. The reason: {reason}."
                 ),
             ),
-            ConsoleEvent::Link { pc, state } => {
-                if *state != LinkState::Online {
+            ConsoleEvent::Link { pc, state, connection } => {
+                let online = *state == LinkState::Online;
+                self.pictures.link(*pc, *connection, online);
+                if !online {
                     self.images.borrow_mut().remove(pc);
-                    self.pictures.forget(*pc);
                 }
                 self.change_room(|room| room.apply(event, Timestamp::now()));
                 self.with_look(|look| look.link_changed(self, *pc, *state));
+                self.show_pictures();
             }
             ConsoleEvent::Closed { .. } | ConsoleEvent::Answered { .. } => self.talk_event(event),
             ConsoleEvent::Failed { pc, reason, .. } => self.note_failure(*pc, reason),
