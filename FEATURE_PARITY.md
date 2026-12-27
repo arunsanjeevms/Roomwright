@@ -156,6 +156,7 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | INS-02 | Silent mode for Group Policy and Intune | 9 | Built | `RoomwrightSetup.exe --silent` works for the console, for one Windows account. Student PCs come with INS-01 |
 | INS-03 | Upgrade in place; clean uninstall that undoes every policy | 9 | Built | Both work for the console in the [installer tests](apps/setup/src/lib.rs). It sets no policies; the student client will |
 | INS-04 | Illustrated guide to every feature, opened from the Help menu | 9 | Planned | Screenshots use made-up students and simulated screens |
+| INS-05 | Practice class with 24 made-up students | 9 | Tested | Our own addition. [practice tests](apps/console/src/practice.rs), [interface tests](apps/console/tests/interface.rs) |
 
 ## Not built
 
