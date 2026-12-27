@@ -131,3 +131,38 @@ fn start_log(folder: &Path) {
         let _ = tracing_subscriber::fmt().with_ansi(false).with_writer(Mutex::new(file)).try_init();
     }
 }
+
+fn surroundings() -> anyhow::Result<Surroundings> {
+    Ok(Surroundings {
+        ask_where: Box::new(|suggested_name, done| {
+            let dialog = FileDialog {
+                pick: Pick::Save { suggested_name },
+                title: "Save the enrolment file".into(),
+                kind: Some(("Roomwright enrolment file".into(), "rwenrol".into())),
+            };
+            dialog.show(move |chosen| {
+                done(chosen.unwrap_or_else(|error| {
+                    tracing::error!(%error, "the file dialog failed");
+                    None
+                }));
+            });
+        }),
+        search_targets: Box::new(|| {
+            let addresses = network::local_addresses().unwrap_or_default();
+            let to_all = |own: &network::LocalAddress| (own.broadcast(), DEFAULT_PORT).into();
+            addresses.iter().map(to_all).collect::<Vec<SocketAddr>>()
+        }),
+        own_addresses: Box::new(|| {
+            let name = system::computer_name().ok();
+            let addresses = network::local_addresses().unwrap_or_default();
+            name.into_iter().chain(addresses.iter().map(|own| own.address.to_string())).collect()
+        }),
+        picture_folder: folders::pictures()?.join("Roomwright"),
+        zone: TimeZone::system(),
+    })
+}
+
+fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
