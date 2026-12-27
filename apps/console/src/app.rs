@@ -174,4 +174,43 @@ impl App {
         app.set_up();
         Ok(app)
     }
+
+    pub fn window(&self) -> &MainWindow {
+        &self.window
+    }
+
+    /// Runs whatever has come in from other threads.
+    pub fn pump(self: &Rc<Self>) {
+        for task in self.mailbox.take() {
+            task(self);
+        }
+    }
+
+    fn set_up(self: &Rc<Self>) {
+        let settings = self.console.settings();
+        let window = &self.window;
+        window.set_desks(ModelRc::from(self.desks.clone()));
+        window.set_needs(ModelRc::from(self.needs.clone()));
+        window.set_version(env!("CARGO_PKG_VERSION").into());
+        window.set_fingerprint(rw_link::fingerprint(&self.console.public_key()).into());
+        window.set_grid(settings.view.grid);
+        window.set_side_panel(settings.view.side_panel);
+        window.set_tile(settings.view.tile);
+        self.apply_colours(settings.view.colours);
+        self.known.borrow_mut().extend(settings.pcs.iter().map(|pc| pc.key));
+        self.connect_callbacks();
+        {
+            let mut room = self.room.borrow_mut();
+            room.set_grid(settings.view.grid);
+            room.sync(&settings);
+        }
+        self.redraw();
+        self.tick();
+        let app = Rc::downgrade(self);
+        self.clock_timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
+            if let Some(app) = app.upgrade() {
+                app.tick();
+            }
+        });
+    }
 }
