@@ -38,3 +38,32 @@ impl SceneInbox {
         self.newest.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 }
+
+/// Places windows on the real screen, none of which may take the keyboard away
+/// from what the student is doing. Tests stand in for it.
+pub trait Placement {
+    /// How many monitors there are right now.
+    fn monitors(&self) -> usize;
+    /// The banner belongs at the top of the main monitor, in the middle.
+    fn banner(&self, window: &BannerWindow);
+    /// Makes a window cover one monitor.
+    fn cover(&self, window: &EyesUpWindow, monitor: usize);
+}
+
+type OnDrawn = Box<dyn Fn(&StudentWindows)>;
+
+pub struct StudentWindows {
+    act: Box<dyn Fn(StudentAction)>,
+    placement: Box<dyn Placement>,
+    inbox: SceneInbox,
+    scene: RefCell<Scene>,
+    on_drawn: RefCell<Option<OnDrawn>>,
+
+    banner: BannerWindow,
+    panel: PanelWindow,
+    letter: LetterWindow,
+    covers: RefCell<Vec<EyesUpWindow>>,
+    /// The message on show and what is ticked in it.
+    reading: RefCell<Option<MessageId>>,
+    picked: Rc<VecModel<bool>>,
+}
