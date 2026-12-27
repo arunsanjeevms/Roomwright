@@ -1,0 +1,23 @@
+[package]
+name = "rw-policy"
+description = "App and site rules, schedules and time limits. Pure logic."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+percent-encoding = "2.3"
+serde.workspace = true
+thiserror.workspace = true
+# Reads addresses exactly as browsers do, so a disguised one can't slip through.
+url = "2.5"
+
+[dev-dependencies]
+postcard.workspace = true
+proptest.workspace = true
+toml.workspace = true
