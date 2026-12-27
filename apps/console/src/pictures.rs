@@ -4,11 +4,17 @@
 //! Two threads do the work: one for the board and one for close-up views, so
 //! that one large picture never holds up the board. Only the newest picture of
 //! each stream is kept. A slow window skips pictures instead of falling behind.
+//!
+//! Pictures and news about connections reach the windows on different paths, so
+//! either can be first. The number of the connection sorts that out: a picture
+//! waits until the windows know the connection it came in on, and is dropped once
+//! they know that it ended.
 
 use std::{
+    cmp::Ordering,
     collections::HashMap,
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
         mpsc::{Receiver, SyncSender, TrySendError, sync_channel},
     },
     thread,
@@ -38,6 +44,7 @@ const REFRESH_PAUSE: Duration = Duration::from_millis(500);
 /// What arrived for one stream since the last look.
 #[derive(Default)]
 pub struct Shown {
+    connection: u64,
     pub state: ScreenState,
     /// The newest picture, unless only the state changed.
     pub picture: Option<SharedPixelBuffer<Rgba8Pixel>>,
@@ -46,11 +53,32 @@ pub struct Shown {
 }
 
 type Key = (PublicKey, StreamId);
-type Ready = Arc<Mutex<HashMap<Key, Shown>>>;
+
+/// What the windows have heard about a PC's newest connection.
+#[derive(Clone, Copy, Default)]
+struct Link {
+    connection: u64,
+    online: bool,
+}
+
+#[derive(Default)]
+struct Ready {
+    shown: HashMap<Key, Shown>,
+    links: HashMap<PublicKey, Link>,
+    /// The windows know that there is something to take.
+    told: bool,
+}
+
+type SharedReady = Arc<Mutex<Ready>>;
+
+fn lock(ready: &SharedReady) -> MutexGuard<'_, Ready> {
+    ready.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 enum Job {
-    Packet(PublicKey, MediaPacket),
-    Forget(PublicKey),
+    Packet(PublicKey, u64, MediaPacket),
+    /// Frees what is kept of a connection, and of any before it.
+    Forget(PublicKey, u64),
 }
 
 /// What the picture threads tell the rest of the program. Both are called from
@@ -66,13 +94,13 @@ pub struct Signals {
 pub struct Pictures {
     wall: SyncSender<Job>,
     close_up: SyncSender<Job>,
-    ready: Ready,
+    ready: SharedReady,
 }
 
 impl Pictures {
     /// The threads end when the last clone is dropped.
     pub fn start(signals: Signals) -> std::io::Result<Self> {
-        let ready = Ready::default();
+        let ready = SharedReady::default();
         let signals = Arc::new(signals);
         let start = |name: &str, max_pixels| {
             let (jobs, inbox) = sync_channel(BACKLOG);
@@ -90,11 +118,12 @@ impl Pictures {
     /// Takes packets from the network. It never waits.
     pub fn handler(&self) -> MediaHandler {
         let (wall, close_up) = (self.wall.clone(), self.close_up.clone());
-        Arc::new(move |pc, packet| {
+        Arc::new(move |pc, connection, packet| {
             let thread = if packet.stream == CLOSE_UP { &close_up } else { &wall };
             // A lost packet leaves a gap in the numbers. The stream then asks for
             // a complete picture, and every board picture is complete anyway.
-            if let Err(TrySendError::Full(_)) = thread.try_send(Job::Packet(pc, packet)) {
+            let job = Job::Packet(pc, connection, packet);
+            if let Err(TrySendError::Full(_)) = thread.try_send(job) {
                 tracing::debug!("skipped a picture because decoding is behind");
             }
         })
@@ -114,24 +143,34 @@ impl Pictures {
 }
 
 struct Stream {
+    connection: u64,
     canvas: Canvas,
     asked: Option<Instant>,
 }
 
-fn decode_all(inbox: &Receiver<Job>, ready: &Ready, signals: &Signals, max_pixels: u32) {
+impl Stream {
+    fn new(connection: u64, max_pixels: u32) -> Self {
+        Self { connection, canvas: Canvas::new(max_pixels), asked: None }
+    }
+}
+
+fn decode_all(inbox: &Receiver<Job>, ready: &SharedReady, signals: &Signals, max_pixels: u32) {
     let mut streams: HashMap<Key, Stream> = HashMap::new();
     while let Ok(job) = inbox.recv() {
-        let (pc, packet) = match job {
-            Job::Packet(pc, packet) => (pc, packet),
-            Job::Forget(pc) => {
-                streams.retain(|(owner, _), _| *owner != pc);
+        let (pc, connection, packet) = match job {
+            Job::Packet(pc, connection, packet) => (pc, connection, packet),
+            Job::Forget(pc, last) => {
+                streams.retain(|(owner, _), stream| *owner != pc || stream.connection > last);
                 continue;
             }
         };
         let key = (pc, packet.stream);
-        let stream = streams
-            .entry(key)
-            .or_insert_with(|| Stream { canvas: Canvas::new(max_pixels), asked: None });
+        let stream = streams.entry(key).or_insert_with(|| Stream::new(connection, max_pixels));
+        match stream.connection.cmp(&connection) {
+            Ordering::Less => *stream = Stream::new(connection, max_pixels),
+            Ordering::Equal => {}
+            Ordering::Greater => continue,
+        }
         let applied = stream.canvas.apply(&packet).unwrap_or_else(|error| {
             tracing::warn!(?pc, %error, "a picture could not be read");
             Applied::NeedsRefresh
