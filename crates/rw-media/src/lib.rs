@@ -4,6 +4,7 @@
 //! them into `rw_proto::MediaPayload`s, and a `Canvas` turns those back into a
 //! frame on the other side.
 
+mod adaptive;
 pub mod compare;
 pub mod delta;
 mod desktop;
@@ -15,6 +16,7 @@ mod pattern;
 pub mod scale;
 mod source;
 
+pub use adaptive::{AdaptiveEncoder, SETTLE_AFTER};
 pub use delta::{Applied, Canvas, DeltaEncoder};
 pub use desktop::{CapturePath, DesktopSource, monitors};
 pub use error::{CaptureError, MediaError};
