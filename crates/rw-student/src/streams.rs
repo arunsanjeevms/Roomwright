@@ -190,3 +190,28 @@ pub(crate) async fn wall(
     };
     stream(options.stream, interval, shots, port, refresh, Scaler::default(), encode).await;
 }
+
+/// Sends one student's full view as changes on top of the previous picture.
+pub(crate) async fn view(
+    options: ViewOptions,
+    shots: watch::Receiver<Shot>,
+    port: Arc<dyn ConsolePort>,
+    refresh: Arc<Notify>,
+) {
+    let limits = box_for(options.max_width, options.max_height);
+    let interval = Duration::from_secs(1) / u32::from(options.max_fps.max(1));
+    let tools = (Scaler::default(), DeltaEncoder::default());
+    let encode = move |(scaler, delta): &mut (Scaler, DeltaEncoder), frame: &Frame, full: bool| {
+        let fitted = scaler.fit(frame, limits.0, limits.1)?;
+        let payload = delta.encode(fitted, options.quality, full)?;
+        Ok(payload.map(|payload| (fitted.width as u16, fitted.height as u16, payload)))
+    };
+    stream(options.stream, interval, shots, port, refresh, tools, encode).await;
+}
+
+/// A console asking for a picture of no size gets a tiny one instead of an error.
+fn box_for(width: u16, height: u16) -> (u32, u32) {
+    (u32::from(width).max(16), u32::from(height).max(16))
+}
+
+type Encoded = Result<Option<(u16, u16, MediaPayload)>, MediaError>;
