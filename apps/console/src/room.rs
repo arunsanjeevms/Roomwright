@@ -398,4 +398,57 @@ impl Room {
             .filter(|(index, desk)| at.area(*index, desk.place).overlaps(area))
             .map(|(_, desk)| desk.pc.key)
     }
+
+    pub fn choose_inside(&mut self, area: Area, add: bool, at: &Metrics) {
+        let found: Vec<PublicKey> = self.inside(&area, at).collect();
+        if !add {
+            self.chosen.clear();
+        }
+        self.chosen.extend(found);
+    }
+
+    /// The desks on screen right now. Only these need pictures.
+    pub fn in_view(&self, at: &Metrics) -> Vec<PublicKey> {
+        let view = Area {
+            left: at.scroll_x,
+            top: at.scroll_y,
+            right: at.scroll_x + at.width,
+            bottom: at.scroll_y + at.height,
+        };
+        self.inside(&view, at).collect()
+    }
+
+    /// Moves the keyboard position. Returns where to scroll to.
+    pub fn step(&mut self, direction: Direction, extend: bool, at: &Metrics) -> Option<Area> {
+        let count = self.shown.len();
+        if count == 0 {
+            return None;
+        }
+        let next = match self.current.and_then(|key| self.position(&key)) {
+            None => 0,
+            Some(from) => match direction {
+                Direction::First => 0,
+                Direction::Last => count - 1,
+                _ if self.grid => {
+                    let columns = at.columns.max(1);
+                    let to = match direction {
+                        Direction::Left => from.checked_sub(1),
+                        Direction::Right => Some(from + 1),
+                        Direction::Up => from.checked_sub(columns),
+                        _ => Some(from + columns),
+                    };
+                    to.filter(|&to| to < count).unwrap_or(from)
+                }
+                _ => self.nearest(from, direction).unwrap_or(from),
+            },
+        };
+        let key = self.desks[self.shown[next]].pc.key;
+        if extend {
+            self.anchor = self.anchor.or(self.current);
+            self.extend_to(key, at);
+        } else {
+            self.choose_only(key);
+        }
+        Some(at.area(next, self.desks[self.shown[next]].place))
+    }
 }
