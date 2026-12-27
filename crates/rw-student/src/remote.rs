@@ -239,6 +239,7 @@ struct Known {
     hold: Hold,
     /// Messages that stay open until they are taken away.
     staying: Vec<Letter>,
+    share: Option<ShareOptions>,
 }
 
 impl Drop for Known {
@@ -377,6 +378,7 @@ impl Board {
                     views: HashMap::new(),
                     hold: Hold::default(),
                     staying: Vec::new(),
+                    share: None,
                 };
                 self.sessions.insert(session, known);
                 self.tell(ToAgent::Attach { session, viewer });
@@ -396,7 +398,7 @@ impl Board {
                 }
             }
             // The student's windows belong to the agent.
-            Order::Student(_) => {}
+            Order::Student(_) | Order::RefreshShare => {}
         }
     }
 
@@ -444,6 +446,8 @@ impl Board {
             Command::Talk(TalkCommand::Withdraw(id)) => {
                 known.staying.retain(|letter| letter.id != *id);
             }
+            Command::Share(ShareCommand::Show(options)) => known.share = Some(options.clone()),
+            Command::Share(ShareCommand::Stop) => known.share = None,
             _ => return false,
         }
         true
@@ -516,6 +520,8 @@ impl Board {
             }
             let staying = known.staying.iter().cloned().map(TalkCommand::Send);
             again.extend(staying.map(|letter| (session, Command::Talk(letter))));
+            let share = known.share.clone().map(ShareCommand::Show);
+            again.extend(share.map(|share| (session, Command::Share(share))));
             self.tell(ToAgent::Attach { session, viewer });
         }
         for (session, command) in again {
