@@ -77,3 +77,9 @@ small replacement that writes the import libraries itself.
   It doesn't hold while a program with administrator rights is in front.
 - **The service and the agent** talk through two pipes that only the agent
   inherits, so there is no named endpoint that another program could open.
+
+## Performance targets
+
+- 30-student wall at 1 picture per second: under 15% CPU and 500 MB on the console.
+- Full view: at least 15 pictures per second at 1080p.
+- Idle student client: under 3% CPU.
