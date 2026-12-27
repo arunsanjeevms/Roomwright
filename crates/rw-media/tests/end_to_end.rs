@@ -138,3 +138,41 @@ fn a_protected_period_shows_as_a_state_and_the_picture_returns() {
         source.advance(1);
     }
 }
+
+#[test]
+fn video_shows_the_original() {
+    if h264::probe() != (H264Support { encode: true, decode: true }) {
+        println!("skipped, because this PC has no H.264 support: {:?}", h264::probe());
+        return;
+    }
+    for (seed, width, height) in [(1, 640, 360), (28, 683, 384), (305, 270, 480)] {
+        let source = TestPattern::new(seed, width, height);
+        let mut encoder = H264Encoder::new(VIDEO);
+        let mut link = Link { sequence: 0 };
+        let mut canvas = Canvas::new(width * height);
+        let mut refresh = false;
+        for step in 0..30 {
+            let frame = source.frame_at(step);
+            let payload = encoder.encode(&frame, refresh).unwrap().expect("no delay");
+            assert_eq!(
+                matches!(payload, MediaPayload::H264 { key: true, .. }),
+                refresh || step == 0
+            );
+            let packet = link.carry(&frame, payload);
+            if step == 11 {
+                continue;
+            }
+            let applied = canvas.apply(&packet).unwrap();
+            refresh = applied == Applied::NeedsRefresh;
+            assert_eq!(refresh, step == 12, "step {step}");
+            if refresh {
+                continue;
+            }
+            let what = format!("seed {seed}, step {step}");
+            let shown = canvas.frame().unwrap();
+            assert_alike(&frame, shown, VIDEO_BOUND, &what);
+            let next = difference(&source.frame_at(step + 1), shown).unwrap();
+            assert!(next.worst_block > 2.0 * VIDEO_BOUND.worst_block, "{what}: {next:?}");
+        }
+    }
+}
