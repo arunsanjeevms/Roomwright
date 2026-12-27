@@ -61,3 +61,50 @@ impl RealPc {
         }
     }
 }
+
+impl Platform for RealPc {
+    fn open_screen(&self) -> Result<Box<dyn ScreenSource>, CaptureError> {
+        Ok(if self.test_picture {
+            Box::new(TestPattern::new(1, 1280, 720))
+        } else {
+            Box::new(DesktopSource::new())
+        })
+    }
+
+    fn status(&self) -> StudentStatus {
+        if self.test_picture
+            && let Some(stand_in) = &self.stand_in
+        {
+            return stand_in.status();
+        }
+        let mut facts = lock(&self.facts);
+        let screen = facts.screen.state();
+        let is_live = screen == ScreenState::Live;
+        StudentStatus {
+            user: self.user.clone(),
+            active_app: if is_live { facts.apps.in_front() } else { None },
+            idle_seconds: system::idle_time().as_secs().try_into().unwrap_or(u32::MAX),
+            screen,
+            monitors: monitors().unwrap_or_default(),
+            ..StudentStatus::default()
+        }
+    }
+
+    fn show(&self, scene: &Scene) {
+        self.windows.put(scene.clone());
+    }
+
+    fn lock_input(&self, locked: bool) -> Result<(), String> {
+        tracing::info!(locked, practice = self.stand_in.is_some(), "keyboard and mouse");
+        if let Some(stand_in) = &self.stand_in {
+            return stand_in.lock_input(locked);
+        }
+        let mut held = lock(&self.lock);
+        if !locked {
+            *held = None;
+        } else if held.is_none() {
+            *held = Some(InputLock::engage().map_err(|error| in_words(&error))?);
+        }
+        Ok(())
+    }
+}
