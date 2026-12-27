@@ -206,4 +206,51 @@ impl Shared {
             }
         });
     }
+
+    pub(crate) fn emit(&self, event: ConsoleEvent) {
+        let _ = self.events.send(event);
+    }
+
+    /// Changes the settings and saves them before returning.
+    pub(crate) fn change<T>(
+        &self,
+        change: impl FnOnce(&mut ConsoleSettings) -> T,
+    ) -> Result<T, StoreError> {
+        let mut settings = self.settings();
+        let result = change(&mut settings);
+        self.file.save(&settings)?;
+        Ok(result)
+    }
+
+    /// Records a PC that proved it belongs here, or refreshes what we know.
+    pub(crate) fn remember(
+        &self,
+        key: PublicKey,
+        name: &str,
+        address: Option<String>,
+    ) -> Result<(), StoreError> {
+        let changed = self.change(|settings| match settings.pc_mut(&key) {
+            Some(pc) => {
+                let before = pc.clone();
+                name.clone_into(&mut pc.name);
+                pc.address = address.clone().or(pc.address.take());
+                *pc != before
+            }
+            None => {
+                settings.pcs.push(KnownPc {
+                    key,
+                    name: name.to_owned(),
+                    nickname: None,
+                    address: address.clone(),
+                    group: Vec::new(),
+                    place: None,
+                });
+                true
+            }
+        })?;
+        if changed {
+            self.emit(ConsoleEvent::PcChanged(key));
+        }
+        Ok(())
+    }
 }
