@@ -474,4 +474,47 @@ impl ConsoleHandle {
         })?;
         Ok(file)
     }
+
+    /// Connects to a PC at an address, which adds it if it is enrolled with us.
+    /// The connection stays open after this returns.
+    pub async fn add_by_address(&self, address: impl Into<String>) -> Result<(), AddError> {
+        let (shared, address) = (Arc::clone(&self.shared), address.into());
+        let (report, mut outcome) = mpsc::unbounded_channel();
+        self.shared.runtime.spawn(async move {
+            let joined = report.clone();
+            let ended = dial(&shared, &address, None, move || {
+                let _ = joined.send(Ok(()));
+            })
+            .await;
+            // Only the first report counts, so this one matters only if the PC
+            // never joined.
+            let _ = report.send(Err(match ended {
+                Ok(_) => AddError::NotEnrolled,
+                Err(error) => AddError::Unreachable(error),
+            }));
+        });
+        outcome.recv().await.unwrap_or(Err(AddError::NotEnrolled))
+    }
+
+    /// Removes a PC. It can only come back with a new enrolment.
+    pub fn forget(&self, pc: &PublicKey) -> Result<(), StoreError> {
+        if let Some(task) = lock(&self.shared.dialling).remove(pc) {
+            task.abort();
+        }
+        if let Some(session) = self.shared.sessions().remove(pc) {
+            session.close();
+        }
+        lock(&self.shared.walls).remove(pc);
+        lock(&self.shared.holds).remove(pc);
+        self.shared.change(|settings| settings.pcs.retain(|known| known.key != *pc))?;
+        self.shared.emit(ConsoleEvent::PcChanged(*pc));
+        Ok(())
+    }
+
+    /// Asks a PC to do something and waits for its answer.
+    pub async fn request(&self, pc: &PublicKey, command: Command) -> Result<Reply, RequestError> {
+        let session = self.shared.sessions().get(pc).cloned().ok_or(RequestError::Offline)?;
+        let submitted = session.submit(&command);
+        session.finish(&self.shared, submitted).await
+    }
 }
