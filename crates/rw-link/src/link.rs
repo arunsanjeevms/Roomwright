@@ -49,3 +49,59 @@ pub enum CloseReason {
     Corrupt,
     Network(io::ErrorKind),
 }
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum SendError {
+    #[error("the connection is closed")]
+    Closed,
+    #[error("an earlier message on this channel is still waiting")]
+    Busy,
+    #[error(transparent)]
+    TooLarge(#[from] FrameError),
+}
+
+/// Sends messages. Clones share one connection.
+#[derive(Clone)]
+pub struct LinkSender {
+    peer: PublicKey,
+    queues: [mpsc::Sender<Outgoing>; 3],
+    closed: Arc<watch::Sender<Option<CloseReason>>>,
+}
+
+impl LinkSender {
+    pub fn peer(&self) -> PublicKey {
+        self.peer
+    }
+
+    /// Queues a message, waiting if the channel is full.
+    pub async fn send(&self, channel: Channel, message: impl Into<Bytes>) -> Result<(), SendError> {
+        let outgoing = Outgoing::new(channel, message)?;
+        self.queues[channel as usize].send(outgoing).await.map_err(|_| SendError::Closed)
+    }
+
+    /// Queues a message, or returns [`SendError::Busy`] if the channel is full.
+    pub fn try_send(&self, channel: Channel, message: impl Into<Bytes>) -> Result<(), SendError> {
+        let outgoing = Outgoing::new(channel, message)?;
+        self.queues[channel as usize].try_send(outgoing).map_err(|error| match error {
+            mpsc::error::TrySendError::Full(_) => SendError::Busy,
+            mpsc::error::TrySendError::Closed(_) => SendError::Closed,
+        })
+    }
+
+    /// Whether a message would be queued at once. Capture loops check this first,
+    /// so they skip a picture on a slow network instead of falling behind.
+    pub fn has_room(&self, channel: Channel) -> bool {
+        let queue = &self.queues[channel as usize];
+        !queue.is_closed() && queue.capacity() > 0
+    }
+
+    /// Ends the connection now. Messages still waiting are dropped.
+    pub fn close(&self) {
+        set_reason(&self.closed, CloseReason::Local);
+    }
+
+    /// Waits for the connection to end and says why it did.
+    pub async fn closed(&self) -> CloseReason {
+        wait_for_reason(self.closed.subscribe()).await
+    }
+}
