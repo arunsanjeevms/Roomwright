@@ -47,10 +47,10 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 
 | ID | Feature | Milestone | Status | Evidence and notes |
 |---|---|---|---|---|
-| TLK-01 | Message one, several or all students | 3 | Built | [help tests](crates/rw-console/tests/help.rs), [student window tests](apps/student/tests/windows.rs). The console's buttons come next |
-| TLK-02 | Ask a question and collect answers | 3 | Built | [help tests](crates/rw-console/tests/help.rs), [student window tests](apps/student/tests/windows.rs). The console's buttons come next |
-| TLK-03 | Reusable messages and history | 3 | Planned | |
-| TLK-04 | Keep a message open, lock input meanwhile, withdraw it | 3 | Built | [help tests](crates/rw-console/tests/help.rs), [student window tests](apps/student/tests/windows.rs). The console's buttons come next |
+| TLK-01 | Message one, several or all students | 3 | Tested | [interface tests](apps/console/tests/interface.rs), [help tests](crates/rw-console/tests/help.rs), [student window tests](apps/student/tests/windows.rs) |
+| TLK-02 | Ask a question and collect answers | 3 | Tested | [interface tests](apps/console/tests/interface.rs), [help tests](crates/rw-console/tests/help.rs), [student window tests](apps/student/tests/windows.rs) |
+| TLK-03 | Reusable messages and history | 3 | Tested | The list of what was sent lasts for the lesson. The words stay in the action log. [interface tests](apps/console/tests/interface.rs) |
+| TLK-04 | Keep a message open, lock input meanwhile, withdraw it | 3 | Tested | [interface tests](apps/console/tests/interface.rs), [help tests](crates/rw-console/tests/help.rs), [student window tests](apps/student/tests/windows.rs) |
 | TLK-05 | Hand-up button for students | 3 | Tested | [student window tests](apps/student/tests/windows.rs), [room tests](apps/console/src/room_tests.rs) |
 | TLK-06 | Teacher's voice to the class | 8 | Planned | |
 | TLK-07 | Voice with one student | 8 | Planned | Differs: The student must accept, and a banner stays up while it is live |
