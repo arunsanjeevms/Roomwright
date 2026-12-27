@@ -965,3 +965,44 @@ impl App {
         self.window.set_sheet(SheetKind::Message);
     }
 }
+
+pub(crate) fn scheme(colours: Colours) -> ColorScheme {
+    match colours {
+        Colours::System => ColorScheme::Unknown,
+        Colours::Light => ColorScheme::Light,
+        Colours::Dark => ColorScheme::Dark,
+    }
+}
+
+pub(crate) fn list<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(items))
+}
+
+/// Updates only the rows that differ, so the rest of the window isn't redrawn.
+fn show<T: Clone + PartialEq + 'static>(model: &VecModel<T>, new: Vec<T>) {
+    if model.row_count() != new.len() {
+        model.set_vec(new);
+        return;
+    }
+    for (row, item) in new.into_iter().enumerate() {
+        if model.row_data(row).as_ref() != Some(&item) {
+            model.set_row_data(row, item);
+        }
+    }
+}
+
+fn wall_options(view: &ViewSettings, tile: f32, scale: f32) -> WallOptions {
+    let needed = (tile - 10.0) * scale;
+    let largest = PICTURE_STEPS[PICTURE_STEPS.len() - 1];
+    let width = PICTURE_STEPS.into_iter().find(|step| f32::from(*step) >= needed);
+    let max_width = width.unwrap_or(largest);
+    WallOptions {
+        stream: WALL,
+        monitor: if view.all_monitors { MonitorChoice::All } else { MonitorChoice::Primary },
+        interval_ms: view.picture_seconds.max(1).saturating_mul(1000),
+        max_width,
+        // The shape of a tile. Tall screens then fit as well.
+        max_height: max_width / 8 * 5,
+        quality: view.quality,
+    }
+}
