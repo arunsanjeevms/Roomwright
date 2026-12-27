@@ -433,4 +433,50 @@ mod tests {
         assert_eq!(student.use_pc(0, 3), 23);
         assert_eq!(student.use_pc(MONDAY, 4), 27);
     }
+
+    #[test]
+    fn old_dates_are_forgotten_without_giving_time_back() {
+        let mut student = Student::new();
+        student.use_pc(MONDAY, 60);
+        for day in 1..100 {
+            assert_eq!(student.use_pc(MONDAY + day, 0), 0);
+        }
+        assert_eq!(student.clock.dates.len(), KEPT_DATES);
+        assert_eq!(student.use_pc(MONDAY, 0), 60);
+    }
+
+    #[test]
+    fn administrators_are_left_out_unless_asked() {
+        let mut limit = limit(10, 0);
+        assert!(limit.applies_to(false) && !limit.applies_to(true));
+        limit.include_admins = true;
+        assert!(limit.applies_to(false) && limit.applies_to(true));
+    }
+
+    #[test]
+    fn a_day_from_start_to_finish() {
+        let limit = limit(6, 20);
+        let mut student = Student::new();
+        let steps: Vec<_> = (0..40).map(|_| student.step(&limit, 10, true)).collect();
+
+        let fine = |secs| LimitStep::Fine { remaining: Duration::from_secs(secs) };
+        assert_eq!(
+            steps[..7],
+            [fine(350), fine(340), fine(330), fine(320), fine(310), LimitStep::Warn, fine(290)]
+        );
+        assert_eq!(
+            steps[34..40],
+            [fine(10), countdown(20), countdown(10), ACT, countdown(0), countdown(0)]
+        );
+        assert_eq!(steps.iter().filter(|step| **step == LimitStep::Warn).count(), 1);
+    }
+
+    #[test]
+    fn a_missing_or_blank_warning_is_not_shown() {
+        for warning in [None, Some("  ".to_owned())] {
+            let limit = DailyLimit { warning, ..limit(1, 20) };
+            let step = Student::new().step(&limit, 10, true);
+            assert_eq!(step, LimitStep::Fine { remaining: Duration::from_secs(50) });
+        }
+    }
 }
