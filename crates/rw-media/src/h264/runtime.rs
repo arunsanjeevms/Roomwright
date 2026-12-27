@@ -28,3 +28,62 @@ pub struct Runtime {
     create_sample: Create,
     create_memory_buffer: CreateSized,
 }
+
+impl Runtime {
+    /// Starts Media Foundation the first time. It then stays until the program
+    /// ends, because stopping it while anything is still in use is an error.
+    pub fn get() -> std::result::Result<&'static Self, MediaError> {
+        static RUNTIME: OnceLock<Option<Runtime>> = OnceLock::new();
+        let load = || {
+            let log = |error: &Error| tracing::info!(%error, "Media Foundation isn't available");
+            Self::load().inspect_err(log).ok()
+        };
+        RUNTIME.get_or_init(load).as_ref().ok_or(MediaError::H264Unavailable)
+    }
+
+    fn load() -> Result<Self> {
+        init_mta()?;
+        // SAFETY: only Windows' own folder is searched. The library is never
+        // unloaded, so its functions stay valid.
+        let library =
+            unsafe { LoadLibraryExW(w!("mfplat.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)? };
+        // SAFETY: the types are those in Microsoft's documentation.
+        let (startup, runtime) = unsafe {
+            use std::mem::transmute;
+            let startup = transmute::<Function, Startup>(find(library, s!("MFStartup"))?);
+            let runtime = Self {
+                create_media_type: transmute::<Function, Create>(find(
+                    library,
+                    s!("MFCreateMediaType"),
+                )?),
+                create_sample: transmute::<Function, Create>(find(library, s!("MFCreateSample"))?),
+                create_memory_buffer: transmute::<Function, CreateSized>(find(
+                    library,
+                    s!("MFCreateMemoryBuffer"),
+                )?),
+            };
+            (startup, runtime)
+        };
+        // SAFETY: these are the documented arguments. "Lite" leaves out the network.
+        unsafe { startup(MF_VERSION, MFSTARTUP_LITE).ok()? };
+        Ok(runtime)
+    }
+
+    pub fn media_type(&self) -> Result<IMFMediaType> {
+        // SAFETY: the function returns an object of this type.
+        unsafe { created(|object| (self.create_media_type)(object)) }
+    }
+
+    /// A sample with one empty buffer of `size` bytes.
+    pub fn sample(&self, size: u32) -> Result<(IMFSample, IMFMediaBuffer)> {
+        // SAFETY: the functions return objects of these types, and the sample keeps
+        // its own reference to the buffer.
+        unsafe {
+            let sample: IMFSample = created(|object| (self.create_sample)(object))?;
+            let buffer: IMFMediaBuffer =
+                created(|object| (self.create_memory_buffer)(size, object))?;
+            sample.AddBuffer(&buffer)?;
+            Ok((sample, buffer))
+        }
+    }
+}
