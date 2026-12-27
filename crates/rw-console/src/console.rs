@@ -5,7 +5,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, Weak,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -13,8 +13,9 @@ use std::{
 use jiff::{Timestamp, ToSpan};
 use rw_link::{Backoff, EnrolmentFile, Identity, LinkError};
 use rw_proto::{
-    Answer, Command, HelpCommand, Hold, InputEvent, Letter, LookCommand, MediaPacket, MessageId,
-    PublicKey, Refusal, Reply, Role, StudentStatus, TalkCommand, WallOptions,
+    Answer, Capabilities, Command, HelpCommand, Hold, InputEvent, Letter, LookCommand, MediaPacket,
+    MessageId, PublicKey, Refusal, Reply, Role, ShareCommand, ShareEvent, StreamId, StudentStatus,
+    TalkCommand, WallOptions,
 };
 use rw_store::{ActionWriter, LoggedAction, SettingsFile, StoreError};
 use tokio::{
@@ -26,13 +27,19 @@ use tokio::{
 };
 
 use crate::{
-    ConsoleSettings, Enrolment, KnownPc,
+    ConsoleSettings, Enrolment, KnownPc, Seat, ShareLook, ShareSource, Sharing,
     session::{self, Session},
+    share::Show,
 };
 
 const DIAL_LIMIT: Duration = Duration::from_secs(5);
 const UNPROVEN_LIMIT: usize = 32;
 const CLOSE_LIMIT: Duration = Duration::from_secs(5);
+/// Streams with this number or a higher one are for the class, not for the teacher.
+const FIRST_SHARE: u32 = 1_000;
+/// Others often join at the same moment, and one complete picture does for all.
+const GATHER: Duration = Duration::from_millis(50);
+const ASK_AGAIN: Duration = Duration::from_secs(1);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConsoleError {
@@ -117,6 +124,14 @@ pub enum ConsoleEvent {
         action: &'static str,
         reason: String,
     },
+    /// Someone joined or left the shared screen, or it ended.
+    /// [`ConsoleHandle::sharing`] says how things stand.
+    ShareChanged,
+    /// What the student who may use the teacher's screen does there.
+    SharedInput {
+        pc: PublicKey,
+        event: InputEvent,
+    },
     /// A PC tried to connect but isn't enrolled with this console.
     Refused {
         name: String,
@@ -162,6 +177,9 @@ pub(crate) struct Shared {
     /// so it is asked for again as well.
     holds: Mutex<HashMap<PublicKey, Hold>>,
     letters: Mutex<HashMap<PublicKey, Letters>>,
+    /// The screen that is on show. There is only one at a time.
+    share: Mutex<Option<Show>>,
+    next_share: AtomicU32,
     dialling: Mutex<HashMap<PublicKey, AbortHandle>>,
     listening: Mutex<Option<(SocketAddr, AbortHandle)>>,
     /// Set before the lists above are emptied, and checked while they are locked.
@@ -224,6 +242,158 @@ impl Shared {
             self.send(pc, &Command::Talk(TalkCommand::Send(letter.clone())));
         }
         drop(letters);
+    }
+
+    /// The same for the screen on show, whether this PC watches it or it is its own.
+    pub(crate) fn ask_for_share(self: &Arc<Self>, pc: &PublicKey) {
+        let mut share = lock(&self.share);
+        let Some(show) = share.as_mut() else { return };
+        if show.source.student() == Some(*pc) {
+            show.relay.codec = None;
+            self.ask_for_class_view(show);
+        }
+        if show.audience.seat(pc).is_some_and(|seat| seat != Seat::Closed) {
+            self.show_to(pc, show);
+        }
+    }
+
+    /// Asks the student whose screen is on show for its pictures, unless they come
+    /// in the right form already.
+    fn ask_for_class_view(self: &Arc<Self>, show: &mut Show) {
+        let ShareSource::Student { pc, monitor, .. } = show.source else { return };
+        let Some(can) = self.sessions().get(&pc).map(Session::capabilities) else { return };
+        let codec = show.best_codec(can);
+        if show.relay.codec.replace(codec) != Some(codec) {
+            self.send(&pc, &Command::Look(LookCommand::OpenView(show.view(monitor, codec))));
+        }
+    }
+
+    fn show_to(self: &Arc<Self>, pc: &PublicKey, show: &Show) {
+        let Some(session) = self.sessions().get(pc).cloned() else { return };
+        let command = Command::Share(ShareCommand::Show(show.options(pc)));
+        let submitted = session.submit(&command);
+        let (shared, audience, pc) = (Arc::clone(self), show.audience.clone(), *pc);
+        self.runtime.spawn(async move {
+            let result = session.finish(&shared, submitted).await;
+            match &result {
+                Ok(_) => {
+                    audience.take_seat(&pc, session.id(), session.link(), session.capabilities());
+                    if let Some(show) = lock(&shared.share).as_mut() {
+                        shared.ask_for_class_view(show);
+                    }
+                    shared.catch_up();
+                }
+                // It is asked again when it's back.
+                Err(RequestError::Offline) => {}
+                Err(_) => {
+                    audience.set_seat(&pc, Seat::Refused);
+                }
+            }
+            shared.answered(&pc, &command, &result);
+            shared.emit(ConsoleEvent::ShareChanged);
+        });
+    }
+
+    /// Passes a picture on if it is for the class, and returns it if it isn't.
+    pub(crate) fn pass_on(
+        self: &Arc<Self>,
+        pc: &PublicKey,
+        packet: MediaPacket,
+    ) -> Option<MediaPacket> {
+        if packet.stream.0 < FIRST_SHARE {
+            return Some(packet);
+        }
+        let is_behind = lock(&self.share)
+            .as_mut()
+            .filter(|show| show.stream == packet.stream && show.source.student() == Some(*pc))
+            .is_some_and(|show| show.pass_on(packet));
+        if is_behind {
+            self.catch_up();
+        }
+        None
+    }
+
+    /// Asks the student whose screen is on show for a complete picture, until
+    /// nobody is out of step any more. For this PC's own screen, its capturing
+    /// thread sees to that.
+    fn catch_up(self: &Arc<Self>) {
+        let stream = {
+            let mut share = lock(&self.share);
+            let Some(show) = share.as_mut() else { return };
+            let is_theirs = show.source.student().is_some();
+            if !is_theirs || std::mem::replace(&mut show.relay.catching_up, true) {
+                return;
+            }
+            show.stream
+        };
+        let shared = Arc::downgrade(self);
+        self.runtime.spawn(async move {
+            let mut pause = GATHER;
+            loop {
+                tokio::time::sleep(pause).await;
+                let Some(shared) = shared.upgrade() else { return };
+                let mut share = lock(&shared.share);
+                let Some(show) = share.as_mut().filter(|show| show.stream == stream) else {
+                    return;
+                };
+                let source = show.source.student().filter(|_| show.audience.is_behind());
+                let Some(source) = source else {
+                    show.relay.catching_up = false;
+                    return;
+                };
+                shared.send(&source, &Command::Look(LookCommand::Refresh(stream)));
+                pause = ASK_AGAIN;
+            }
+        });
+    }
+
+    pub(crate) fn heard_about_share(self: &Arc<Self>, pc: &PublicKey, event: ShareEvent) {
+        let mut share = lock(&self.share);
+        let Some(show) = share.as_mut() else { return };
+        match event {
+            ShareEvent::Closed => {
+                if show.audience.set_seat(pc, Seat::Closed) {
+                    show.control = show.control.filter(|holder| holder != pc);
+                    self.emit(ConsoleEvent::ShareChanged);
+                }
+            }
+            ShareEvent::Refresh => {
+                show.audience.fell_behind(pc);
+                drop(share);
+                self.catch_up();
+            }
+            ShareEvent::Input(event) => {
+                if show.control == Some(*pc) {
+                    self.emit(ConsoleEvent::SharedInput { pc: *pc, event });
+                }
+            }
+        }
+    }
+
+    /// A connection has ended. `was_current` says that no newer one took over.
+    pub(crate) fn left_share(&self, pc: &PublicKey, connection: u64, was_current: bool) {
+        let mut share = lock(&self.share);
+        let Some(show) = share.as_mut() else { return };
+        if was_current && show.source.student() == Some(*pc) {
+            show.source_left();
+        }
+        if show.audience.leave(pc, connection) {
+            show.control = show.control.filter(|holder| holder != pc);
+            self.emit(ConsoleEvent::ShareChanged);
+        }
+    }
+
+    /// Takes a shared screen off the PCs that aren't getting another one.
+    fn end_share(self: &Arc<Self>, show: &Show, next: &[PublicKey]) {
+        for (pc, seat) in show.audience.seats() {
+            if seat != Seat::Closed && !next.contains(&pc) {
+                self.send(&pc, &Command::Share(ShareCommand::Stop));
+            }
+        }
+        show.audience.end();
+        if let Some(pc) = show.source.student() {
+            self.send(&pc, &Command::Look(LookCommand::CloseView(show.stream)));
+        }
     }
 
     /// Submits a command now and deals with the answer in the background.
@@ -370,6 +540,8 @@ impl Console {
             walls: Mutex::default(),
             holds: Mutex::default(),
             letters: Mutex::default(),
+            share: Mutex::default(),
+            next_share: AtomicU32::new(FIRST_SHARE),
             dialling: Mutex::default(),
             listening: Mutex::default(),
             closing: AtomicBool::new(false),
@@ -416,6 +588,10 @@ async fn released(whole: Weak<()>) {
 impl Drop for Console {
     fn drop(&mut self) {
         self.shared.closing.store(true, Ordering::Relaxed);
+        // This also ends the thread that captures the screen.
+        if let Some(show) = lock(&self.shared.share).take() {
+            show.audience.end();
+        }
         if let Some((_, task)) = lock(&self.shared.listening).take() {
             task.abort();
         }
@@ -559,6 +735,9 @@ impl ConsoleHandle {
         lock(&self.shared.walls).remove(pc);
         lock(&self.shared.holds).remove(pc);
         lock(&self.shared.letters).remove(pc);
+        if let Some(show) = &*lock(&self.shared.share) {
+            show.audience.remove(pc);
+        }
         self.shared.change(|settings| settings.pcs.retain(|known| known.key != *pc))?;
         self.shared.emit(ConsoleEvent::PcChanged(*pc));
         Ok(())
@@ -640,6 +819,79 @@ impl ConsoleHandle {
         theirs.withdrawn.push(id);
         self.shared.send(pc, &Command::Talk(TalkCommand::Withdraw(id)));
         drop(letters);
+    }
+
+    /// Shows a screen to students, in place of any other. PCs that are away get it
+    /// when they come back.
+    pub fn share(&self, source: ShareSource, to: &[PublicKey], look: ShareLook) -> io::Result<()> {
+        let stream = StreamId(self.shared.next_share.fetch_add(1, Ordering::Relaxed));
+        let mut share = lock(&self.shared.share);
+        if self.shared.is_closing() {
+            return Ok(());
+        }
+        let mut show = Show::new(source, look, to.iter().copied(), stream);
+        show.begin()?;
+        if let Some(old) = share.take() {
+            self.shared.end_share(&old, to);
+        }
+        self.shared.ask_for_class_view(&mut show);
+        for pc in show.audience.seats().keys() {
+            self.shared.show_to(pc, &show);
+        }
+        *share = Some(show);
+        self.shared.emit(ConsoleEvent::ShareChanged);
+        Ok(())
+    }
+
+    pub fn stop_sharing(&self) {
+        if let Some(show) = lock(&self.shared.share).take() {
+            self.shared.end_share(&show, &[]);
+            self.shared.emit(ConsoleEvent::ShareChanged);
+        }
+    }
+
+    pub fn sharing(&self) -> Option<Sharing> {
+        lock(&self.shared.share).as_ref().map(|show| Sharing {
+            source: show.source.clone(),
+            look: show.look,
+            seats: show.audience.seats(),
+            control: show.control,
+        })
+    }
+
+    /// Shows the screen to one more student, or again to one who has closed it.
+    pub fn share_with(&self, pc: &PublicKey) {
+        let share = lock(&self.shared.share);
+        let Some(show) = share.as_ref().filter(|show| show.source.student() != Some(*pc)) else {
+            return;
+        };
+        if show.audience.seat(pc) != Some(Seat::Watching) {
+            show.audience.add(*pc);
+            self.shared.show_to(pc, show);
+            self.shared.emit(ConsoleEvent::ShareChanged);
+        }
+    }
+
+    /// Lets one student use the teacher's screen, or nobody. What they do there
+    /// arrives as [`ConsoleEvent::SharedInput`].
+    pub fn share_control(&self, pc: Option<PublicKey>) {
+        let mut share = lock(&self.shared.share);
+        let Some(show) = share.as_mut().filter(|show| show.source.student().is_none()) else {
+            return;
+        };
+        let pc = pc.filter(|pc| show.audience.seat(pc) == Some(Seat::Watching));
+        let before = std::mem::replace(&mut show.control, pc);
+        if before != pc {
+            for changed in [before, pc].into_iter().flatten() {
+                self.shared.show_to(&changed, show);
+            }
+            self.shared.emit(ConsoleEvent::ShareChanged);
+        }
+    }
+
+    /// What a PC can do, while it is connected.
+    pub fn capabilities(&self, pc: &PublicKey) -> Option<Capabilities> {
+        self.shared.sessions().get(pc).map(Session::capabilities)
     }
 
     /// Passes on the teacher's mouse and keyboard. The PC ignores it unless it
