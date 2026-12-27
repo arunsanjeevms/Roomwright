@@ -90,3 +90,59 @@ pub fn monitors() -> Result<Vec<MonitorInfo>, CaptureError> {
     let _pixels = RealPixels::enter();
     monitors::list().map_err(CaptureError::Monitors)
 }
+
+impl Default for DesktopSource {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ScreenSource for DesktopSource {
+    fn monitors(&mut self) -> Result<Vec<MonitorInfo>, CaptureError> {
+        let _pixels = RealPixels::enter();
+        self.engine.monitors()
+    }
+
+    fn next_frame(
+        &mut self,
+        choice: MonitorChoice,
+        timeout: Duration,
+    ) -> Result<Grab, CaptureError> {
+        let _pixels = RealPixels::enter();
+        self.engine.next_frame(choice, timeout)
+    }
+}
+
+struct Windows {
+    guard: Guard,
+    try_duplication: bool,
+}
+
+impl Platform for Windows {
+    fn is_protected(&mut self) -> bool {
+        self.guard.is_protected()
+    }
+
+    fn monitors(&mut self) -> WindowsResult<Vec<MonitorInfo>> {
+        monitors::list()
+    }
+
+    fn open(&mut self, monitor: &MonitorInfo, failures: u32) -> WindowsResult<Box<dyn Capture>> {
+        if self.try_duplication && failures < DUPLICATION_TRIES {
+            match Duplication::open(monitor) {
+                Ok(capture) => return Ok(Box::new(capture)),
+                Err(error) if is_passing(&error) => return Err(error),
+                Err(error) => tracing::info!(monitor = monitor.name, %error, "no duplication"),
+            }
+        }
+        Ok(Box::new(GdiCapture::open(monitor)?))
+    }
+
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn sleep(&mut self, time: Duration) {
+        std::thread::sleep(time);
+    }
+}
