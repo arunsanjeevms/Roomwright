@@ -790,4 +790,43 @@ impl App {
         self.tick();
         self.update_walls();
     }
+
+    fn create_file(self: &Rc<Self>, role: i32, hours: i32) {
+        self.window.set_problem(SharedString::new());
+        let role = match role {
+            0 => Role::Viewer,
+            2 => Role::Admin,
+            _ => Role::Teacher,
+        };
+        let school = self.console.settings().school;
+        let stem = if school.trim().is_empty() { "Roomwright" } else { school.trim() };
+        let mailbox = self.mailbox.clone();
+        let done = move |path: Option<PathBuf>| {
+            if let Some(path) = path {
+                mailbox.post(move |app| app.write_file(&path, role, hours));
+            }
+        };
+        (self.around.ask_where)(format!("{}.rwenrol", file_name(stem)), Box::new(done));
+    }
+
+    fn write_file(&self, path: &Path, role: Role, hours: i32) {
+        let addresses = match self.console.listening() {
+            Some(address) => {
+                let own = (self.around.own_addresses)();
+                own.into_iter().map(|own| format!("{own}:{}", address.port())).collect()
+            }
+            None => Vec::new(),
+        };
+        let written = self
+            .console
+            .create_enrolment(role, hours.max(1) as u32, addresses)
+            .map_err(anyhow::Error::from)
+            .and_then(|file| Ok(std::fs::write(path, file.to_text()?)?));
+        match written {
+            Ok(()) => self.window.set_saved_to(path.display().to_string().into()),
+            Err(error) => {
+                self.window.set_problem(format!("The file could not be saved: {error}.").into());
+            }
+        }
+    }
 }
