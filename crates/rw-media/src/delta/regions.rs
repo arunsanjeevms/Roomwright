@@ -188,3 +188,55 @@ impl BlockBox {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Draws a map from text, where `#` is a changed block.
+    fn map(rows: &[&str]) -> ChangeMap {
+        ChangeMap {
+            columns: rows[0].len() as u32,
+            changed: rows.iter().flat_map(|row| row.bytes().map(|b| b == b'#')).collect(),
+        }
+    }
+
+    fn boxes(rows: &[&str]) -> Vec<(u32, u32, u32, u32)> {
+        let mut boxes: Vec<_> =
+            map(rows).boxes().iter().map(|b| (b.left, b.top, b.right, b.bottom)).collect();
+        boxes.sort_unstable();
+        boxes
+    }
+
+    #[test]
+    fn a_still_picture_has_no_changes() {
+        assert_eq!(boxes(&["....", "...."]), []);
+    }
+
+    #[test]
+    fn neighbours_become_one_rectangle() {
+        assert_eq!(boxes(&["......", ".###..", ".###..", "......"]), [(1, 1, 4, 3)]);
+        assert_eq!(boxes(&["##.##"]), [(0, 0, 5, 1)], "a small gap is cheaper to send");
+    }
+
+    #[test]
+    fn distant_changes_stay_apart() {
+        let corners = ["#..........", "...........", "..........#"];
+        assert_eq!(boxes(&corners), [(0, 0, 1, 1), (10, 2, 11, 3)]);
+    }
+
+    #[test]
+    fn a_moved_window_is_cut_where_it_saves_most() {
+        let moved = [
+            "########......",
+            "########......",
+            "########......",
+            "......########",
+            "......########",
+            "......########",
+        ];
+        assert_eq!(boxes(&moved), [(0, 0, 8, 3), (6, 3, 14, 6)]);
+    }
+}
