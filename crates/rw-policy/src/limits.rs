@@ -529,4 +529,65 @@ mod tests {
         assert_eq!(student.step(&limit, 100, false), countdown(0));
         assert_eq!(student.step(&limit, 10, true), countdown(30));
     }
+
+    #[test]
+    fn more_time_starts_everything_afresh() {
+        let mut student = Student::new();
+        while student.step(&limit(1, 10), 10, true) != ACT {}
+        assert_eq!(student.step(&limit(4, 10), 0, true), LimitStep::Warn);
+        while student.step(&limit(4, 10), 10, true) != ACT {}
+
+        student.clock.record(MONDAY + 1, student.now_ms, true);
+        let step = student.timer.step(&limit(3, 10), &student.clock, student.now_ms);
+        assert_eq!(step, LimitStep::Warn);
+    }
+
+    /// What one sample says: which date it is, how long after the last, active.
+    fn any_samples(days: std::ops::Range<i32>) -> impl Strategy<Value = Vec<(i32, u64, bool)>> {
+        prop::collection::vec((days, 0u64..70_000, any::<bool>()), 0..60)
+    }
+
+    proptest! {
+        #[test]
+        fn ordinary_days_are_counted_exactly(samples in any_samples(0..2)) {
+            let mut clock = UsageClock::default();
+            let (mut day, mut now_ms, mut was_active, mut expected) = (0, 0, false, 0);
+            for (days_later, gap_ms, is_active) in samples {
+                if was_active && gap_ms <= 60_000 {
+                    expected += gap_ms;
+                }
+                if days_later > 0 {
+                    expected = 0;
+                }
+                (day, now_ms, was_active) = (day + days_later, now_ms + gap_ms, is_active);
+                clock.record(day, now_ms, is_active);
+                prop_assert_eq!(clock.used(), Duration::from_millis(expected));
+            }
+        }
+
+        #[test]
+        fn only_moving_forward_lowers_the_count(samples in any_samples(0..20)) {
+            let mut clock = UsageClock::default();
+            let (mut now_ms, mut active_ms, mut before) = (0, 0, (0, Duration::ZERO));
+            for (day, gap_ms, is_active) in samples {
+                now_ms += gap_ms;
+                active_ms += if clock.is_active() { gap_ms } else { 0 };
+                clock.record(day, now_ms, is_active);
+                prop_assert!(day > before.0 || clock.used() >= before.1);
+                prop_assert!(clock.used() <= Duration::from_millis(active_ms));
+                before = (day, clock.used());
+            }
+        }
+
+        #[test]
+        fn the_action_comes_once_for_each_visit(
+            gaps in prop::collection::vec(0u64..=60, 0..60),
+            countdown_secs in 0u32..100,
+        ) {
+            let limit = limit(0, countdown_secs);
+            let mut student = Student::new();
+            let steps = gaps.iter().filter(|&&secs| student.step(&limit, secs, true) == ACT);
+            prop_assert!(steps.count() <= 1);
+        }
+    }
 }
