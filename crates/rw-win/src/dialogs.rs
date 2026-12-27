@@ -116,3 +116,23 @@ impl FileDialog {
         }
     }
 }
+
+/// COM on this thread, for as long as this value lives.
+struct Com;
+
+impl Com {
+    fn start() -> Result<Self, WinError> {
+        // SAFETY: balanced by CoUninitialize in `drop`, on the same thread.
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }
+            .ok()
+            .doing("starting COM")?;
+        Ok(Self)
+    }
+}
+
+impl Drop for Com {
+    fn drop(&mut self) {
+        // SAFETY: only exists after a successful CoInitializeEx on this thread.
+        unsafe { CoUninitialize() };
+    }
+}
