@@ -46,3 +46,10 @@ nothing.
 - **Windows could open the console partly below the edge of the screen.** It now opens
   in the middle, or maximised where there is too little room, and later comes back
   where it was.
+
+### Known to fail now and then
+
+`rw-media`: `a_resting_pointer_is_drawn_around_its_tip` failed once in a full run and
+then passed 29 times in a row, alone and beside the other tests. It draws one of
+Windows' own mouse pointers and counts the pixels that changed. The cause isn't known.
+The test now says which pointer it was, so that the next failure tells more.
