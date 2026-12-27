@@ -178,4 +178,14 @@ impl<W: ComponentHandle> Actor<'_, W> {
     pub fn wait(&self, time: Duration) {
         self.stage.wait(time);
     }
+
+    /// Draws the window as it looks right now.
+    pub fn picture(&self) -> Result<SharedPixelBuffer<Rgba8Pixel>, PlatformError> {
+        self.window.window().take_snapshot()
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+        save_png(path, &self.picture()?)?;
+        Ok(())
+    }
 }
