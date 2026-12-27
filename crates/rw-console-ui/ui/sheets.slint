@@ -1,0 +1,53 @@
+// The dialogs that open on top of the main window.
+
+import { AboutSlint, ScrollView, ListView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Fine, Heading, Glyph, Rule, PushButton, IconButton, Tone, TextField, CheckRow,
+    Segmented, Select, SliderBar, Field, Notice, Sheet
+} from "@rw/controls.slint";
+
+export enum SheetKind { none, add-pcs, rename, regroup, remove, settings, action-log, about, message }
+
+export struct FoundPc {
+    name: string,
+    address: string,
+}
+
+export struct LogRow {
+    time: string,
+    who: string,
+    pc: string,
+    action: string,
+    outcome: string,
+    failed: bool,
+}
+
+component Step {
+    in property <string> number;
+    in property <string> title;
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: 26px;
+                height: 26px;
+                border-radius: 13px;
+                background: Theme.blue-wash;
+                Words { text: root.number; color: Theme.blue; font-weight: 700; }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 8px;
+            alignment: start;
+            Words { min-height: 26px; text: root.title; font-weight: 600; wrap: word-wrap; }
+            @children
+        }
+    }
+}
