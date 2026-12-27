@@ -398,4 +398,68 @@ impl App {
             }
         }
     }
+
+    fn filter_changed(&self) {
+        let index = usize::try_from(self.window.get_group_filter()).unwrap_or(0);
+        let choice = index.checked_sub(1);
+        let filter = Filter {
+            group: choice.and_then(|index| self.group_choices.borrow().get(index).cloned()),
+            search: self.window.get_search().into(),
+            only_connected: self.window.get_only_connected(),
+        };
+        self.change_room(|room| room.set_filter(filter));
+        self.view_changed();
+    }
+
+    fn fit(&self) {
+        let tile = self.room.borrow().fit(&self.metrics());
+        self.window.set_tile(tile);
+        self.view_changed();
+    }
+
+    /// The board was scrolled, zoomed or laid out in another way.
+    fn view_changed(&self) {
+        let grid = self.window.get_grid();
+        self.change_room(|room| room.set_grid(grid));
+        let mailbox = self.mailbox.clone();
+        self.view_timer.start(TimerMode::SingleShot, VIEW_PAUSE, move || {
+            mailbox.post(|app| app.update_walls());
+        });
+    }
+
+    fn board_monitor(&self) -> MonitorChoice {
+        if self.console.settings().view.all_monitors {
+            MonitorChoice::All
+        } else {
+            MonitorChoice::Primary
+        }
+    }
+
+    /// Asks for pictures of the desks on screen, and only those.
+    fn update_walls(&self) {
+        let window = &self.window;
+        let at = self.metrics();
+        let hidden =
+            window.get_paused() || window.window().is_minimized() || window.get_desks_compact();
+        let mut wanted = HashMap::new();
+        if !hidden {
+            let options = wall_options(
+                &self.console.settings().view,
+                at.tile,
+                window.window().scale_factor(),
+            );
+            let room = self.room.borrow();
+            wanted.extend(room.in_view(&at).into_iter().map(|key| (key, options)));
+        }
+        let mut walls = self.walls.borrow_mut();
+        for key in walls.keys().filter(|key| !wanted.contains_key(key)) {
+            self.console.set_wall(key, None);
+        }
+        for (key, options) in &wanted {
+            if walls.get(key) != Some(options) {
+                self.console.set_wall(key, Some(*options));
+            }
+        }
+        *walls = wanted;
+    }
 }
