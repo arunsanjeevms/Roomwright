@@ -13,7 +13,7 @@ use rw_proto::{
     Answer, Command, HelpCommand, Hold, InputEvent, KeyStep, Letter, LetterKind, MessageId,
     Modifiers, MonitorChoice, Refusal, Reply, Role, TalkCommand,
 };
-use rw_student::{Pressed, StudentAction};
+use rw_student::{Pressed, Scene, StudentAction};
 
 fn locked() -> Hold {
     Hold { lock_input: true, eyes_up: None }
@@ -70,9 +70,10 @@ async fn a_hold_comes_back_after_a_dropout_and_a_release_does_not() {
         ("Ms Okonkwo", "Look at the board, please")
     );
 
-    let mut scenes = student.pc.watch_scene();
+    student.pc.forget_shown();
     teacher.handle.reconnect();
-    scenes.wait_for(|scene| scene.eyes_up.is_none()).await.unwrap();
+    let was_free = || student.pc.has_shown(|scene| scene.eyes_up.is_none());
+    eventually("the screen is free meanwhile", was_free).await;
     eventually("the cover is back", || student.pc.scene().eyes_up.is_some()).await;
     assert!(student.pc.is_locked());
 
@@ -196,13 +197,15 @@ async fn a_message_that_stays_comes_back_after_a_dropout() {
     let (teacher, student, key) = connected(Role::Teacher).await;
     teacher.handle.send_letter(&key, standing(5)).await.unwrap();
     assert!(student.pc.is_locked());
-    let mut scenes = student.pc.watch_scene();
+    student.pc.forget_shown();
     teacher.handle.reconnect();
     // Nobody holds the student up while the teacher is away.
-    scenes.wait_for(|scene| scene.letters[0].can_close && scene.locked_by.is_none()).await.unwrap();
+    let lets_go = |scene: &Scene| scene.letters[0].can_close && scene.locked_by.is_none();
+    eventually("the student can work meanwhile", || student.pc.has_shown(lets_go)).await;
     // It is back even if they have closed it in the meantime.
     student.desk.student(StudentAction::Close(MessageId(5)));
-    scenes.wait_for(|scene| scene.letters.len() == 1 && !scene.letters[0].can_close).await.unwrap();
+    let stays = |scene: Scene| scene.letters.len() == 1 && !scene.letters[0].can_close;
+    eventually("it is back", || stays(student.pc.scene())).await;
     eventually("the keyboard rests again", || student.pc.is_locked()).await;
 
     // Taking it away works even while the connection is breaking.
@@ -280,9 +283,10 @@ async fn the_teacher_hears_of_failures_and_the_log_keeps_the_words() {
 async fn an_answer_given_during_a_dropout_still_arrives() {
     let (mut teacher, student, key) = connected(Role::Teacher).await;
     teacher.handle.request(&key, question(8)).await.unwrap();
-    let mut scenes = student.pc.watch_scene();
+    student.pc.forget_shown();
     teacher.handle.reconnect();
-    scenes.wait_for(|scene| scene.watching.connected.is_empty()).await.unwrap();
+    let was_alone = || student.pc.has_shown(|scene| scene.watching.connected.is_empty());
+    eventually("the connection is gone", was_alone).await;
     let answer = Answer { choices: vec![0], text: String::new() };
     student.desk.student(StudentAction::Answer { id: MessageId(8), answer: answer.clone() });
     let expected = ConsoleEvent::Answered { pc: key, id: MessageId(8), answer };
