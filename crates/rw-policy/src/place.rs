@@ -134,3 +134,21 @@ fn host_covers(site: &Host<String>, host: &Host<String>) -> bool {
         _ => site == host,
     }
 }
+
+/// The steps a server takes to find a path. Escapes are decoded before the path
+/// is split, and dots are followed after, because `/%67ames`, `//Games` and
+/// `/x%2F../games` can all lead to `/games`.
+fn steps(path: &str) -> Vec<String> {
+    let path = percent_decode_str(path).decode_utf8_lossy().to_lowercase();
+    let mut steps = Vec::new();
+    for step in path.split(['/', '\\']) {
+        match step {
+            "" | "." => {}
+            ".." => {
+                steps.pop();
+            }
+            step => steps.push(step.to_owned()),
+        }
+    }
+    steps
+}
