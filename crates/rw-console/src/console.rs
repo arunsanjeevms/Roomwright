@@ -45,3 +45,39 @@ pub enum ConsoleError {
     #[error("this enrolment period is not valid")]
     BadPeriod,
 }
+
+impl ConsoleError {
+    /// Whether another program, usually a second console, has the data open.
+    pub fn is_in_use(&self) -> bool {
+        matches!(self, Self::Store(error) if error.is_in_use())
+    }
+}
+
+/// Why a request to a PC got no useful answer.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum RequestError {
+    #[error("this PC is not connected")]
+    Offline,
+    #[error("the PC did not answer in time")]
+    TimedOut,
+    #[error("{0}")]
+    Refused(#[from] Refusal),
+}
+
+/// Why a PC could not be added.
+#[derive(Debug, thiserror::Error)]
+pub enum AddError {
+    #[error(transparent)]
+    Unreachable(#[from] LinkError),
+    #[error("that PC is not enrolled with this console")]
+    NotEnrolled,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LinkState {
+    #[default]
+    Offline,
+    Online,
+    /// The PC runs a version this console can't talk to.
+    Incompatible,
+}
