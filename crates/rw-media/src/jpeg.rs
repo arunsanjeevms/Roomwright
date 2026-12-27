@@ -140,4 +140,53 @@ mod tests {
         let sizes = [95, 75, 50, 20].map(|quality| encode(&frame, quality).unwrap().len());
         assert!(sizes.is_sorted_by(|a, b| a > b), "{sizes:?}");
     }
+
+    #[test]
+    fn quality_outside_the_range_is_clamped() {
+        let frame = sample(64, 64);
+        assert_eq!(encode(&frame, 0).unwrap(), encode(&frame, 1).unwrap());
+        assert_eq!(encode(&frame, 255).unwrap(), encode(&frame, 100).unwrap());
+    }
+
+    #[test]
+    fn frames_that_cannot_be_encoded_are_refused() {
+        let broken = Frame { width: 9, height: 9, pixels: vec![0; 5] };
+        assert!(matches!(encode(&broken, 50), Err(MediaError::BadFrame { .. })));
+        let wide = Frame::filled(65_536, 1, [0; 4]).unwrap();
+        assert!(matches!(encode(&wide, 50), Err(MediaError::TooLarge { .. })));
+    }
+
+    #[test]
+    fn the_pixel_limit_is_exact() {
+        let jpeg = encode(&sample(40, 30), 50).unwrap();
+        assert!(decode(&jpeg, 1200).is_ok());
+        assert!(matches!(decode(&jpeg, 1199), Err(MediaError::TooLarge { width: 40, height: 30 })));
+    }
+
+    /// Finds the frame header, where a JPEG states its size.
+    fn frame_header(jpeg: &[u8]) -> usize {
+        jpeg.windows(2).position(|pair| pair == [0xFF, 0xC0]).expect("a baseline JPEG")
+    }
+
+    #[test]
+    fn a_claimed_size_is_refused_before_it_is_believed() {
+        let mut jpeg = encode(&sample(40, 30), 50).unwrap().to_vec();
+        let sof = frame_header(&jpeg);
+        jpeg[sof + 5..sof + 9].copy_from_slice(&[0xFF; 4]);
+        assert!(matches!(
+            decode(&jpeg, PLENTY),
+            Err(MediaError::TooLarge { width: 65_535, height: 65_535 })
+        ));
+    }
+
+    #[test]
+    fn a_height_given_after_the_pixels_is_refused() {
+        let mut jpeg = encode(&sample(40, 30), 50).unwrap().to_vec();
+        let sof = frame_header(&jpeg);
+        jpeg[sof + 5..sof + 7].copy_from_slice(&[0, 0]);
+        // The marker that supplies the missing height goes before the end marker.
+        let end = jpeg.len() - 2;
+        jpeg.splice(end..end, [0xFF, 0xDC, 0x00, 0x04, 0xFF, 0xFF]);
+        assert!(matches!(decode(&jpeg, PLENTY), Err(MediaError::UnexpectedJpeg)));
+    }
 }
