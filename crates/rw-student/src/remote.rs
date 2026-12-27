@@ -418,4 +418,70 @@ impl Board {
         }
         true
     }
+
+    fn welcome(&mut self, agent: Agent) {
+        self.farewell();
+        self.number += 1;
+        let number = self.number;
+        let Agent { from, mut to, gone } = agent;
+        let (out, mut waiting) = mpsc::unbounded_channel::<ToAgent>();
+        let writer = tokio::spawn(async move {
+            while let Some(message) = waiting.recv().await {
+                if write(&mut to, &message).await.is_err() {
+                    return;
+                }
+            }
+        });
+        let (reports, unwanted) = (self.reports.clone(), gone.clone());
+        let reader = tokio::spawn(async move {
+            let mut from = BufReader::new(from);
+            loop {
+                let report = tokio::select! {
+                    report = read(&mut from) => report.unwrap_or_else(|error| {
+                        tracing::warn!(%error, "the agent could not be understood");
+                        None
+                    }),
+                    // Whoever brought this agent no longer wants it.
+                    () = unwanted.closed() => None,
+                };
+                let is_end = report.is_none();
+                if reports.send((number, report)).await.is_err() || is_end {
+                    return;
+                }
+            }
+        });
+        self.agent = Some(Connected { out, tasks: [reader, writer], _gone: gone });
+
+        // Catch up with everything the consoles have asked for so far.
+        let mut again: Vec<(SessionId, Command)> = Vec::new();
+        let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
+        for session in sessions {
+            // A fresh delivery, so that room promised to the old agent isn't
+            // counted twice.
+            let Some(port) = self.sessions.get(&session).map(|known| Arc::clone(&known.port))
+            else {
+                continue;
+            };
+            let (pictures, delivery) = self.delivery(session, &port);
+            let Some(known) = self.sessions.get_mut(&session) else {
+                continue;
+            };
+            known.pictures = pictures;
+            std::mem::replace(&mut known.delivery, delivery).abort();
+            let viewer = known.viewer.clone();
+            again.extend(known.wall.map(|o| (session, Command::Look(LookCommand::WatchWall(o)))));
+            again.extend(
+                known.views.values().map(|o| (session, Command::Look(LookCommand::OpenView(*o)))),
+            );
+            if !known.hold.is_nothing() {
+                let hold = HelpCommand::Hold(known.hold.clone());
+                again.push((session, Command::Help(hold)));
+            }
+            self.tell(ToAgent::Attach { session, viewer });
+        }
+        for (session, command) in again {
+            let (reply, _) = tokio::sync::oneshot::channel();
+            self.run(session, command, reply);
+        }
+    }
 }
