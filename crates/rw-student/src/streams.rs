@@ -102,3 +102,44 @@ impl Hub {
         self.pace.set(interval.clamp(FASTEST, SLOWEST));
     }
 }
+
+fn capture_loop(
+    platform: &dyn Platform,
+    choice: MonitorChoice,
+    publish: &watch::Sender<Shot>,
+    pace: &Pace,
+) {
+    let mut source: Option<Box<dyn ScreenSource>> = None;
+    while !publish.is_closed() {
+        let began = Instant::now();
+        let grabbed = match &mut source {
+            Some(open) => open.next_frame(choice, Duration::from_millis(50)),
+            None => match platform.open_screen() {
+                Ok(open) => {
+                    source = Some(open);
+                    continue;
+                }
+                Err(error) => Err(error),
+            },
+        };
+        match grabbed {
+            Ok(Grab::Frame(frame)) => publish_new(publish, Content::Picture(Arc::new(frame))),
+            Ok(Grab::Unchanged) => {}
+            Ok(Grab::Blocked(state)) => publish_state(publish, state),
+            Err(error) => {
+                tracing::debug!(%error, "capture failed; retrying");
+                source = None;
+                publish_state(publish, ScreenState::Unavailable);
+                thread::sleep(RETRY);
+            }
+        }
+        pace.wait(began);
+    }
+}
+
+fn publish_new(publish: &watch::Sender<Shot>, content: Content) {
+    publish.send_modify(|shot| {
+        shot.number += 1;
+        shot.content = content;
+    });
+}
