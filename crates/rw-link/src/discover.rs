@@ -161,3 +161,54 @@ pub fn parse_range(text: &str) -> Option<Vec<IpAddr>> {
     (count < MOST_ADDRESSES)
         .then(|| (first..=last).map(|address| Ipv4Addr::from(address).into()).collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CONSOLE: PublicKey = PublicKey([7; 32]);
+    const SHORT: Duration = Duration::from_millis(300);
+
+    async fn pc(name: &str, port: u16, enrolled_with: PublicKey) -> SocketAddr {
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let address = socket.local_addr().unwrap();
+        tokio::spawn(answer(socket, name.to_owned(), port, move |key| *key == enrolled_with));
+        address
+    }
+
+    #[tokio::test]
+    async fn only_pcs_enrolled_with_this_console_answer() {
+        let targets = [
+            pc("LAB-01", 47800, CONSOLE).await,
+            pc("LAB-02", 47801, PublicKey([8; 32])).await,
+            pc(&"é".repeat(60), 47802, CONSOLE).await,
+        ];
+        let found = search(&CONSOLE, &targets, SHORT).await.unwrap();
+        let seen: Vec<_> = found.iter().map(|pc| (pc.name.clone(), pc.address.port())).collect();
+        assert_eq!(seen, [("LAB-01".to_owned(), 47800), ("é".repeat(32), 47802)]);
+    }
+
+    #[tokio::test]
+    async fn malformed_questions_get_no_answer() {
+        let target = pc("LAB-01", 47800, CONSOLE).await;
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let mut good = [0; QUESTION_LEN];
+        good[..8].copy_from_slice(QUESTION);
+        good[24..56].copy_from_slice(&CONSOLE.0);
+        let mut wrong = good;
+        wrong[0] = b'X';
+        let (short, long) = (good[..60].to_vec(), [&good[..], &[0]].concat());
+        for bytes in [&short[..], &long, &wrong, &[]] {
+            socket.send_to(bytes, target).await.unwrap();
+        }
+        let mut buffer = [0; 200];
+        let end = Instant::now() + SHORT;
+        assert!(timeout_at(end, socket.recv_from(&mut buffer)).await.is_err());
+
+        // The same question in the right form does get one, no longer than itself.
+        socket.send_to(&good, target).await.unwrap();
+        let end = Instant::now() + Duration::from_secs(5);
+        let (length, _) = timeout_at(end, socket.recv_from(&mut buffer)).await.unwrap().unwrap();
+        assert!(length <= QUESTION_LEN);
+    }
+}
