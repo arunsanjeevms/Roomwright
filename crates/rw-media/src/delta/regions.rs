@@ -146,3 +146,45 @@ fn mark_blocks(old: &[u8], new: &[u8], changed: &mut [bool]) {
         *changed |= old != new;
     }
 }
+
+/// A rectangle of blocks. `right` and `bottom` are not included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BlockBox {
+    left: u32,
+    top: u32,
+    right: u32,
+    bottom: u32,
+}
+
+impl BlockBox {
+    fn columns(self) -> std::ops::Range<u32> {
+        self.left..self.right
+    }
+
+    fn rows(self) -> std::ops::Range<u32> {
+        self.top..self.bottom
+    }
+
+    fn size(self) -> u32 {
+        (self.right - self.left) * (self.bottom - self.top)
+    }
+
+    fn cut_across(self, column: u32) -> [Self; 2] {
+        [Self { right: column, ..self }, Self { left: column, ..self }]
+    }
+
+    fn cut_down(self, row: u32) -> [Self; 2] {
+        [Self { bottom: row, ..self }, Self { top: row, ..self }]
+    }
+
+    /// Blocks along the right and bottom edges can hang over the picture.
+    fn to_area(self, frame: &Frame) -> Area {
+        let (x, y) = (self.left * BLOCK, self.top * BLOCK);
+        Area {
+            x,
+            y,
+            width: (self.right * BLOCK).min(frame.width) - x,
+            height: (self.bottom * BLOCK).min(frame.height) - y,
+        }
+    }
+}
