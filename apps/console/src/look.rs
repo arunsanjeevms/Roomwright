@@ -224,4 +224,16 @@ impl Look {
             *self.monitors.borrow_mut() = names;
         }
     }
+
+    /// Once a second: how fast pictures arrive.
+    pub fn tick(&self) {
+        let pictures = self.pictures.replace(0);
+        let (width, height) = self.size.get();
+        self.window.set_rate(match pictures {
+            _ if !self.has_picture.get() => SharedString::new(),
+            0 => format!("Nothing is changing · {width} × {height}").into(),
+            1 => format!("1 picture a second · {width} × {height}").into(),
+            many => format!("{many} pictures a second · {width} × {height}").into(),
+        });
+    }
 }
