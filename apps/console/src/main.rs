@@ -21,6 +21,7 @@ use rw_console::{Console, ConsoleConfig};
 use rw_link::Identity;
 use rw_student::DEFAULT_PORT;
 use rw_win::{
+    closing,
     dialogs::{self, FileDialog, Pick},
     folders, network,
     secrets::{Scope, SecretFile},
@@ -29,6 +30,9 @@ use rw_win::{
 use slint::{CloseRequestResponse, ComponentHandle};
 use tempfile::TempDir;
 use zeroize::Zeroizing;
+
+/// The windows are gone by then, so nobody could tell that the program still runs.
+const LONGEST_FAREWELL: Duration = Duration::from_secs(10);
 
 thread_local! {
     static CURRENT: RefCell<Weak<App>> = const { RefCell::new(Weak::new()) };
@@ -89,6 +93,10 @@ fn run() -> anyhow::Result<()> {
         false => None,
     };
 
+    slint::BackendSelector::new().select()?;
+    if !closing::protect_event_loop() {
+        tracing::warn!("the event loop could not be protected");
+    }
     let app = App::start(
         handle,
         events,
@@ -111,6 +119,7 @@ fn run() -> anyhow::Result<()> {
     app.window().show()?;
     slint::run_event_loop_until_quit()?;
 
+    end_within(LONGEST_FAREWELL);
     CURRENT.set(Weak::new());
     drop(app);
     if let Some(class) = class {
@@ -119,6 +128,16 @@ fn run() -> anyhow::Result<()> {
     runtime.block_on(console.stop());
     runtime.shutdown_timeout(Duration::from_secs(1));
     Ok(())
+}
+
+/// Ends the program at the latest after this time. Settings and the action log are
+/// written as things happen, so nothing is lost.
+fn end_within(limit: Duration) {
+    std::thread::spawn(move || {
+        std::thread::sleep(limit);
+        tracing::error!("saying goodbye to the student PCs took too long");
+        std::process::exit(1);
+    });
 }
 
 /// Usually this user's own folder. `--folder <path>` uses another one, to try
