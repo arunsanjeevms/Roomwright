@@ -123,3 +123,19 @@ slint::slint! {
         }
     }
 }
+
+/// Draws one simulated screen and hands it over as a picture.
+pub fn draw(
+    stage: &Stage,
+    kind: Kind,
+    heading: &str,
+    variant: i32,
+) -> Result<Image, PlatformError> {
+    let screen = Screen::new()?;
+    screen.set_kind(kind);
+    screen.set_heading(heading.into());
+    screen.set_variant(variant);
+    let picture = stage.show(&screen, 960.0, 600.0, 0.667)?.picture()?;
+    screen.hide()?;
+    Ok(Image::from_rgba8(picture))
+}
