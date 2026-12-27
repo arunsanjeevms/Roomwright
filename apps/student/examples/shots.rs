@@ -18,3 +18,57 @@ impl Placement for NoScreen {
     fn banner(&self, _window: &ui::BannerWindow) {}
     fn cover(&self, _window: &ui::EyesUpWindow, _monitor: usize) {}
 }
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let folder = PathBuf::from(std::env::args().nth(1).ok_or("which folder?")?);
+    let stage = Stage::set_up()?;
+    let inbox = SceneInbox::new(|| ());
+    let windows: Rc<StudentWindows> =
+        StudentWindows::new("LAB-07", inbox.clone(), Box::new(NoScreen), Box::new(|_| ()))?;
+    let show = |change: &dyn Fn(&mut Scene)| {
+        let mut scene = Scene::default();
+        scene.watching.connected = vec!["Mr Lind".into(), "Ms Okonkwo".into()];
+        scene.watching.on_wall = vec!["Mr Lind".into(), "Ms Okonkwo".into()];
+        change(&mut scene);
+        inbox.put(scene);
+        windows.update();
+    };
+    let letter = |text: &str, kind| Received {
+        from: "Ms Okonkwo".into(),
+        can_close: true,
+        letter: Letter { id: MessageId(text.len() as u64), text: text.into(), kind },
+    };
+    for (scheme, theme) in [(ColorScheme::Light, "light"), (ColorScheme::Dark, "dark")] {
+        ui::Theme::get(windows.panel()).invoke_choose(scheme);
+        ui::Theme::get(windows.banner()).invoke_choose(scheme);
+        ui::Theme::get(windows.letter()).invoke_choose(scheme);
+        let file = |name: &str| folder.join(format!("student-{name}-{theme}.png"));
+
+        show(&|scene| scene.watching.close_up = vec!["Ms Okonkwo".into()]);
+        stage.show(windows.panel(), 400.0, 440.0, 1.0)?.save(&file("panel"))?;
+        stage.show(windows.banner(), 344.0, 38.0, 1.0)?.save(&file("banner-looking"))?;
+        show(&|scene| scene.locked_by = Some("Ms Okonkwo".into()));
+        stage.show(windows.banner(), 400.0, 38.0, 1.0)?.save(&file("banner-locked"))?;
+
+        let message = LetterKind::Message { keep_open: false, lock_input: false };
+        let text = "Five more minutes. Save your map as Rivers and your name.";
+        show(&|scene| scene.letters = vec![letter(text, message.clone())]);
+        let height = windows.letter().window().size().height as f32;
+        stage.show(windows.letter(), 480.0, height.max(210.0), 1.0)?.save(&file("message"))?;
+        let choices = ["Evaporation", "Condensation", "Precipitation"].map(String::from).to_vec();
+        let question = LetterKind::Question { choices, several: false, own_words: true };
+        show(&|scene| {
+            scene.letters = vec![letter("Which step makes clouds?", question.clone())];
+        });
+        windows.letter().invoke_pick(1);
+        stage.show(windows.letter(), 480.0, 460.0, 1.0)?.save(&file("question"))?;
+    }
+    show(&|scene| {
+        scene.eyes_up =
+            Some(EyesUp { from: "Ms Okonkwo".into(), text: "Look at the globe, please".into() });
+    });
+    for cover in windows.covers() {
+        stage.show(&cover, 1280.0, 720.0, 1.0)?.save(&folder.join("student-eyes-up.png"))?;
+    }
+    Ok(())
+}
