@@ -1,0 +1,37 @@
+// One student's screen, large.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Fine, Heading, Glyph, Rule, IconButton, PushButton, Segmented, Select } from "@rw/controls.slint";
+import { DeskState, States } from "types.slint";
+
+export component LookWindow inherits Window {
+    in property <string> student;
+    in property <string> note;
+    in property <DeskState> state;
+    in property <image> picture;
+    in property <[string]> monitors;
+    in-out property <int> monitor;
+    in-out property <int> sharpness: 1;
+    in property <string> rate;
+    in property <bool> has-previous;
+    in property <bool> has-next;
+    in-out property <bool> actual-size;
+    callback previous;
+    callback next;
+    callback options-changed;
+    callback save-picture;
+
+    title: root.student + " – Roomwright";
+    icon: Icons.mark;
+    preferred-width: 1120px;
+    preferred-height: 760px;
+    min-width: 640px;
+    min-height: 420px;
+    background: Theme.sunken;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+
+    property <bool> has-picture: root.picture.width > 0 && root.state == DeskState.live;
+}
