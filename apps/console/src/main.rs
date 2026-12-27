@@ -17,17 +17,18 @@ use roomwright_console::{
     pictures::Pictures,
     practice::PracticeClass,
 };
-use rw_console::{Console, ConsoleConfig};
+use rw_console::{Console, ConsoleConfig, WindowPlace};
 use rw_link::Identity;
 use rw_student::DEFAULT_PORT;
 use rw_win::{
     closing,
     dialogs::{self, FileDialog, Pick},
     folders, network,
+    place::{Area, opening},
     secrets::{Scope, SecretFile},
     system,
 };
-use slint::{CloseRequestResponse, ComponentHandle};
+use slint::{CloseRequestResponse, ComponentHandle, PhysicalPosition, PhysicalSize};
 use tempfile::TempDir;
 use zeroize::Zeroizing;
 
@@ -178,6 +179,7 @@ fn start_log(folder: &Path) {
 
 fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
     Ok(Surroundings {
+        place_window: Box::new(place_window),
         ask_where: Box::new(|suggested_name, done| {
             let dialog = FileDialog {
                 pick: Pick::Save { suggested_name },
@@ -210,6 +212,25 @@ fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
         }),
         zone: TimeZone::system(),
     })
+}
+
+fn place_window(window: &slint::Window, usual: (f32, f32), before: Option<WindowPlace>) {
+    let area = before.map(|before| Area {
+        left: before.left,
+        top: before.top,
+        width: before.width as i32,
+        height: before.height as i32,
+    });
+    match opening(usual, area) {
+        Ok(opening) => {
+            let Area { left, top, width, height } = opening.area;
+            window.set_position(PhysicalPosition::new(left, top));
+            window.set_size(PhysicalSize::new(width as u32, height as u32));
+            let was_maximised = before.is_some_and(|before| before.maximised);
+            window.set_maximized(opening.maximised || was_maximised);
+        }
+        Err(error) => tracing::warn!(%error, "no place was found for a window"),
+    }
 }
 
 fn capital(text: &str) -> String {
