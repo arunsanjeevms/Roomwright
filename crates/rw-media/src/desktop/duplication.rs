@@ -165,3 +165,49 @@ impl Duplication {
         Ok(Shape::read(&info, &data))
     }
 }
+
+impl Capture for Duplication {
+    fn refresh(&mut self, wait: Duration) -> Result<bool> {
+        let Some((info, picture)) = self.acquire(wait)? else {
+            return Ok(false);
+        };
+        let pointer_changed = self.update_pointer(&info)?;
+        // Without a time, only the pointer changed, and the picture may even be
+        // blank if it is the first.
+        if info.LastPresentTime != 0 {
+            self.copy_picture(picture)?;
+            self.has_picture = true;
+            return Ok(true);
+        }
+        Ok(pointer_changed && self.has_picture)
+    }
+
+    fn draw_picture(&self, target: &mut Frame, at: (u32, u32)) -> Result<()> {
+        let (width, height) = self.size;
+        let mapped = Mapped::new(&self.context, &self.copy)?;
+        let pitch = mapped.memory.RowPitch as usize;
+        let length = pitch * (height as usize - 1) + width as usize * BYTES_PER_PIXEL;
+        // SAFETY: the memory holds `height` rows, and stays readable until `mapped`
+        // is dropped. The last row may end without padding.
+        let pixels = unsafe { std::slice::from_raw_parts(mapped.memory.pData.cast(), length) };
+        Image { pixels, pitch, width, height, turn: self.turn }.draw(target, at);
+        Ok(())
+    }
+
+    fn draw_pointer(&self, target: &mut Frame, (left, top): (u32, u32)) {
+        match (self.pointer_at, &self.pointer) {
+            (Place::Elsewhere, _) => {}
+            (Place::At(x, y), Some(shape)) => {
+                let at = (x.saturating_add_unsigned(left), y.saturating_add_unsigned(top));
+                shape.draw(target, at);
+            }
+            // Without this, a pointer that rests would be missing. A pointer can
+            // vanish at any moment, so failing to draw it means nothing.
+            _ => _ = self.draw_resting_pointer(target, (left, top)),
+        }
+    }
+
+    fn path(&self) -> CapturePath {
+        CapturePath::Duplication
+    }
+}
