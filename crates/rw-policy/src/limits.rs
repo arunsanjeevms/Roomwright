@@ -343,4 +343,47 @@ mod tests {
         clock.record(MONDAY, 9_000_000, true);
         assert_eq!(clock.used(), Duration::from_secs(60));
     }
+
+    #[test]
+    fn milliseconds_that_start_again_count_nothing() {
+        let mut clock = UsageClock::default();
+        clock.record(MONDAY, 50_000, true);
+        clock.record(MONDAY, 1_000, true);
+        assert_eq!(clock.used(), Duration::ZERO);
+        clock.record(MONDAY, 3_000, true);
+        assert_eq!(clock.used(), Duration::from_secs(2));
+    }
+
+    #[test]
+    fn the_count_survives_a_restart() {
+        let mut student = Student::new();
+        student.use_pc(MONDAY, 30);
+        student.restart();
+        assert_eq!(student.used(), 30);
+        assert!(!student.clock.is_active());
+        assert_eq!(student.use_pc(MONDAY, 5), 35);
+        student.restart();
+        assert_eq!(student.use_pc(MONDAY + 1, 5), 5);
+    }
+
+    #[test]
+    fn each_date_starts_at_zero() {
+        let mut student = Student::new();
+        assert_eq!(student.use_pc(MONDAY, 30), 30);
+        assert_eq!(student.use_pc(MONDAY + 1, 0), 0);
+        assert_eq!(student.use_pc(MONDAY + 1, 10), 10);
+        // After a weekend, and across a month of holidays.
+        assert_eq!(student.use_pc(MONDAY + 4, 1), 1);
+        assert_eq!(student.use_pc(MONDAY + 34, 2), 2);
+    }
+
+    #[test]
+    fn time_across_midnight_belongs_to_the_old_date() {
+        let mut clock = UsageClock::default();
+        clock.record(MONDAY, 0, true);
+        clock.record(MONDAY + 1, 40_000, true);
+        assert_eq!(clock.used(), Duration::ZERO);
+        clock.record(MONDAY, 40_000, true);
+        assert_eq!(clock.used(), Duration::from_secs(40));
+    }
 }
