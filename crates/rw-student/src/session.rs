@@ -121,6 +121,8 @@ async fn receive(
         }
         // The desk ignores this unless the console was given control.
         Ok(ToStudent::Input(event)) => shared.desk.input(session, event).await,
+        // The same goes for these, unless it was allowed to show a screen here.
+        Ok(ToStudent::Media(packet)) => shared.desk.picture(session, packet),
         Ok(ToStudent::Hello(_)) => {}
         Err(error) => tracing::warn!(%error, "ignored a message that could not be read"),
     }
