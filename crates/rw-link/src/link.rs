@@ -200,3 +200,49 @@ async fn read_loop(
     }
     CloseReason::Local
 }
+
+fn read_failure(error: &io::Error) -> CloseReason {
+    match error.kind() {
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset => CloseReason::PeerClosed,
+        io::ErrorKind::InvalidData => CloseReason::Corrupt,
+        kind => CloseReason::Network(kind),
+    }
+}
+
+async fn read_sealed(
+    reader: &mut (impl AsyncRead + Unpin),
+    sealed: &mut [u8],
+) -> io::Result<usize> {
+    let size = usize::from(reader.read_u16().await?);
+    let body = sealed.get_mut(..size).ok_or(io::ErrorKind::InvalidData)?;
+    reader.read_exact(body).await?;
+    Ok(size)
+}
+
+async fn write_loop(
+    mut writer: impl AsyncWrite + Unpin,
+    transport: &StatelessTransportState,
+    mut queues: [mpsc::Receiver<Outgoing>; 3],
+    options: LinkOptions,
+) -> CloseReason {
+    let mut active: [Option<Outgoing>; 3] = [None, None, None];
+    let mut chunk = Vec::with_capacity(MAX_CHUNK);
+    let mut wire = vec![0u8; 2 + MAX_SEALED];
+    for nonce in 0u64.. {
+        next_chunk(&mut queues, &mut active, &mut chunk, options.heartbeat).await;
+        let Ok(size) = transport.write_message(nonce, &chunk, &mut wire[2..]) else {
+            return CloseReason::Corrupt;
+        };
+        wire[..2].copy_from_slice(&(size as u16).to_be_bytes());
+        let write = async {
+            writer.write_all(&wire[..2 + size]).await?;
+            writer.flush().await
+        };
+        match timeout(options.silence_limit, write).await {
+            Err(_) => return CloseReason::Silent,
+            Ok(Err(error)) => return write_failure(&error),
+            Ok(Ok(())) => {}
+        }
+    }
+    CloseReason::Local
+}
