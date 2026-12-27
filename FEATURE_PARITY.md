@@ -31,3 +31,14 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | SEE-12 | PC name, signed-in user and connection state on every desk | 2 | Tested | [room tests](apps/console/src/room_tests.rs), [interface tests](apps/console/tests/interface.rs) |
 | SEE-13 | Follow whoever is signed in when users switch | 2 | Tested | [agent tests](crates/rw-console/tests/agent.rs) |
 | SEE-14 | Student cameras beside their screens | 8 | Planned | Differs: The student switches the camera on. The console can ask, never start it. Off unless allowed at install |
+
+## Help a student
+
+| ID | Feature | Milestone | Status | Evidence and notes |
+|---|---|---|---|---|
+| HLP-01 | Full view with quality and scaling options | 3 | Tested | [interface tests](apps/console/tests/interface.rs) |
+| HLP-02 | Remote keyboard and mouse | 3 | Built | Both sides work in the [help tests](crates/rw-console/tests/help.rs). The console's buttons come next |
+| HLP-03 | Lock the student's own keyboard and mouse | 3 | Built | Both sides work in the [help tests](crates/rw-console/tests/help.rs), and the lock ends with the connection. The console's buttons come next |
+| HLP-04 | Blank the student's screen ("eyes up"), with your own text | 3 | Built | Both sides work in the [help tests](crates/rw-console/tests/help.rs). The console's buttons come next |
+| HLP-05 | Shared clipboard | 3 | Built | Differs: off until the teacher turns it on for that session. [help tests](crates/rw-console/tests/help.rs). The console's buttons come next |
+| HLP-06 | Send key combinations and saved key sequences | 3 | Built | Ctrl+Alt+Del only where Windows policy already allows it. [help tests](crates/rw-console/tests/help.rs). The console's buttons come next |
