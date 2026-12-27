@@ -232,3 +232,34 @@ async fn listen(shared: Arc<Shared>, listener: TcpListener) {
         }
     }
 }
+
+/// Stays connected to a console that can't reach this PC by itself.
+async fn keep_dialling(shared: Arc<Shared>, console: EnrolledConsole) {
+    let mut backoff = Backoff::default();
+    loop {
+        // The console may have connected to us in the meantime.
+        if let Some(current) = shared.current(&console.key) {
+            current.closed().await;
+        }
+        for address in &console.addresses {
+            let Ok(Ok(stream)) = timeout(DIAL_LIMIT, TcpStream::connect(address.as_str())).await
+            else {
+                continue;
+            };
+            let _ = stream.set_nodelay(true);
+            match rw_link::connect(stream, &shared.identity, Some(&console.key)).await {
+                Ok(secured) => {
+                    // Read it again: the token may have been used since we started.
+                    let Some(console) = shared.settings().console(&console.key).cloned() else {
+                        return;
+                    };
+                    backoff.reset();
+                    session::serve(Arc::clone(&shared), secured, console).await;
+                    break;
+                }
+                Err(error) => tracing::warn!(%error, address, "could not reach the console"),
+            }
+        }
+        tokio::time::sleep(backoff.next_delay()).await;
+    }
+}
