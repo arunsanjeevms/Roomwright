@@ -86,3 +86,40 @@ impl Default for ViewSettings {
         }
     }
 }
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConsoleSettings {
+    pub school: String,
+    /// Shown to students whenever this console can see their screen.
+    pub display_name: String,
+    /// Listens for PCs that have to connect to us. `None` turns that off.
+    pub listen_port: Option<u16>,
+    pub view: ViewSettings,
+    pub enrolments: Vec<Enrolment>,
+    pub pcs: Vec<KnownPc>,
+}
+
+impl ConsoleSettings {
+    pub fn pc(&self, key: &PublicKey) -> Option<&KnownPc> {
+        self.pcs.iter().find(|pc| pc.key == *key)
+    }
+
+    pub(crate) fn pc_mut(&mut self, key: &PublicKey) -> Option<&mut KnownPc> {
+        self.pcs.iter_mut().find(|pc| pc.key == *key)
+    }
+
+    /// Whether `proof` shows that a PC holds a token that is still valid.
+    pub(crate) fn admits(
+        &self,
+        binding: &[u8; 32],
+        student: &PublicKey,
+        proof: &[u8; 32],
+        now: Timestamp,
+    ) -> bool {
+        self.enrolments
+            .iter()
+            .filter(|enrolment| enrolment.expires > now)
+            .any(|enrolment| enrolment.token.verify(binding, student, proof))
+    }
+}
