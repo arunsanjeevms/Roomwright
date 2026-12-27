@@ -182,6 +182,32 @@ fn a_question_is_answered_by_choosing_and_writing() {
 }
 
 #[test]
+fn a_half_finished_answer_waits_for_a_message_that_goes_first() {
+    let pupil = Pupil::new();
+    let window = pupil.windows.letter();
+    let asked = letter(9, question(false, true));
+    pupil.sees(|scene| scene.letters = vec![asked.clone()]);
+    pupil.stage.show(window, 480.0, 460.0, 1.0).unwrap();
+    pupil.click(window, "Condensation");
+    pupil.click(window, "Your answer");
+    pupil.stage.on(window).type_text("and");
+
+    let message = LetterKind::Message { keep_open: true, lock_input: true };
+    pupil.sees(|scene| scene.letters = vec![letter(10, message), asked.clone()]);
+    assert!(!window.get_question() && window.get_answer().is_empty());
+    pupil.sees(|scene| scene.letters = vec![asked.clone()]);
+    assert_eq!(window.get_answer(), "and");
+    pupil.click(window, "Send answer");
+    let answer = Answer { choices: vec![1], text: "and".into() };
+    assert_eq!(*pupil.done.borrow(), [StudentAction::Answer { id: MessageId(9), answer }]);
+
+    // Asked again, it is a new question.
+    pupil.sees(|_| ());
+    pupil.sees(|scene| scene.letters = vec![asked.clone()]);
+    assert!(window.get_answer().is_empty() && !window.get_can_send());
+}
+
+#[test]
 fn several_choices_can_be_ticked_and_unticked() {
     let pupil = Pupil::new();
     let window = pupil.windows.letter();
