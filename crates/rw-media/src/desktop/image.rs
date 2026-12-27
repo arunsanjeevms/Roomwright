@@ -163,4 +163,28 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_picture_lands_where_it_is_told_to() {
+        for turn in TURNS {
+            let (pixels, pitch) = stored(4, 3);
+            let (width, height) = turn.swap_sides((4, 3));
+            let mut frame = Frame::filled(10, 12, [200; 4]).unwrap();
+            let image = Image { pixels: &pixels, pitch, width: 4, height: 3, turn };
+            image.draw(&mut frame, (5, 6));
+            for (index, found) in frame.pixels.chunks_exact(4).enumerate() {
+                let (x, y) = (index as u32 % 10, index as u32 / 10);
+                let inside = (5..5 + width).contains(&x) && (6..6 + height).contains(&y);
+                assert_eq!(found[2] == 7, inside, "{turn:?} {x},{y}");
+                assert_eq!(found[3], if inside { 255 } else { 200 });
+            }
+        }
+    }
+
+    #[test]
+    fn an_unset_rotation_means_none() {
+        assert_eq!(Turn::from(DXGI_MODE_ROTATION(0)), Turn::None);
+        assert_eq!(Turn::from(DXGI_MODE_ROTATION(1)), Turn::None);
+        assert_eq!(Turn::from(DXGI_MODE_ROTATION_ROTATE270), Turn::ThreeQuarters);
+    }
 }
