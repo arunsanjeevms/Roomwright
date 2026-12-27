@@ -253,4 +253,52 @@ mod tests {
             assert_eq!(read(text), "empty tab", "{text:?}");
         }
     }
+
+    #[test]
+    fn everything_else_is_not_a_website() {
+        for text in [
+            "chrome://settings/",
+            "chrome://dino",
+            "edge://surf",
+            "file:///E:/game.html",
+            "data:text/html,hello",
+            "javascript:alert(1)",
+            "chrome-extension://abc/newtab",
+            "how to play chess",
+            "https://",
+            "http://exa mple.com",
+        ] {
+            assert_eq!(read(text), "other", "{text:?}");
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn reading_never_panics(text in any::<String>()) {
+            Address::read(&text);
+        }
+
+        #[test]
+        fn reading_things_like_addresses_never_panics(
+            text in r"((view-source|blob|https?|about|file|x):)?[a-z0-9.:/\\@%?#\[\]*é ]{0,24}",
+        ) {
+            Address::read(&text);
+        }
+
+        #[test]
+        fn a_site_covers_its_subdomains_but_not_its_lookalikes(
+            name in "[a-z]{1,8}", front in "[a-z0-9]{1,8}",
+        ) {
+            let domain = format!("{name}.test");
+            let site = Place::new(Host::Domain(&domain), None, "");
+            let covers = |host: String| match Address::read(&format!("https://{host}/any")) {
+                Address::Web(page) => site.covers(&page),
+                _ => false,
+            };
+            let same_site = [domain.clone(), format!("{front}.{domain}")].map(covers);
+            let others = [format!("{front}{domain}"), format!("{domain}.{front}.example")].map(covers);
+            prop_assert_eq!(same_site, [true, true]);
+            prop_assert_eq!(others, [false, false]);
+        }
+    }
 }
