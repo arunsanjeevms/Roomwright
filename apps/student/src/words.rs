@@ -38,3 +38,20 @@ pub fn viewers(watching: &Watching) -> Vec<ViewerRow> {
     };
     watching.connected.iter().map(row).collect()
 }
+
+/// What the tray icon says when the pointer rests on it.
+pub fn summary(watching: &Watching) -> String {
+    if watching.connected.is_empty() {
+        "Roomwright: nobody can see this PC right now".to_owned()
+    } else {
+        format!("Roomwright: {} can see this PC", all_of(&watching.connected))
+    }
+}
+
+fn all_of(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [name] => name.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
