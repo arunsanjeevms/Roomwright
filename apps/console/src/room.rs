@@ -657,3 +657,44 @@ impl Room {
         }
     }
 }
+
+fn about(desk: &Desk) -> Vec<FactView> {
+    let mut facts = Vec::new();
+    let mut add = |label: &str, value: String| {
+        if !value.is_empty() {
+            facts.push(FactView { label: label.into(), value: value.into() });
+        }
+    };
+    add("PC", desk.pc.name.clone());
+    if let Some(status) = &desk.status {
+        add("Signed in", status.user.clone().unwrap_or_else(|| "Nobody".into()));
+        add("Using", status.active_app.clone().unwrap_or_default());
+        if status.idle_seconds >= IDLE_AFTER {
+            add("Idle for", minutes(i64::from(status.idle_seconds)));
+        }
+        let screens: Vec<String> =
+            status.monitors.iter().map(|m| format!("{} × {}", m.width, m.height)).collect();
+        add("Screens", screens.join(", "));
+    }
+    add("Group", desk.pc.group.join(" / "));
+    add("Address", desk.pc.address.clone().unwrap_or_default());
+    facts
+}
+
+fn clock(at: Timestamp, zone: &TimeZone) -> String {
+    at.to_zoned_datetime(zone.clone()).strftime("%H:%M").to_string()
+}
+
+fn minutes(seconds: i64) -> String {
+    match seconds / 60 {
+        ..=1 => "1 minute".into(),
+        minutes @ 2..=59 => format!("{minutes} minutes"),
+        minutes if minutes < 120 => "1 hour".into(),
+        minutes => format!("{} hours", minutes / 60),
+    }
+}
+
+/// Splits "Year 8 / Set 2" into its groups.
+pub fn parse_group(text: &str) -> Vec<String> {
+    text.split('/').map(str::trim).filter(|part| !part.is_empty()).map(str::to_owned).collect()
+}
