@@ -225,4 +225,68 @@ impl StudentWindows {
         }
         Ok(())
     }
+
+    fn draw_covers(&self, scene: &Scene) -> Result<(), slint::PlatformError> {
+        let mut covers = self.covers.borrow_mut();
+        let Some(eyes_up) = &scene.eyes_up else {
+            for cover in covers.drain(..) {
+                cover.hide()?;
+            }
+            return Ok(());
+        };
+        let monitors = self.placement.monitors().max(1);
+        let still_needed = monitors.min(covers.len());
+        for cover in covers.drain(still_needed..) {
+            cover.hide()?;
+        }
+        let text = if eyes_up.text.trim().is_empty() { "Eyes up, please" } else { &eyes_up.text };
+        for monitor in 0..monitors {
+            if monitor == covers.len() {
+                let cover = EyesUpWindow::new()?;
+                cover.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
+                covers.push(cover);
+            }
+            let cover = &covers[monitor];
+            cover.set_text(text.into());
+            cover.set_from(eyes_up.from.as_str().into());
+            if !cover.window().is_visible() {
+                cover.show()?;
+            }
+            self.placement.cover(cover, monitor);
+        }
+        Ok(())
+    }
+
+    fn draw_letter(&self, letters: &[Received]) -> Result<(), slint::PlatformError> {
+        let Some(first) = letters.first() else {
+            *self.reading.borrow_mut() = None;
+            return self.letter.hide();
+        };
+        let window = &self.letter;
+        window.set_from(first.from.as_str().into());
+        window.set_text(first.letter.text.as_str().into());
+        window.set_can_close(first.can_close);
+        window.set_place(match letters.len() {
+            1 => SharedString::new(),
+            count => format!("1 of {count}").into(),
+        });
+        // Don't disturb an answer in progress when another message arrives.
+        if self.reading.replace(Some(first.letter.id)) != Some(first.letter.id) {
+            let (choices, several, own_words, question) = match &first.letter.kind {
+                LetterKind::Message { .. } => (Vec::new(), false, false, false),
+                LetterKind::Question { choices, several, own_words } => {
+                    let choices = choices.iter().map(SharedString::from).collect();
+                    (choices, *several, *own_words, true)
+                }
+            };
+            self.picked.set_vec(vec![false; choices.len()]);
+            window.set_choices(list(choices));
+            window.set_several(several);
+            window.set_own_words(own_words);
+            window.set_question(question);
+            window.set_answer(SharedString::new());
+            window.set_can_send(false);
+        }
+        window.show()
+    }
 }
