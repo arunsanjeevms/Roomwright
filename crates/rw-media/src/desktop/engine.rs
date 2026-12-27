@@ -86,3 +86,33 @@ struct Open {
     /// the first one.
     changed: u64,
 }
+
+pub struct Engine<P> {
+    platform: P,
+    screens: Vec<Screen>,
+    /// Counts the changes on all screens together.
+    changes: u64,
+    /// The value of `changes` when a frame was last returned for each choice.
+    seen: HashMap<MonitorChoice, u64>,
+    failures: u32,
+    retry_at: Instant,
+    failing_since: Option<Instant>,
+    protected_until: Option<Instant>,
+    /// Whether the caller already knows that the screen is protected.
+    told_protected: bool,
+    path: Option<CapturePath>,
+}
+
+/// What keeps a look at the screen from giving a frame.
+enum Setback {
+    /// The capture broke. It is worth trying again.
+    Lost(Error),
+    /// The caller asked for something that doesn't exist.
+    Refused(CaptureError),
+}
+
+impl From<Error> for Setback {
+    fn from(error: Error) -> Self {
+        Self::Lost(error)
+    }
+}
