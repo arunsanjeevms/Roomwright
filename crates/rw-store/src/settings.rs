@@ -38,3 +38,68 @@ pub struct SettingsFile<T> {
     path: PathBuf,
     kind: PhantomData<fn() -> T>,
 }
+
+impl<T: Serialize + DeserializeOwned + Default> SettingsFile<T> {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into(), kind: PhantomData }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn load(&self) -> Result<Loaded<T>, StoreError> {
+        let mut damaged = None;
+        match self.read(&self.path)? {
+            Contents::Good(value) => {
+                return Ok(Loaded { value, origin: Origin::File, damaged });
+            }
+            Contents::Damaged => damaged = Some(self.set_aside()?),
+            Contents::Missing => {}
+        }
+        Ok(match self.read(&self.sibling("bak"))? {
+            Contents::Good(value) => Loaded { value, origin: Origin::Backup, damaged },
+            _ => Loaded { value: T::default(), origin: Origin::Default, damaged },
+        })
+    }
+
+    pub fn save(&self, value: &T) -> Result<(), StoreError> {
+        let text = toml::to_string_pretty(value)?;
+        if let Some(folder) = self.path.parent() {
+            fs::create_dir_all(folder).map_err(|e| failed(folder, e))?;
+        }
+        let new = self.sibling("new");
+        write_through(&new, text.as_bytes()).map_err(|e| failed(&new, e))?;
+        match fs::rename(&self.path, self.sibling("bak")) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(failed(&self.path, e)),
+            _ => {}
+        }
+        fs::rename(&new, &self.path).map_err(|e| failed(&self.path, e))
+    }
+
+    fn read(&self, path: &Path) -> Result<Contents<T>, StoreError> {
+        match fs::read(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Contents::Missing),
+            Err(e) => Err(failed(path, e)),
+            Ok(bytes) => {
+                let parsed = std::str::from_utf8(&bytes).ok().and_then(|t| toml::from_str(t).ok());
+                Ok(parsed.map_or(Contents::Damaged, Contents::Good))
+            }
+        }
+    }
+
+    /// Moves a damaged file out of the way, so the next save can't destroy it.
+    fn set_aside(&self) -> Result<PathBuf, StoreError> {
+        let kept = self.sibling("damaged");
+        fs::rename(&self.path, &kept).map_err(|e| failed(&self.path, e))?;
+        tracing::warn!(kept = %kept.display(), "settings file was damaged");
+        Ok(kept)
+    }
+
+    fn sibling(&self, suffix: &str) -> PathBuf {
+        let mut name = self.path.file_name().map_or_else(OsString::new, ToOwned::to_owned);
+        name.push(".");
+        name.push(suffix);
+        self.path.with_file_name(name)
+    }
+}
