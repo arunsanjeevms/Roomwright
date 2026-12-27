@@ -101,4 +101,21 @@ impl ActionLog {
         }
         Ok(found)
     }
+
+    /// Deletes actions older than `before` and returns how many there were.
+    pub fn prune(&self, before: Timestamp) -> Result<usize, StoreError> {
+        let write = self.db.begin_write().map_err(redb::Error::from)?;
+        let mut removed = 0;
+        {
+            let mut table = write.open_table(ACTIONS).map_err(redb::Error::from)?;
+            table
+                .retain_in(..(before.as_millisecond(), 0), |_, _| {
+                    removed += 1;
+                    false
+                })
+                .map_err(redb::Error::from)?;
+        }
+        write.commit().map_err(redb::Error::from)?;
+        Ok(removed)
+    }
 }
