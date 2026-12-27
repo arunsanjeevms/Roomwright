@@ -45,3 +45,12 @@ pub(crate) fn is_full(path: &str) -> bool {
     };
     on_a_drive || path.starts_with(r"\\")
 }
+
+/// What is left of `path` below `folder`, or `None` if it lies elsewhere.
+pub(crate) fn below<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
+    let mut rest = path.chars();
+    for want in folder.chars() {
+        rest.next().filter(|got| same_letter(want, *got))?;
+    }
+    rest.as_str().strip_prefix('\\')
+}
