@@ -335,4 +335,53 @@ mod tests {
         let frames = (0..length).map(|step| source.frame_at(step));
         frames.map(|frame| encoder.encode(&frame, false).unwrap().unwrap()).collect()
     }
+
+    fn has_video() -> bool {
+        let supported = probe() == H264Support { encode: true, decode: true };
+        if !supported {
+            println!("skipped, because this PC has no H.264 support");
+        }
+        supported
+    }
+
+    #[test]
+    fn video_follows_the_same_rules_as_patches() {
+        if !has_video() {
+            return;
+        }
+        let mut canvas = started();
+        let mut sequence = 0;
+        let mut apply = |canvas: &mut Canvas, skip: u32, payload: &MediaPayload| {
+            sequence += 1 + skip;
+            canvas.apply(&packet(sequence, (200, 100), payload.clone())).unwrap()
+        };
+        let video = video(5);
+        assert_eq!(apply(&mut canvas, 0, &video[1]), Applied::NeedsRefresh, "no key frame yet");
+        for payload in &video[..3] {
+            assert_eq!(apply(&mut canvas, 0, payload), Applied::Updated);
+        }
+        let blocked = MediaPayload::State(ScreenState::Protected);
+        assert_eq!(apply(&mut canvas, 0, &blocked), Applied::Unchanged);
+        assert_eq!(apply(&mut canvas, 0, &video[3]), Applied::Updated, "a pause is no gap");
+        assert_eq!(apply(&mut canvas, 1, &video[4]), Applied::NeedsRefresh, "after a gap");
+        assert_eq!(apply(&mut canvas, 0, &video[0]), Applied::Updated, "a key frame repairs it");
+    }
+
+    #[test]
+    fn video_and_pictures_do_not_mix() {
+        if !has_video() {
+            return;
+        }
+        let video = video(2);
+        let mut canvas = Canvas::new(LIMIT);
+        canvas.apply(&packet(0, (200, 100), video[0].clone())).unwrap();
+        let onto_video = canvas.apply(&patches(1, vec![patch(0, 0, 8, 8)])).unwrap();
+        assert_eq!(onto_video, Applied::NeedsRefresh);
+
+        let mut canvas = started();
+        canvas.apply(&packet(1, (200, 100), video[0].clone())).unwrap();
+        canvas.apply(&picture(2)).unwrap();
+        let onto_picture = canvas.apply(&packet(3, (200, 100), video[1].clone())).unwrap();
+        assert_eq!(onto_picture, Applied::NeedsRefresh);
+    }
 }
