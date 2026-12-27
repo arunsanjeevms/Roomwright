@@ -42,3 +42,49 @@ pub fn protect(plain: &[u8], purpose: &str, scope: Scope) -> Result<Vec<u8>, Win
         Ok(take(output).to_vec())
     }
 }
+
+pub fn unprotect(sealed: &[u8], purpose: &str) -> Result<Zeroizing<Vec<u8>>, WinError> {
+    let (input, entropy) = (blob(sealed), blob(purpose.as_bytes()));
+    let mut output = CRYPT_INTEGER_BLOB::default();
+    let flags = CRYPTPROTECT_UI_FORBIDDEN;
+    // SAFETY: as in `protect`.
+    unsafe {
+        CryptUnprotectData(&input, None, Some(&entropy), None, None, flags, &mut output)
+            .doing("reading a protected private key")?;
+        Ok(take(output))
+    }
+}
+
+fn blob(bytes: &[u8]) -> CRYPT_INTEGER_BLOB {
+    CRYPT_INTEGER_BLOB { cbData: bytes.len() as u32, pbData: bytes.as_ptr().cast_mut() }
+}
+
+/// Copies a buffer Windows allocated, then wipes and frees the original.
+///
+/// # Safety
+/// `output` must have been filled in by a successful DPAPI call and not freed.
+unsafe fn take(output: CRYPT_INTEGER_BLOB) -> Zeroizing<Vec<u8>> {
+    if output.pbData.is_null() {
+        return Zeroizing::new(Vec::new());
+    }
+    // SAFETY: the caller guarantees `cbData` readable bytes that we now own.
+    unsafe {
+        let bytes = std::slice::from_raw_parts_mut(output.pbData, output.cbData as usize);
+        let copy = Zeroizing::new(bytes.to_vec());
+        bytes.zeroize();
+        LocalFree(Some(HLOCAL(output.pbData.cast())));
+        copy
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SecretFileError {
+    #[error("{path}: {source}")]
+    File { path: PathBuf, source: io::Error },
+    /// Not replaced by a new secret on purpose: that would silently cut off
+    /// every device that trusts the old one.
+    #[error("{path} belongs to another user or PC, or is damaged: {source}")]
+    Unreadable { path: PathBuf, source: WinError },
+    #[error(transparent)]
+    Windows(#[from] WinError),
+}
