@@ -95,3 +95,63 @@ pub(crate) async fn serve(
     tracing::info!(console = %viewer.name, ?reason, "console disconnected");
     reason
 }
+
+async fn receive(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    viewer: &Viewer,
+    sender: &LinkSender,
+    bytes: &[u8],
+    wall_logged: &mut bool,
+) {
+    match decode(bytes) {
+        Ok(ToStudent::Ping(number)) => {
+            let _ = send(sender, &ToConsole::Pong(number)).await;
+        }
+        Ok(ToStudent::Request { id, command }) => {
+            // Commands start in the order they came, or a "stop" could overtake
+            // its "start". Only waiting for the result happens on the side, so a
+            // slow command can't hold up the rest.
+            let started = start(shared, session, viewer, &command, wall_logged).await;
+            let (shared, viewer, sender) = (Arc::clone(shared), viewer.clone(), sender.clone());
+            tokio::spawn(async move {
+                let result = started.finish(&shared, &viewer).await;
+                let _ = send(&sender, &ToConsole::Reply { id, result }).await;
+            });
+        }
+        // The desk ignores this unless the console was given control.
+        Ok(ToStudent::Input(event)) => shared.desk.input(session, event).await,
+        Ok(ToStudent::Hello(_)) => {}
+        Err(error) => tracing::warn!(%error, "ignored a message that could not be read"),
+    }
+}
+
+/// A command the desk is working on, or that was refused right away.
+struct Started {
+    /// What to log it as, if at all.
+    action: Option<&'static str>,
+    result: Result<Running, Refusal>,
+}
+
+async fn start(
+    shared: &Shared,
+    session: SessionId,
+    viewer: &Viewer,
+    command: &SealedCommand,
+    wall_logged: &mut bool,
+) -> Started {
+    let Ok(command) = command.open() else {
+        return Started { action: None, result: Err(Refusal::Unsupported) };
+    };
+    // Scrolling changes the wall all the time. Once per connection says it.
+    let is_wall = matches!(command, Command::Look(LookCommand::WatchWall(_)));
+    let repeated = is_wall && std::mem::replace(wall_logged, true);
+    let action = (!repeated && !command.is_routine()).then(|| command.audit_name());
+    let needed = command.required_role();
+    let result = if viewer.role.allows(needed) {
+        shared.desk.start_command(session, command).await
+    } else {
+        Err(Refusal::NeedsRole(needed))
+    };
+    Started { action, result }
+}
