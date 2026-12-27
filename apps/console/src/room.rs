@@ -309,4 +309,46 @@ impl Room {
         let desk = self.desks.iter().find(|desk| desk.pc.key == *key);
         desk.map_or(DeskState::Offline, |desk| desk.state(false))
     }
+
+    pub fn choose_all(&mut self) {
+        self.chosen = self.shown().map(|desk| desk.pc.key).collect();
+    }
+
+    pub fn choose_none(&mut self) {
+        self.chosen.clear();
+        self.anchor = None;
+    }
+
+    pub fn choose_only(&mut self, key: PublicKey) {
+        self.chosen = HashSet::from([key]);
+        self.current = Some(key);
+        self.anchor = Some(key);
+    }
+
+    /// Someone pressed a desk. `keep` leaves an existing group choice alone, so
+    /// that all of it can be dragged.
+    pub fn press(&mut self, key: PublicKey, control: bool, shift: bool, keep: bool, at: &Metrics) {
+        if shift {
+            self.extend_to(key, at);
+        } else if control {
+            self.toggle(key);
+        } else if !(keep && self.chosen.contains(&key)) {
+            self.choose_only(key);
+        }
+        self.current = Some(key);
+    }
+
+    fn toggle(&mut self, key: PublicKey) {
+        if !self.chosen.remove(&key) {
+            self.chosen.insert(key);
+        }
+        self.current = Some(key);
+        self.anchor = Some(key);
+    }
+
+    pub fn toggle_current(&mut self) {
+        if let Some(key) = self.current {
+            self.toggle(key);
+        }
+    }
 }
