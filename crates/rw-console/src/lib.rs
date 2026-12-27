@@ -15,5 +15,6 @@ pub use console::{
 };
 pub use rw_store::{ActionRecord, LoggedAction, Outcome};
 pub use settings::{
-    Colours, ConsoleSettings, Enrolment, KnownPc, Place, ViewSettings, WindowPlace,
+    Colours, ConsoleSettings, Enrolment, KeySequence, KnownPc, LessonSettings, Place,
+    SavedQuestion, ViewSettings, WindowPlace,
 };
