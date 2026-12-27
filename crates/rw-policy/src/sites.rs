@@ -93,3 +93,45 @@ fn without_scheme(text: &str) -> Result<&str, SitePatternError> {
         _ => Ok(text),
     }
 }
+
+/// Removes the stars that ask for what a pattern does anyway, and refuses the
+/// others.
+fn without_wildcards(address: &str) -> Result<&str, SitePatternError> {
+    let address = address.strip_prefix("*.").unwrap_or(address);
+    let address = address.strip_suffix("/*").unwrap_or(address);
+    if address.contains('*') { Err(SitePatternError::Wildcard) } else { Ok(address) }
+}
+
+fn host_part(address: &str) -> &str {
+    address.split(['/', '\\']).next().unwrap_or_default()
+}
+
+/// `Url` hides a port that is usual for its scheme, but whoever types
+/// `example.com:80` means that port.
+fn typed_port(address: &str) -> Option<u16> {
+    host_part(address).rsplit_once(':')?.1.parse().ok()
+}
+
+fn check_host(host: &Host<&str>, typed: &str) -> Result<(), SitePatternError> {
+    match host {
+        Host::Domain(name) => check_name(name.strip_suffix('.').unwrap_or(name)),
+        // Browsers read `10.1` as 10.0.0.1. In a list it is more likely a slip.
+        Host::Ipv4(ip) if !typed.contains(&ip.to_string()) => Err(SitePatternError::NotASite),
+        Host::Ipv4(_) | Host::Ipv6(_) => Ok(()),
+    }
+}
+
+fn check_name(name: &str) -> Result<(), SitePatternError> {
+    let is_label = |label: &str| {
+        label.len() <= 63
+            && label.bytes().any(|b| b.is_ascii_alphanumeric())
+            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    };
+    if name.len() > 253 || !name.split('.').all(is_label) {
+        Err(SitePatternError::NotASite)
+    } else if is_shared_ending(name) {
+        Err(SitePatternError::TooBroad(name.to_owned()))
+    } else {
+        Ok(())
+    }
+}
