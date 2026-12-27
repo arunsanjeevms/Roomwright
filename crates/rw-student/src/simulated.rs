@@ -79,3 +79,41 @@ impl SimulatedPc {
         lock(&self.pressed).clone()
     }
 }
+
+impl Platform for SimulatedPc {
+    fn open_screen(&self) -> Result<Box<dyn ScreenSource>, CaptureError> {
+        let (width, height) = self.size;
+        Ok(Box::new(TestPattern::new(self.seed, width, height).with_interval(self.pace)))
+    }
+
+    fn status(&self) -> StudentStatus {
+        lock(&self.status).clone()
+    }
+
+    fn show(&self, scene: &Scene) {
+        self.scene.send_replace(scene.clone());
+    }
+
+    fn lock_input(&self, locked: bool) -> Result<(), String> {
+        self.locked.send_replace(locked);
+        Ok(())
+    }
+
+    fn input(&self, event: InputEvent, monitor: MonitorChoice) {
+        lock(&self.pressed).push(Pressed::Input(event, monitor));
+    }
+
+    fn press_keys(&self, steps: &[KeyStep]) -> Result<(), String> {
+        lock(&self.pressed).push(Pressed::Keys(steps.to_vec()));
+        Ok(())
+    }
+
+    fn clipboard(&self) -> Result<String, String> {
+        Ok(lock(&self.clipboard).clone())
+    }
+
+    fn set_clipboard(&self, text: &str) -> Result<(), String> {
+        text.clone_into(&mut lock(&self.clipboard));
+        Ok(())
+    }
+}
