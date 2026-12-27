@@ -1,0 +1,49 @@
+// Beside the board: who needs you, or what you can do with whoever is chosen.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Fine, Heading, Glyph, Rule, ActionRow, IconButton } from "@rw/controls.slint";
+import { NeedView, SelectionView, States } from "types.slint";
+
+component NeedRow {
+    in property <NeedView> need;
+    callback clicked;
+
+    min-height: 46px;
+    accessible-role: button;
+    accessible-label: root.need.title + ". " + root.need.note;
+    accessible-action-default => { root.clicked(); }
+
+    property <color> marker: root.need.hand ? Theme.orange : States.marker(root.need.state);
+
+    Rectangle {
+        border-radius: Theme.corner;
+        background: root.need.hand ? Theme.orange-wash : area.has-hover ? Theme.sunken : transparent;
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+        cross-axis-alignment: center;
+
+        Glyph {
+            source: root.need.hand ? Icons.hand : States.icon(root.need.state);
+            size: 20px;
+            colorize: root.marker;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Words { text: root.need.title; font-weight: 600; overflow: elide; }
+            Fine { text: root.need.note; overflow: elide; }
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
