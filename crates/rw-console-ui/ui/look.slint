@@ -283,21 +283,36 @@ export component LookWindow inherits Window {
         }
     }
 
-        Rule { }
+    keys-menu := ContextMenuArea {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
 
-        Rectangle {
-            height: 30px;
-            background: Theme.panel;
+        Menu {
+            MenuItem { title: @tr("Start menu (Win)"); activated => { root.press-keys("Win"); } }
+            MenuItem { title: @tr("Show the desktop (Win+D)"); activated => { root.press-keys("Win+D"); } }
+            MenuItem { title: @tr("Switch windows (Alt+Tab)"); activated => { root.press-keys("Alt+Tab"); } }
+            MenuItem { title: @tr("Close the window (Alt+F4)"); activated => { root.press-keys("Alt+F4"); } }
+            MenuItem { title: @tr("Task Manager (Ctrl+Shift+Esc)"); activated => { root.press-keys("Ctrl+Shift+Esc"); } }
+            MenuItem { title: @tr("File Explorer (Win+E)"); activated => { root.press-keys("Win+E"); } }
+            MenuItem { title: @tr("Settings (Win+I)"); activated => { root.press-keys("Win+I"); } }
+            if root.sequences.length > 0: MenuSeparator { }
+            for sequence[index] in root.sequences: MenuItem { title: sequence; activated => { root.press-sequence(index); } }
+        }
+    }
 
-            HorizontalLayout {
-                padding-left: 14px;
-                padding-right: 14px;
-                spacing: 8px;
-                cross-axis-alignment: center;
-                Glyph { source: Icons.look; size: 16px; colorize: Theme.soft; }
-                Fine { horizontal-stretch: 1; text: @tr("The student can see that you are looking."); overflow: elide; }
-                Fine { text: root.rate; }
-            }
+    clipboard-menu := ContextMenuArea {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+
+        Menu {
+            MenuItem { title: @tr("Send the text I copied"); activated => { root.send-clipboard(); } }
+            MenuItem { title: @tr("Fetch the text they copied"); activated => { root.fetch-clipboard(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Do both when I press Ctrl+V and Ctrl+C"); checkable: true; checked: root.share-clipboard; activated => { root.share-clipboard = !root.share-clipboard; } }
         }
     }
 }
