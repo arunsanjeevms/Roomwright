@@ -386,4 +386,51 @@ mod tests {
         clock.record(MONDAY, 40_000, true);
         assert_eq!(clock.used(), Duration::from_secs(40));
     }
+
+    #[test]
+    fn setting_the_date_back_gives_no_time_back() {
+        let mut student = Student::new();
+        student.use_pc(MONDAY, 10);
+        student.use_pc(MONDAY + 1, 50);
+        // To a date with a lot of time left, and to one never used.
+        assert_eq!(student.use_pc(MONDAY, 0), 50);
+        assert_eq!(student.use_pc(MONDAY - 300, 0), 50);
+        // Time goes on counting there, and is still counted on the real date.
+        assert_eq!(student.use_pc(MONDAY - 300, 5), 55);
+        assert_eq!(student.use_pc(MONDAY + 1, 0), 55);
+    }
+
+    #[test]
+    fn jumping_between_dates_resets_nothing() {
+        let mut student = Student::new();
+        student.use_pc(MONDAY, 60);
+        // The time taken from tomorrow is gone when tomorrow comes.
+        assert_eq!(student.use_pc(MONDAY + 1, 60), 60);
+        for _ in 0..3 {
+            assert_eq!(student.use_pc(MONDAY, 0), 60);
+            assert_eq!(student.use_pc(MONDAY + 1, 0), 60);
+        }
+        assert_eq!(student.use_pc(MONDAY + 2, 0), 0);
+    }
+
+    #[test]
+    fn a_clock_that_was_wrong_locks_nobody_out_later() {
+        let mut student = Student::new();
+        student.use_pc(MONDAY, 5);
+        // Next year for a while, then corrected.
+        student.use_pc(MONDAY + 365, 40);
+        assert_eq!(student.use_pc(MONDAY, 0), 40);
+        for day in 1..5 {
+            assert_eq!(student.use_pc(MONDAY + day, 1), 1);
+        }
+    }
+
+    #[test]
+    fn a_clock_that_starts_in_the_past_is_corrected_without_loss() {
+        let mut student = Student::new();
+        student.use_pc(MONDAY, 20);
+        student.restart();
+        assert_eq!(student.use_pc(0, 3), 23);
+        assert_eq!(student.use_pc(MONDAY, 4), 27);
+    }
 }
