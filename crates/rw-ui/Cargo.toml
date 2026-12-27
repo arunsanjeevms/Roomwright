@@ -1,0 +1,15 @@
+[package]
+name = "rw-ui"
+description = "Shared look: theme, controls and icons, plus off-screen rendering for tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+png.workspace = true
+slint.workspace = true
