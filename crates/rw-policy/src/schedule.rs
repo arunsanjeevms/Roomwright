@@ -282,4 +282,45 @@ mod tests {
         assert!(from_noon.is_active(Wednesday, at(11, 59)));
         assert!(!from_noon.is_active(Wednesday, at(12, 0)));
     }
+
+    #[test]
+    fn a_schedule_without_days_never_starts() {
+        for never in [schedule([]), schedule([window([], at(9, 0), at(10, 0))])] {
+            assert!(!never.is_active(Monday, at(9, 30)));
+            assert_eq!(never.minutes_until_change(Monday, at(9, 30)), None);
+        }
+    }
+
+    #[test]
+    fn a_schedule_that_covers_the_week_never_changes() {
+        let always = schedule([window(Weekday::ALL, at(7, 0), at(7, 0))]);
+        assert!(always.is_active(Sunday, at(3, 0)));
+        assert_eq!(always.minutes_until_change(Sunday, at(3, 0)), None);
+    }
+
+    #[test]
+    fn the_next_change_skips_windows_that_touch_or_overlap() {
+        let lessons = schedule([
+            window([Monday], at(9, 0), at(10, 0)),
+            window([Monday], at(10, 0), at(11, 0)),
+            window([Monday], at(10, 30), at(12, 0)),
+        ]);
+        assert_eq!(lessons.minutes_until_change(Monday, at(8, 0)), Some(60));
+        assert_eq!(lessons.minutes_until_change(Monday, at(9, 0)), Some(180));
+        assert_eq!(lessons.minutes_until_change(Monday, at(12, 0)), Some(7 * 1440 - 180));
+    }
+
+    fn any_minute() -> impl Strategy<Value = MinuteOfDay> {
+        // Favours a few times, so that windows often touch.
+        prop_oneof![0..1440u16, prop::sample::select(vec![0u16, 540, 541, 1439])]
+            .prop_map(|minute| MinuteOfDay::new(minute).unwrap())
+    }
+
+    fn any_window() -> impl Strategy<Value = WeeklyWindow> {
+        (0u8..128, any_minute(), any_minute()).prop_map(|(days, start, end)| WeeklyWindow {
+            days: DaySet(days),
+            start,
+            end,
+        })
+    }
 }
