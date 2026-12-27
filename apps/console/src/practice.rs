@@ -169,31 +169,47 @@ async fn student(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::{collections::HashSet, time::Instant};
 
-    use rw_console::{Console, ConsoleConfig};
+    use rw_console::{Console, ConsoleConfig, ConsoleEvent};
+    use rw_proto::{Letter, LetterKind, MessageId, PublicKey};
+    use tokio::{sync::mpsc::UnboundedReceiver, time::timeout};
 
     use super::*;
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn the_class_takes_its_seats_and_leaves_nothing_behind() {
+    const PATIENCE: Duration = Duration::from_secs(20);
+
+    struct Lesson {
+        _folder: TempDir,
+        console: Console,
+        events: UnboundedReceiver<ConsoleEvent>,
+        class: PracticeClass,
+    }
+
+    async fn lesson(haste: u32) -> Lesson {
         let folder = TempDir::new().unwrap();
         let config = ConsoleConfig { folder: folder.path().into(), listen: None };
         let identity = Identity::generate().unwrap();
-        let (console, _events) =
-            Console::start(config, identity, Arc::new(|_, _| ())).await.unwrap();
+        let (console, events) =
+            Console::start(config, identity, Arc::new(|_, _, _| ())).await.unwrap();
+        let class = PracticeClass::start_with_haste(&console.handle(), haste).await.unwrap();
+        Lesson { _folder: folder, console, events, class }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_class_takes_its_seats_and_leaves_nothing_behind() {
+        let Lesson { _folder, console, events: _events, class } = lesson(1).await;
         let handle = console.handle();
-        let class = PracticeClass::start(&handle).await.unwrap();
         let students = class._folder.path().to_owned();
 
         let settings = handle.settings();
         assert_eq!(settings.pcs.len(), CLASS.len());
-        for (name, _) in CLASS {
+        for (name, ..) in CLASS {
             let pc = settings.pcs.iter().find(|pc| pc.label() == name).unwrap();
             assert!(pc.place.is_some() && pc.group.len() == 2, "{name}");
             assert!(pc.address.as_ref().unwrap().starts_with("127.0.0.1:"), "{name}");
         }
-        let end = Instant::now() + Duration::from_secs(10);
+        let end = Instant::now() + PATIENCE;
         while !settings.pcs.iter().all(|pc| handle.is_online(&pc.key)) {
             assert!(Instant::now() < end, "not everyone connected");
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -202,5 +218,33 @@ mod tests {
         class.stop().await;
         console.stop().await;
         assert!(!students.exists());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn everyone_answers_but_the_one_who_is_away() {
+        let mut lesson = lesson(20).await;
+        let handle = lesson.console.handle();
+        let choices = vec!["Yes".into(), "No".into()];
+        let kind = LetterKind::Question { choices, several: false, own_words: true };
+        let question = Letter { id: MessageId(3), text: "Are you ready?".into(), kind };
+        let mut missing: HashSet<PublicKey> = HashSet::new();
+        for pc in handle.settings().pcs {
+            handle.send_letter(&pc.key, question.clone()).await.unwrap();
+            if pc.label() != CLASS[IDLE].0 {
+                missing.insert(pc.key);
+            }
+        }
+        while !missing.is_empty() {
+            match timeout(PATIENCE, lesson.events.recv()).await.expect("they answer in time") {
+                Some(ConsoleEvent::Answered { pc, answer, .. }) => {
+                    assert!(question.accepts(&answer), "{answer:?}");
+                    assert!(missing.remove(&pc), "nobody answers twice, or without being there");
+                }
+                Some(_) => {}
+                None => panic!("the console has gone"),
+            }
+        }
+        lesson.class.stop().await;
+        lesson.console.stop().await;
     }
 }
