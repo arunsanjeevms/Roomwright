@@ -155,4 +155,33 @@ impl Look {
             _ => MonitorChoice::Primary,
         }
     }
+
+    pub fn link_changed(&self, app: &App, pc: PublicKey, state: LinkState) {
+        if pc != self.pc.get() {
+            return;
+        }
+        self.forget_picture();
+        if state == LinkState::Online {
+            self.ask(app);
+        }
+    }
+
+    pub fn show(&self, pc: PublicKey, shown: Shown) {
+        if pc != self.pc.get() {
+            return;
+        }
+        if let Some(picture) = shown.picture {
+            self.size.set((picture.width(), picture.height()));
+            self.window.set_picture(Image::from_rgba8(picture));
+            self.has_picture.set(true);
+            self.pictures.set(self.pictures.get() + shown.count);
+        }
+        self.window.set_state(match shown.state {
+            ScreenState::Live if self.has_picture.get() => DeskState::Live,
+            ScreenState::Live => DeskState::Waiting,
+            ScreenState::Protected => DeskState::Protected,
+            ScreenState::NoUser => DeskState::Nobody,
+            ScreenState::Unavailable => DeskState::Unavailable,
+        });
+    }
 }
