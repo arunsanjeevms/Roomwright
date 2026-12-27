@@ -22,3 +22,20 @@ account or a cloud service, and it is free and open source.
 - **Some things are left out on purpose:** no keystroke logging, no hidden
   installation, no collecting of passwords, and no switching on of cameras or
   microphones from the console.
+
+## What works today
+
+| Area | State |
+|---|---|
+| Encrypted links, enrolment, finding PCs, reconnecting | Working, and tested with 30 student processes at once |
+| Seating plan and grid with live pictures, groups, filters, names | Working |
+| Close-up view, saving pictures, action log, settings | Working |
+| Remote control, keyboard lock, eyes up, clipboard | Built on both sides. The console's buttons for them are next |
+| Messages, questions, hand-up button | Built on the student side. The console's windows for them are next |
+| Student service, tray icon, banner and panel | Built. Needs testing on a second PC |
+| Rules engine for apps, websites, time limits and schedules | Logic done and tested. Not connected to Windows yet |
+| Screen sharing, files, power, recording, reports, installer | Planned |
+
+[FEATURE_PARITY.md](FEATURE_PARITY.md) lists every planned feature and its state.
+[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) has the milestones and the reasons
+behind the larger decisions.
