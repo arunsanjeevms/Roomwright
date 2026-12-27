@@ -56,3 +56,43 @@ fn frames_are_as_large_as_the_monitors() {
         }
     }
 }
+
+#[test]
+fn a_missing_monitor_is_an_error() {
+    let _alone = alone();
+    let mut source = DesktopSource::new();
+    match source.next_frame(MonitorChoice::Index(200), Duration::ZERO) {
+        Err(CaptureError::NoSuchMonitor(200)) | Ok(Grab::Blocked(_) | Grab::Unchanged) => {}
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_call_ends_on_time() {
+    let _alone = alone();
+    for mut source in both_ways() {
+        _ = source.next_frame(MonitorChoice::Primary, TIMEOUT).unwrap();
+        for timeout in [0, 30, 300].map(Duration::from_millis) {
+            let start = Instant::now();
+            _ = source.next_frame(MonitorChoice::Primary, timeout).unwrap();
+            // Generous, because other programs may be keeping the PC busy.
+            assert!(start.elapsed() < timeout + Duration::from_secs(1), "{timeout:?}");
+        }
+    }
+}
+
+/// If anything of a dropped source stayed behind, Windows would refuse the next
+/// duplication, and the slower way would show.
+#[test]
+fn a_dropped_source_lets_go_of_the_screen() {
+    let _alone = alone();
+    let mut paths: Vec<Option<CapturePath>> = Vec::new();
+    for _ in 0..4 {
+        let mut source = DesktopSource::new();
+        if let Grab::Frame(_) = source.next_frame(MonitorChoice::Primary, TIMEOUT).unwrap() {
+            paths.push(source.capture_path());
+        }
+    }
+    println!("captured with {paths:?}");
+    assert!(paths.windows(2).all(|pair| pair[0] == pair[1]), "{paths:?}");
+}
