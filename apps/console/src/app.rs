@@ -642,4 +642,57 @@ impl App {
             app.toast(&saved_message(&folder, &outcomes));
         });
     }
+
+    // ---- Dialogs
+
+    fn sheet_opening(&self, kind: SheetKind) {
+        let window = &self.window;
+        window.set_problem(SharedString::new());
+        match kind {
+            SheetKind::AddPcs => {
+                window.set_saved_to(SharedString::new());
+                window.set_found(list(Vec::new()));
+            }
+            SheetKind::Rename | SheetKind::Remove => {
+                let settings = self.console.settings();
+                let chosen = self.room.borrow().chosen();
+                let pc = chosen.first().and_then(|key| settings.pc(key));
+                let name = pc.map(|pc| pc.name.as_str()).unwrap_or_default();
+                let nickname = pc.and_then(|pc| pc.nickname.as_deref()).unwrap_or_default();
+                window.set_chosen_pc_name(name.into());
+                window.set_chosen_name(nickname.into());
+            }
+            SheetKind::Settings => {
+                let settings = self.console.settings();
+                let port = settings.listen_port.unwrap_or(DEFAULT_LISTEN_PORT);
+                window.set_settings(SettingsView {
+                    display_name: settings.display_name.into(),
+                    school: settings.school.into(),
+                    listen: settings.listen_port.is_some(),
+                    port: port.to_string().into(),
+                    theme: settings.view.colours as i32,
+                    picture_seconds: settings.view.picture_seconds as i32,
+                    quality: i32::from(settings.view.quality),
+                    all_monitors: settings.view.all_monitors,
+                });
+            }
+            SheetKind::ActionLog => self.fill_action_log(),
+            SheetKind::Regroup | SheetKind::About | SheetKind::Message | SheetKind::None => {}
+        }
+    }
+
+    fn fill_action_log(&self) {
+        let now = Timestamp::now();
+        match self.console.actions(Timestamp::MIN, Timestamp::MAX, LOG_ROWS) {
+            Ok(actions) => {
+                let zone = &self.around.zone;
+                let rows = actions.iter().map(|action| log_row(action, now, zone)).collect();
+                self.window.set_action_log(list(rows));
+            }
+            Err(error) => {
+                self.window.set_action_log(list(Vec::new()));
+                self.toast(&format!("The action log could not be read: {error}"));
+            }
+        }
+    }
 }
