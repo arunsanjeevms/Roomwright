@@ -57,3 +57,31 @@ component ChoiceRow {
 
     if scope.has-focus: FocusRing { }
 }
+
+export component LetterWindow inherits Window {
+    in property <string> from;
+    in property <string> text;
+    in property <bool> question;
+    in property <[string]> choices;
+    // One per choice.
+    in property <[bool]> picked;
+    in property <bool> several;
+    in property <bool> own-words;
+    in property <bool> can-close: true;
+    // "2 of 3" when more are waiting.
+    in property <string> place;
+    in-out property <string> answer;
+    in property <bool> can-send;
+    callback pick(index: int);
+    callback answer-edited;
+    callback send;
+    callback dismiss;
+
+    title: root.question ? @tr("Question from {}", root.from) : @tr("Message from {}", root.from);
+    icon: Icons.mark;
+    always-on-top: true;
+    width: 480px;
+    background: Theme.panel;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+}
