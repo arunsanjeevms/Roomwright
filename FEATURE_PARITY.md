@@ -170,5 +170,5 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | Switching on a student's camera or microphone from the console | Serious privacy risk, especially with children. SEE-14 and TLK-07 leave that to the student |
 | Installing on other PCs from the console | Replaced by the silent installer (INS-02) |
 | Uploads over plain FTP or SMB 1 | They send passwords or recordings unprotected |
-| Internet relay | LAN and VPN were chosen; can be added later |
+| Internet relay | A school's own network and VPN cover the job. It could be added later |
 | macOS, Linux, ChromeOS, iOS and Android apps | Windows is the target, and the others can't be built or tested here |
