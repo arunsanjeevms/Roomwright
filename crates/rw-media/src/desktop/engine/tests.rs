@@ -263,3 +263,48 @@ fn a_prompt_that_opens_while_waiting_is_noticed_soon() {
     assert_eq!(grab, Grab::Blocked(Protected));
     assert!(took <= Duration::from_millis(300) + LONGEST_WAIT);
 }
+
+#[test]
+fn one_lost_capture_is_replaced_unnoticed() {
+    let pc = FakePc::new(&one_monitor());
+    let mut engine = pc.engine();
+    frame(pc.ask(&mut engine, MonitorChoice::Primary).0);
+    pc.world().can_refresh = false;
+    pc.after(Duration::from_millis(20), |world| world.can_refresh = true);
+    let (grab, took) = pc.ask(&mut engine, MonitorChoice::Primary);
+    frame(grab);
+    assert!(took < Duration::from_millis(200), "took {took:?}");
+}
+
+/// A broken driver must not turn the student's PC into a heater.
+#[test]
+fn a_screen_that_cannot_be_captured_is_tried_ever_more_rarely() {
+    for breaks_at_once in [true, false] {
+        let pc = FakePc::new(&one_monitor());
+        let mut engine = pc.engine();
+        pc.world().can_open = !breaks_at_once;
+        pc.world().can_refresh = false;
+        for _ in 0..30 {
+            let (grab, took) = pc.ask(&mut engine, MonitorChoice::Primary);
+            assert_eq!((grab, took), (Grab::Blocked(Unavailable), SECOND));
+        }
+        let world = pc.world();
+        assert!((30..40).contains(&world.opened.len()), "{} attempts", world.opened.len());
+        assert!(world.calls < 600, "{} looks in 30 seconds", world.calls);
+        let failures: Vec<u32> = world.opened.iter().map(|(_, failures)| *failures).collect();
+        assert_eq!(failures[..5], [0, 1, 2, 3, 4], "so that another way can be tried");
+    }
+}
+
+#[test]
+fn a_capture_that_keeps_breaking_after_one_picture_slows_down_too() {
+    let pc = FakePc::new(&one_monitor());
+    let mut engine = pc.engine();
+    pc.world().breaks_early = true;
+    let start = pc.world().now;
+    while pc.world().now < start + 30 * SECOND {
+        engine.next_frame(MonitorChoice::Primary, SECOND).unwrap();
+    }
+    let attempts = pc.world().opened.len();
+    assert!((30..40).contains(&attempts), "{attempts} attempts");
+}
