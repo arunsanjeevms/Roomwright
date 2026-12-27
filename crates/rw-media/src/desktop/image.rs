@@ -106,3 +106,13 @@ impl Image<'_> {
         }
     }
 }
+
+fn pixel(pixels: &[u8], pitch: usize, x: usize, y: usize) -> [u8; 4] {
+    let at = y * pitch + x * BYTES_PER_PIXEL;
+    [pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]]
+}
+
+/// Windows leaves the alpha of a screen undefined.
+fn opaque(pixel: [u8; 4]) -> [u8; 4] {
+    (u32::from_le_bytes(pixel) | 0xFF00_0000).to_le_bytes()
+}
