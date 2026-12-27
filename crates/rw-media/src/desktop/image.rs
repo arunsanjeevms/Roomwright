@@ -50,3 +50,59 @@ impl Turn {
         }
     }
 }
+
+/// A BGRA picture in memory that belongs to Windows. Its rows can be further
+/// apart than they are long.
+pub struct Image<'a> {
+    pub pixels: &'a [u8],
+    pub pitch: usize,
+    pub width: u32,
+    pub height: u32,
+    pub turn: Turn,
+}
+
+impl Image<'_> {
+    /// Draws the picture with its top left corner at `left`, `top`. It has to fit.
+    pub fn draw(&self, target: &mut Frame, (left, top): (u32, u32)) {
+        let stride = target.stride();
+        let start = top as usize * stride + left as usize * BYTES_PER_PIXEL;
+        let target = &mut target.pixels[start..];
+        if self.turn == Turn::None {
+            self.draw_rows(target, stride);
+        } else {
+            self.draw_turned(target, stride);
+        }
+    }
+
+    fn draw_rows(&self, target: &mut [u8], stride: usize) {
+        let length = self.width as usize * BYTES_PER_PIXEL;
+        let rows = self.pixels.chunks(self.pitch).zip(target.chunks_mut(stride));
+        for (from, to) in rows.take(self.height as usize) {
+            let (from, _) = from[..length].as_chunks();
+            let (to, _) = to[..length].as_chunks_mut();
+            for (from, to) in from.iter().zip(to) {
+                *to = opaque(*from);
+            }
+        }
+    }
+
+    /// Goes tile by tile. Walking whole columns of the stored picture would miss
+    /// the CPU's cache on every pixel.
+    fn draw_turned(&self, target: &mut [u8], stride: usize) {
+        let stored = (self.width as usize, self.height as usize);
+        let (width, height) = self.turn.swap_sides((self.width, self.height));
+        let (width, height) = (width as usize, height as usize);
+        for tile_y in (0..height).step_by(TILE) {
+            for tile_x in (0..width).step_by(TILE) {
+                for y in tile_y..height.min(tile_y + TILE) {
+                    for x in tile_x..width.min(tile_x + TILE) {
+                        let (from_x, from_y) = self.turn.stored_at((x, y), stored);
+                        let from = pixel(self.pixels, self.pitch, from_x, from_y);
+                        let at = y * stride + x * BYTES_PER_PIXEL;
+                        target[at..at + BYTES_PER_PIXEL].copy_from_slice(&opaque(from));
+                    }
+                }
+            }
+        }
+    }
+}
