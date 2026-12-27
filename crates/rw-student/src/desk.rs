@@ -174,3 +174,42 @@ pub struct Desk {
     shown: Scene,
     status: watch::Sender<StudentStatus>,
 }
+
+impl Desk {
+    /// Starts the desk. It stops when every handle is gone.
+    pub fn start(platform: Arc<dyn Platform>) -> DeskHandle {
+        let (orders, inbox) = mpsc::channel(64);
+        let (publish, status) = watch::channel(tidy(platform.status()));
+        let desk = Self {
+            platform,
+            attached: HashMap::new(),
+            hubs: HashMap::new(),
+            control: None,
+            letters: Vec::new(),
+            unheard: Vec::new(),
+            hand_up: false,
+            locked: false,
+            shown: Scene::default(),
+            status: publish,
+        };
+        tokio::spawn(desk.work(inbox));
+        DeskHandle { orders, status }
+    }
+
+    async fn work(mut self, mut inbox: mpsc::Receiver<Order>) {
+        let mut poll = interval(STATUS_INTERVAL);
+        poll.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                order = inbox.recv() => match order {
+                    Some(order) => self.carry_out(order),
+                    None => break,
+                },
+                _ = poll.tick() => self.publish_status(),
+            }
+        }
+        self.attached.clear();
+        self.letters.clear();
+        let _ = self.settle();
+    }
+}
