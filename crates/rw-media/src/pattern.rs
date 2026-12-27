@@ -311,4 +311,51 @@ mod tests {
         assert_eq!(grab(&mut pattern), Grab::Frame(pattern.frame_at(1)));
         assert_eq!(grab(&mut pattern), Grab::Unchanged);
     }
+
+    #[test]
+    fn each_choice_is_tracked_separately() {
+        let mut pattern = TestPattern::new(1, 64, 36).paused();
+        for choice in [MonitorChoice::Primary, MonitorChoice::All, MonitorChoice::Index(0)] {
+            assert!(is_frame(&pattern.next_frame(choice, NOW).unwrap()));
+            assert_eq!(pattern.next_frame(choice, NOW).unwrap(), Grab::Unchanged);
+        }
+        assert!(matches!(
+            pattern.next_frame(MonitorChoice::Index(1), NOW),
+            Err(CaptureError::NoSuchMonitor(1))
+        ));
+    }
+
+    #[test]
+    fn a_protected_period_blocks_the_picture_and_then_ends() {
+        let mut pattern = TestPattern::new(1, 64, 36).paused().protected_during(1..3);
+        assert!(is_frame(&grab(&mut pattern)));
+        for _ in 1..3 {
+            pattern.advance(1);
+            assert_eq!(grab(&mut pattern), Grab::Blocked(ScreenState::Protected));
+            assert_eq!(grab(&mut pattern), Grab::Blocked(ScreenState::Protected));
+        }
+        pattern.advance(1);
+        assert_eq!(grab(&mut pattern), Grab::Frame(pattern.frame_at(3)));
+    }
+
+    #[test]
+    fn a_running_clock_waits_for_the_next_step() {
+        let interval = Duration::from_millis(40);
+        let mut pattern = TestPattern::new(1, 16, 16).with_interval(interval);
+        assert!(is_frame(&grab(&mut pattern)));
+        let started = Instant::now();
+        let next = pattern.next_frame(MonitorChoice::Primary, Duration::from_secs(5)).unwrap();
+        assert!(is_frame(&next));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn odd_sizes_and_large_seeds_still_draw() {
+        for (width, height) in [(0, 0), (1, 1), (1, 500), (500, 1), (7, 5), (33, 17)] {
+            for seed in [0, 9, u32::MAX] {
+                let frame = TestPattern::new(seed, width, height).frame_at(u64::MAX);
+                assert!(frame.check().is_ok());
+            }
+        }
+    }
 }
