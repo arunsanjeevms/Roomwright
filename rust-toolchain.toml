@@ -1,0 +1,6 @@
+# The GNU toolchain brings its own linker, so nothing else has to be installed.
+# Plain "stable" can resolve to the MSVC variant, which needs Visual Studio.
+# Everything in this workspace must build without a C compiler.
+[toolchain]
+channel = "stable-x86_64-pc-windows-gnu"
+components = ["rustfmt", "clippy"]
