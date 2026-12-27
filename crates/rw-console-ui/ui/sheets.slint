@@ -367,4 +367,28 @@ export component SettingsSheet inherits Sheet {
             }
         }
     }
+
+    if root.problem != "": Notice { text: root.problem; }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton {
+            text: @tr("Save");
+            tone: Tone.primary;
+            clicked => {
+                root.save({
+                    display-name: display-name.text,
+                    school: school.text,
+                    listen: listen.checked,
+                    port: port.text,
+                    theme: theme.current,
+                    picture-seconds: root.seconds[pace.current],
+                    quality: quality.value,
+                    all-monitors: monitors.checked,
+                });
+            }
+        }
+    }
 }
