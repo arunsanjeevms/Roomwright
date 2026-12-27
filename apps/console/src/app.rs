@@ -1239,7 +1239,10 @@ fn log_row(action: &LoggedAction, now: Timestamp, zone: &TimeZone) -> LogRow {
         time: at.strftime(format).to_string().into(),
         who: action.record.actor.as_str().into(),
         pc: action.record.target.as_str().into(),
-        action: action_in_words(&action.record.action).into(),
+        action: match action.record.detail.as_str() {
+            "" => action_in_words(&action.record.action).into(),
+            detail => format!("{}: {detail}", action_in_words(&action.record.action)).into(),
+        },
         outcome: outcome.into(),
         failed,
     }
@@ -1253,6 +1256,18 @@ fn action_in_words(name: &str) -> &str {
         "look.view.open" => "Looked at the screen",
         "look.view.close" => "Stopped looking at the screen",
         "look.snapshot" => "Saved a picture of the screen",
+        "help.control.start" => "Took the mouse and keyboard",
+        "help.control.end" => "Gave the mouse and keyboard back",
+        "help.eyes-up" => "Eyes up",
+        "help.lock" => "Locked the mouse and keyboard",
+        "help.release" => "Ended eyes up and the lock",
+        "help.clipboard.set" => "Sent copied text",
+        "help.clipboard.get" => "Fetched copied text",
+        "help.keys" => "Pressed keys",
+        "talk.message" => "Sent a message",
+        "talk.question" => "Asked a question",
+        "talk.withdraw" => "Took a message or question away",
+        "talk.lower-hand" => "Took the hand down",
         other => other,
     }
 }
@@ -1319,6 +1334,24 @@ mod tests {
         assert_eq!(
             saved_message(folder, &[ok("A"), bad("B"), bad("C")]),
             "Saved 1 picture. 2 PCs gave none"
+        );
+    }
+
+    #[test]
+    fn failures_are_told_in_one_sentence() {
+        let failed = |name: &str, reason: &str| (name.to_owned(), reason.to_owned());
+        let (viewer, nobody) = ("this needs the Teacher role", "nobody is signed in on this PC");
+        assert_eq!(
+            not_done(&[failed("Priya", viewer), failed("Priya", viewer)]),
+            "It didn't work for Priya: this needs the Teacher role"
+        );
+        assert_eq!(
+            not_done(&[failed("Priya", viewer), failed("Dev", viewer)]),
+            "It didn't work for 2 PCs: this needs the Teacher role"
+        );
+        assert_eq!(
+            not_done(&[failed("Priya", viewer), failed("Dev", nobody)]),
+            "It didn't work for 2 PCs. The first reason: this needs the Teacher role"
         );
     }
 
