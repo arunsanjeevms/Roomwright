@@ -82,6 +82,22 @@ impl Command {
         matches!(self, Command::Look(LookCommand::Refresh(_) | LookCommand::StopWall))
     }
 
+    /// The words a teacher sent, for the audit log. What was on a clipboard or
+    /// typed with keys stays out of it: that may be anything, even a password.
+    pub fn audit_detail(&self) -> String {
+        const LONGEST: usize = 200;
+        let words = match self {
+            Command::Help(HelpCommand::Hold(hold)) => hold.eyes_up.as_deref(),
+            Command::Talk(TalkCommand::Send(letter)) => Some(letter.text.as_str()),
+            _ => None,
+        };
+        let words = words.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+        if words.chars().count() <= LONGEST {
+            return words;
+        }
+        words.chars().take(LONGEST).chain(['…']).collect()
+    }
+
     /// A short, stable name for the audit log.
     pub fn audit_name(&self) -> &'static str {
         match self {
