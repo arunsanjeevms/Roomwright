@@ -423,7 +423,8 @@ impl Shared {
         let action = command.audit_name();
         tracing::warn!(?pc, %error, action, "a request failed");
         // A teacher who looks can tell without a word that there is no picture.
-        if !matches!(command, Command::Look(_)) {
+        let is_seen = matches!(command, Command::Look(look) if !matches!(look, LookCommand::OpenView(view) if view.for_class));
+        if !is_seen {
             self.emit(ConsoleEvent::Failed { pc: *pc, action, reason: error.to_string() });
         }
     }
