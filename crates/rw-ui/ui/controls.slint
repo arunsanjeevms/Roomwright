@@ -497,4 +497,12 @@ export component CheckRow {
             }
         }
     }
+
+    press := Pressable {
+        enabled: root.enabled;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
 }
