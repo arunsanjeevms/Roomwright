@@ -695,4 +695,48 @@ impl App {
             }
         }
     }
+
+    fn rename(&self, name: &str) {
+        let chosen = self.room.borrow().chosen();
+        let Some(key) = chosen.first() else { return };
+        let name = name.trim();
+        self.change_settings(|settings| {
+            if let Some(pc) = settings.pcs.iter_mut().find(|pc| pc.key == *key) {
+                pc.nickname = (!name.is_empty() && name != pc.name).then(|| name.to_owned());
+            }
+        });
+        self.sync_room();
+    }
+
+    fn regroup(&self, group: &str) {
+        let chosen: HashSet<PublicKey> = self.room.borrow().chosen().into_iter().collect();
+        let group = parse_group(group);
+        self.change_settings(|settings| {
+            for pc in settings.pcs.iter_mut().filter(|pc| chosen.contains(&pc.key)) {
+                pc.group.clone_from(&group);
+            }
+        });
+        self.sync_room();
+    }
+
+    fn remove_chosen(&self) {
+        let chosen = self.room.borrow().chosen();
+        for key in &chosen {
+            self.known.borrow_mut().remove(key);
+            self.walls.borrow_mut().remove(key);
+            self.images.borrow_mut().remove(key);
+            self.pictures.forget(*key);
+            if let Err(error) = self.console.forget(key) {
+                self.not_saved(&error);
+                break;
+            }
+        }
+        self.sync_room();
+    }
+
+    fn sync_room(&self) {
+        let settings = self.console.settings();
+        self.room.borrow_mut().sync(&settings);
+        self.view_changed();
+    }
 }
