@@ -306,7 +306,7 @@ export component MainWindow inherits Window {
                 padding-right: 10px;
                 spacing: 10px;
                 cross-axis-alignment: center;
-                Glyph { source: Icons.eyes-up; colorize: Theme.red; }
+                Glyph { source: root.audience.eyes-up || !root.audience.locked ? Icons.eyes-up : Icons.keyboard-locked; colorize: Theme.red; }
                 Words { horizontal-stretch: 1; text: root.attention; font-weight: 500; overflow: elide; accessible-role: none; }
                 PushButton { text: @tr("Give everything back"); icon: Icons.give-back; clicked => { root.give-back(); board.focus(); } }
             }
