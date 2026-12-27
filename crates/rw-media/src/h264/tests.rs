@@ -144,3 +144,54 @@ fn a_size_no_codec_can_handle_is_an_error() {
     let fine = Frame::filled(64, 64, [0, 0, 0, 255]).unwrap();
     assert!(encoder.encode(&fine, false).unwrap().is_some(), "it recovers");
 }
+
+#[test]
+fn codecs_can_move_between_threads() {
+    if !is_supported() {
+        return;
+    }
+    let source = TestPattern::new(7, SIZE.0, SIZE.1);
+    let mut codecs = (H264Encoder::new(SETTINGS), H264Decoder::new(SIZE.0, SIZE.1).unwrap());
+    for step in 0..4 {
+        let frame = source.frame_at(step);
+        let work = move || {
+            let (_, data) = encode(&mut codecs.0, &frame, false);
+            assert!(codecs.1.decode(&data).unwrap().is_some());
+            codecs
+        };
+        codecs = std::thread::spawn(work).join().unwrap();
+    }
+}
+
+proptest! {
+    // Each case opens a decoder, which takes a few milliseconds.
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    #[test]
+    fn hostile_streams_are_survived(
+        damage in prop::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 0..12),
+        cut in any::<prop::sample::Index>(),
+        noise in prop::collection::vec(any::<u8>(), 0..200),
+        start in 0usize..3,
+    ) {
+        if probe().decode && probe().encode {
+            let (_, mut packets) = stream(5, &[]);
+            for (place, value) in damage {
+                let packet = place.index(packets.len());
+                let byte = place.index(packets[packet].len());
+                packets[packet][byte] = value;
+            }
+            let last = packets.last_mut().unwrap();
+            last.truncate(cut.index(last.len()));
+            packets.push(noise);
+            let mut decoder = H264Decoder::new(SIZE.0, SIZE.1).unwrap();
+            for packet in packets.iter().skip(start) {
+                match decoder.decode(packet) {
+                    Ok(Some(frame)) => prop_assert!(frame.check().is_ok() && frame.size() == SIZE),
+                    // The receiver gives up on the stream here as well.
+                    Ok(None) | Err(_) => break,
+                }
+            }
+        }
+    }
+}
