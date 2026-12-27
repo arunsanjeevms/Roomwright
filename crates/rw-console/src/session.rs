@@ -49,6 +49,7 @@ pub(crate) struct Session {
 /// A command that is on its way, in the order it was submitted.
 pub(crate) struct Submitted {
     action: &'static str,
+    detail: String,
     logged: bool,
     id: RequestId,
     answer: Result<oneshot::Receiver<Result<Reply, Refusal>>, RequestError>,
@@ -96,7 +97,8 @@ impl Session {
         };
         let id = RequestId(self.next_request.fetch_add(1, Ordering::Relaxed));
         let answer = self.dispatch(id, command);
-        Submitted { action: command.audit_name(), logged, id, answer }
+        let (action, detail) = (command.audit_name(), command.audit_detail());
+        Submitted { action, detail, logged, id, answer }
     }
 
     /// Sent in order with everything else, and never answered.
@@ -130,13 +132,13 @@ impl Session {
         shared: &Shared,
         submitted: Submitted,
     ) -> Result<Reply, RequestError> {
-        let Submitted { action, logged, id, answer } = submitted;
+        let Submitted { action, detail, logged, id, answer } = submitted;
         let result = match answer {
             Ok(answer) => self.wait(id, answer).await,
             Err(error) => Err(error),
         };
         if logged {
-            self.record(shared, action, &result);
+            self.record(shared, action, detail, &result);
         }
         result
     }
@@ -162,12 +164,18 @@ impl Session {
         self.pending.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn record(&self, shared: &Shared, action: &str, result: &Result<Reply, RequestError>) {
+    fn record(
+        &self,
+        shared: &Shared,
+        action: &str,
+        detail: String,
+        result: &Result<Reply, RequestError>,
+    ) {
         let record = ActionRecord {
             actor: shared.settings().display_name.clone(),
             target: self.name.clone(),
             action: action.to_owned(),
-            detail: String::new(),
+            detail,
             outcome: match result {
                 Ok(_) => Outcome::Done,
                 Err(error) => Outcome::Refused(error.to_string()),
