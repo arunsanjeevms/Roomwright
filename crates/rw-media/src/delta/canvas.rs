@@ -242,4 +242,51 @@ mod tests {
         assert_eq!(canvas.apply(&patches(1, vec![])).unwrap(), Applied::Unchanged);
         assert_eq!(canvas.apply(&patches(1, vec![])).unwrap(), Applied::NeedsRefresh);
     }
+
+    #[test]
+    fn sequence_numbers_may_wrap_around() {
+        let mut canvas = Canvas::new(LIMIT);
+        canvas.apply(&picture(u32::MAX)).unwrap();
+        let result = canvas.apply(&patches(0, vec![patch(0, 0, 8, 8)])).unwrap();
+        assert_eq!(result, Applied::Updated);
+    }
+
+    #[test]
+    fn a_protected_screen_interrupts_without_losing_the_picture() {
+        let mut canvas = started();
+        let blocked = canvas.apply(&state(1, ScreenState::Protected)).unwrap();
+        assert_eq!((blocked, canvas.state()), (Applied::Unchanged, ScreenState::Protected));
+        let resumed = canvas.apply(&patches(2, vec![patch(0, 0, 8, 8)])).unwrap();
+        assert_eq!((resumed, canvas.state()), (Applied::Updated, ScreenState::Live));
+    }
+
+    #[test]
+    fn a_gap_before_a_state_is_reported_too() {
+        let mut canvas = started();
+        let missed = canvas.apply(&state(5, ScreenState::Protected)).unwrap();
+        assert_eq!((missed, canvas.state()), (Applied::NeedsRefresh, ScreenState::Protected));
+        assert_eq!(canvas.apply(&patches(6, vec![])).unwrap(), Applied::NeedsRefresh);
+
+        let mut fresh = Canvas::new(LIMIT);
+        let first = fresh.apply(&state(7, ScreenState::NoUser)).unwrap();
+        assert_eq!(first, Applied::Unchanged, "joining late is not a gap");
+    }
+
+    #[test]
+    fn patches_outside_the_picture_are_errors() {
+        let outside = [
+            patch(193, 0, 8, 8),
+            patch(0, 93, 8, 8),
+            patch(u16::MAX, u16::MAX, 8, 8),
+            patch(0, 0, 0, 8),
+            patch(0, 0, 8, 0),
+        ];
+        for bad in outside {
+            let mut canvas = started();
+            let result = canvas.apply(&patches(1, vec![patch(0, 0, 8, 8), bad]));
+            assert!(matches!(result, Err(MediaError::PatchOutside)));
+            assert!(pixel(&canvas, 0, 0) < 200, "checked before anything is drawn");
+            assert_eq!(canvas.apply(&patches(2, vec![])).unwrap(), Applied::NeedsRefresh);
+        }
+    }
 }
