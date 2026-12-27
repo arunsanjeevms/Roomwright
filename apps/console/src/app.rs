@@ -739,4 +739,55 @@ impl App {
         self.room.borrow_mut().sync(&settings);
         self.view_changed();
     }
+
+    fn save_settings(&self, new: &SettingsView) {
+        let window = &self.window;
+        let name = new.display_name.trim();
+        if name.is_empty() {
+            window.set_problem("Type your name, so students know who can see their screen.".into());
+            return;
+        }
+        let port = match new.port.trim().parse::<u16>() {
+            _ if !new.listen => None,
+            Ok(port) if port > 0 => Some(port),
+            _ => {
+                window.set_problem("The port has to be a number from 1 to 65535.".into());
+                return;
+            }
+        };
+        let before = self.console.settings();
+        if port != before.listen_port {
+            let address = port.map(|port| SocketAddr::from(([0, 0, 0, 0], port)));
+            if let Err(error) = self.console.listen_on(address) {
+                window.set_problem(format!("{}.", capital(&error.to_string())).into());
+                return;
+            }
+        }
+        let colours = match new.theme {
+            1 => Colours::Light,
+            2 => Colours::Dark,
+            _ => Colours::System,
+        };
+        let saved = self.console.change_settings(|settings| {
+            name.clone_into(&mut settings.display_name);
+            new.school.trim().clone_into(&mut settings.school);
+            settings.listen_port = port;
+            settings.view.colours = colours;
+            settings.view.picture_seconds = new.picture_seconds.max(1) as u32;
+            settings.view.quality = new.quality.clamp(1, 100) as u8;
+            settings.view.all_monitors = new.all_monitors;
+        });
+        if let Err(error) = saved {
+            window.set_problem(format!("The settings could not be saved: {error}.").into());
+            return;
+        }
+        if name != before.display_name {
+            self.console.reconnect();
+        }
+        self.apply_colours(colours);
+        window.set_sheet(SheetKind::None);
+        window.invoke_focus_board();
+        self.tick();
+        self.update_walls();
+    }
 }
