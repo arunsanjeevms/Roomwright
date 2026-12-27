@@ -38,3 +38,46 @@ export struct NeedView {
     state: DeskState,
     hand: bool,
 }
+
+export struct FactView {
+    label: string,
+    value: string,
+}
+
+export struct SelectionView {
+    count: int,
+    online: int,
+    title: string,
+    subtitle: string,
+    facts: [FactView],
+}
+
+export global States {
+    pure public function icon(state: DeskState) -> image {
+        if (state == DeskState.live) { return Icons.look; }
+        if (state == DeskState.paused) { return Icons.pause; }
+        if (state == DeskState.offline) { return Icons.offline; }
+        if (state == DeskState.protected) { return Icons.protected; }
+        if (state == DeskState.nobody) { return Icons.empty-seat; }
+        if (state == DeskState.outdated) { return Icons.update; }
+        if (state == DeskState.unavailable) { return Icons.warning; }
+        return Icons.clock;
+    }
+
+    pure public function label(state: DeskState) -> string {
+        if (state == DeskState.live) { return @tr("Live"); }
+        if (state == DeskState.paused) { return @tr("Paused"); }
+        if (state == DeskState.offline) { return @tr("Not connected"); }
+        if (state == DeskState.protected) { return @tr("Sign-in screen"); }
+        if (state == DeskState.nobody) { return @tr("Nobody signed in"); }
+        if (state == DeskState.outdated) { return @tr("Needs an update"); }
+        if (state == DeskState.unavailable) { return @tr("No picture"); }
+        return @tr("Waiting for a picture");
+    }
+
+    pure public function marker(state: DeskState) -> color {
+        if (state == DeskState.live) { return Theme.green; }
+        if (state == DeskState.unavailable || state == DeskState.outdated) { return Theme.orange; }
+        return Theme.soft;
+    }
+}
