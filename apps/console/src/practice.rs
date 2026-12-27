@@ -5,6 +5,10 @@
 //! enrolment and an encrypted connection. Only their screens are invented, and
 //! nothing leaves this PC.
 
+mod pc;
+mod screens;
+mod texts;
+
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Context;
@@ -12,35 +16,42 @@ use rw_console::{ConsoleHandle, Place};
 use rw_link::Identity;
 use rw_proto::{Capabilities, Role};
 use rw_store::SettingsFile;
-use rw_student::{Desk, DeskHandle, Node, NodeConfig, SimulatedPc, StudentAction, StudentSettings};
+use rw_student::{Desk, DeskHandle, Node, NodeConfig, StudentAction, StudentSettings};
 use tempfile::TempDir;
 
-/// What each student is called and what they are working with.
-const CLASS: [(&str, &str); 24] = [
-    ("Amira Khan", "Writer"),
-    ("Ben Otieno", "Writer"),
-    ("Chloé Martin", "Browser"),
-    ("Dev Patel", "Tables"),
-    ("Ella Novak", "Writer"),
-    ("Femi Adeyemi", "Browser"),
-    ("Grace Lin", "Browser"),
-    ("Hugo Silva", "Star Hopper"),
-    ("Imani Brooks", "Writer"),
-    ("Jonas Weber", "Graphs"),
-    ("Kira Tanaka", "Draw"),
-    ("Leo Rossi", "Writer"),
-    ("Maya Cohen", "Tables"),
-    ("Noah Fischer", "Browser"),
-    ("Olivia Costa", "Code"),
-    ("Priya Nair", "Writer"),
-    ("Quinn Murphy", "Draw"),
-    ("Rosa Alvarez", "Browser"),
-    ("Sam Okafor", "Writer"),
-    ("Tala Haddad", "Graphs"),
-    ("Uma Berg", "Tables"),
-    ("Viktor Lund", "Code"),
-    ("Wren Doyle", "Writer"),
-    ("Zoe Papadakis", "Draw"),
+use self::{
+    pc::PracticePc,
+    screens::{Screens, Work},
+};
+use crate::ui::Program;
+
+/// What each student is called, what they are working with, which essay or page
+/// it is, and how much of it is done.
+const CLASS: [(&str, Program, usize, f32); 24] = [
+    ("Amira Khan", Program::Writer, 0, 0.55),
+    ("Ben Otieno", Program::Writer, 1, 0.2),
+    ("Chloé Martin", Program::Browser, 0, 0.0),
+    ("Dev Patel", Program::Tables, 0, 0.6),
+    ("Ella Novak", Program::Writer, 2, 0.75),
+    ("Femi Adeyemi", Program::Browser, 2, 0.0),
+    ("Grace Lin", Program::Browser, 1, 0.0),
+    ("Hugo Silva", Program::Game, 0, 0.0),
+    ("Imani Brooks", Program::Writer, 3, 0.4),
+    ("Jonas Weber", Program::Graphs, 0, 0.75),
+    ("Kira Tanaka", Program::Draw, 0, 0.9),
+    ("Leo Rossi", Program::Desktop, 0, 0.0),
+    ("Maya Cohen", Program::Tables, 0, 0.3),
+    ("Noah Fischer", Program::Browser, 0, 0.0),
+    ("Olivia Costa", Program::Code, 0, 0.7),
+    ("Priya Nair", Program::Writer, 4, 0.6),
+    ("Quinn Murphy", Program::Draw, 0, 0.3),
+    ("Rosa Alvarez", Program::Browser, 1, 0.0),
+    ("Sam Okafor", Program::Writer, 5, 0.35),
+    ("Tala Haddad", Program::Graphs, 0, 0.2),
+    ("Uma Berg", Program::Tables, 0, 0.85),
+    ("Viktor Lund", Program::Code, 0, 0.35),
+    ("Wren Doyle", Program::Writer, 0, 0.9),
+    ("Zoe Papadakis", Program::Draw, 0, 0.6),
 ];
 const COLUMNS: usize = 6;
 /// Who does something by themselves, by their place in the list.
@@ -54,6 +65,8 @@ const UNPLUGGED_AFTER: Duration = Duration::from_secs(25);
 pub struct PracticeClass {
     students: Vec<Node>,
     events: tokio::task::JoinHandle<()>,
+    /// Lets go of the desks when the class ends.
+    _screens: Screens,
     /// Goes away together with the class.
     _folder: TempDir,
 }
@@ -62,11 +75,19 @@ impl PracticeClass {
     /// Starts the students and gives each a seat in the console's room.
     pub async fn start(console: &ConsoleHandle) -> anyhow::Result<Self> {
         let folder = TempDir::with_prefix("Roomwright students ").context("making a folder")?;
+        let work = CLASS.iter().enumerate().map(|(index, (_, program, number, done))| Work {
+            program: *program,
+            number: *number,
+            done: *done,
+            idle: index == IDLE,
+        });
+        let screens = Screens::start(work.collect(), haste)?;
         let mut students = Vec::new();
         let mut desks = Vec::new();
-        for (index, (_, app)) in CLASS.into_iter().enumerate() {
+        for index in 0..CLASS.len() {
             let own_folder = folder.path().join(format!("{:02}", index + 1));
-            let (node, desk) = student(console, index, app, own_folder).await?;
+            let (node, desk) = student(console, &screens, index, own_folder).await?;
+            screens.meet(index, desk.clone());
             students.push(node);
             desks.push(desk);
         }
@@ -98,7 +119,7 @@ impl PracticeClass {
             tokio::time::sleep(UNPLUGGED_AFTER - HAND_UP_AFTER).await;
             unplugged.stop().await;
         });
-        Ok(Self { students, events, _folder: folder })
+        Ok(Self { students, events, _screens: screens, _folder: folder })
     }
 
     pub async fn stop(self) {
@@ -118,21 +139,14 @@ fn seat(index: usize) -> Place {
 
 async fn student(
     console: &ConsoleHandle,
+    screens: &Screens,
     index: usize,
-    app: &str,
     folder: PathBuf,
 ) -> anyhow::Result<(Node, DeskHandle)> {
     std::fs::create_dir_all(&folder)?;
     let file = console.create_enrolment(Role::Teacher, 1, vec![])?;
     SettingsFile::new(folder.join("student.toml"))
         .save(&StudentSettings { consoles: vec![file.into()], ..StudentSettings::default() })?;
-    let pc = Arc::new(SimulatedPc::new(index as u32 + 1));
-    pc.change_status(|status| {
-        status.active_app = Some(app.into());
-        if index == IDLE {
-            status.idle_seconds = 6 * 60;
-        }
-    });
     let config = NodeConfig {
         name: format!("LAB-{:02}", index + 1),
         folder,
@@ -141,7 +155,7 @@ async fn student(
         media: Capabilities::default(),
         dry_run: true,
     };
-    let desk = Desk::start(pc);
+    let desk = Desk::start(Arc::new(PracticePc::new(screens, index)));
     let node = Node::start(config, Identity::generate()?, desk.clone())
         .await
         .context("starting a made-up student")?;
