@@ -326,3 +326,7 @@ impl StudentWindows {
         }
     }
 }
+
+fn list<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(items))
+}
