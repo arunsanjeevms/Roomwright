@@ -92,3 +92,32 @@ fn any_limit() -> impl Strategy<Value = DailyLimit> {
         },
     )
 }
+
+fn any_schedule() -> impl Strategy<Value = WeeklySchedule> {
+    let minute = || (0u16..1440).prop_map(|minute| MinuteOfDay::new(minute).unwrap());
+    let days = prop::sample::subsequence(Weekday::ALL.to_vec(), 0..=7);
+    let window = (days, minute(), minute()).prop_map(|(days, start, end)| WeeklyWindow {
+        days: days.into_iter().collect(),
+        start,
+        end,
+    });
+    prop::collection::vec(window, 0..4).prop_map(|windows| WeeklySchedule { windows })
+}
+
+fn any_rules() -> impl Strategy<Value = RuleSet> {
+    let basics = (any::<u64>(), any::<String>(), any::<bool>());
+    let extras = (option::of(any_sound()), option::of(any_limit()), option::of(any_schedule()));
+    (basics, any_apps(), any_sites(), any_devices(), extras).prop_map(
+        |((id, name, block_internet), apps, sites, devices, (sound, limit, schedule))| RuleSet {
+            id,
+            name,
+            block_internet,
+            apps,
+            sites,
+            devices,
+            sound,
+            limit,
+            schedule,
+        },
+    )
+}
