@@ -235,16 +235,53 @@ export component LookWindow inherits Window {
                 }
             }
 
-            if !root.has-picture: VerticalLayout {
-                alignment: center;
-                spacing: 10px;
+            Rule { }
+
+            Rectangle {
+                height: 48px;
+                background: Theme.panel;
+
                 HorizontalLayout {
-                    alignment: center;
-                    Glyph { source: States.icon(root.state); size: 44px; colorize: States.marker(root.state); }
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+
+                    Glyph { source: Icons.look; size: 16px; colorize: Theme.soft; }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Fine { text: @tr("The student can see that you are looking."); overflow: elide; }
+                        if root.rate != "": Fine { text: root.rate; overflow: elide; }
+                    }
+
+                    if root.monitors.length > 1: Select {
+                        width: 150px;
+                        label: @tr("Monitor");
+                        options: root.monitors;
+                        current <=> root.monitor;
+                        chosen => { root.options-changed(); }
+                    }
+
+                    Segmented {
+                        label: @tr("Picture detail");
+                        options: [@tr("Light"), @tr("Balanced"), @tr("Sharp")];
+                        current <=> root.sharpness;
+                        chosen => { root.options-changed(); }
+                    }
+
+                    Segmented {
+                        label: @tr("Size");
+                        options: [@tr("Fit"), @tr("Actual size")];
+                        current: root.actual-size ? 1 : 0;
+                        chosen(index) => { root.actual-size = index == 1; }
+                    }
+
+                    IconButton { icon: Icons.snapshot; label: @tr("Save a picture"); enabled: root.has-picture; clicked => { root.save-picture(); } }
                 }
-                Heading { horizontal-alignment: center; text: States.label(root.state); }
             }
         }
+    }
 
         Rule { }
 
