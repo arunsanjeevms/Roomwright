@@ -88,3 +88,18 @@ keyboard lock, and drawing the console's windows.
 | A wall of 30 students at one picture a second takes the console less than 15% of the processor and 500 MB | The core takes 0.1% and 21 MB. The whole practice class, which also draws the windows and 24 made-up screens, took 3% and 418 MB |
 | A close-up at 1080p shows at least 15 pictures a second | Not measured from end to end yet |
 | An idle student PC spends less than 3% of its processor | 0.03% with a made-up screen. Not measured with a real one |
+
+## The installer
+
+`tools/check-setup.ps1` runs the finished `RoomwrightSetup.exe` on this PC. All 25
+checks passed:
+
+| Step | What was checked |
+|---|---|
+| Install without a window | It succeeds. Exactly three files, two shortcuts and one entry under "Installed apps" appear. Nothing appears on the desktop unless asked for. An unknown option is refused |
+| Practice class | It opens from the installed copy with its whole window in view, and ends when all its windows are asked to close. Its temporary folders disappear with it |
+| Update while it is open | Refused, without changing or leaving anything |
+| Update in the installer's window | The desktop shortcut can be refused, the update runs, and the window closes. Asking it to close from outside works too |
+| Remove | Files, shortcuts and the entry are gone. The data folder is exactly as it was |
+
+It isn't signed, so Windows warns about it. It has only been tried on Windows 11.
