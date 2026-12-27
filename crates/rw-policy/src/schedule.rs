@@ -323,4 +323,46 @@ mod tests {
             end,
         })
     }
+
+    /// The day and time that follow, `minutes` later.
+    fn later(day: Weekday, minute: MinuteOfDay, minutes: u32) -> (Weekday, MinuteOfDay) {
+        let total = (minute_of_week(day, minute) + minutes) % MINUTES_PER_WEEK;
+        let minute = MinuteOfDay::new((total % MINUTES_PER_DAY) as u16).unwrap();
+        (Weekday::ALL[(total / MINUTES_PER_DAY) as usize], minute)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(128))]
+
+        #[test]
+        fn the_next_change_agrees_with_stepping_minute_by_minute(
+            windows in prop::collection::vec(any_window(), 0..4),
+            day in prop::sample::select(Weekday::ALL.to_vec()),
+            minute in any_minute(),
+        ) {
+            let schedule = schedule(windows);
+            let is_active = schedule.is_active(day, minute);
+            let stepped = (1..=MINUTES_PER_WEEK).find(|&minutes| {
+                let (day, minute) = later(day, minute, minutes);
+                schedule.is_active(day, minute) != is_active
+            });
+            prop_assert_eq!(schedule.minutes_until_change(day, minute), stepped);
+        }
+
+        /// Checks one window against the rule in words, without week arithmetic.
+        #[test]
+        fn a_window_covers_what_its_description_says(
+            window in any_window(),
+            today in 0usize..7,
+            minute in any_minute(),
+        ) {
+            let on = |day: usize| window.days.contains(Weekday::ALL[day % 7]);
+            let expected = if window.start < window.end {
+                on(today) && window.start <= minute && minute < window.end
+            } else {
+                (on(today) && minute >= window.start) || (on(today + 6) && minute < window.end)
+            };
+            prop_assert_eq!(schedule([window]).is_active(Weekday::ALL[today], minute), expected);
+        }
+    }
 }
