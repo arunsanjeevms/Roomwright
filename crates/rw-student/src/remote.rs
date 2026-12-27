@@ -484,4 +484,37 @@ impl Board {
             self.run(session, command, reply);
         }
     }
+
+    fn farewell(&mut self) {
+        if self.agent.take().is_some() {
+            for (_, reply) in self.waiting.drain() {
+                let _ = reply.send(Err(Refusal::NoUser));
+            }
+            self.status.send_replace(nobody());
+        }
+    }
+
+    fn hear(&mut self, report: Option<FromAgent>) {
+        match report {
+            None => self.farewell(),
+            Some(FromAgent::Status(status)) => {
+                self.status.send_replace(status);
+            }
+            Some(FromAgent::Reply { id, result }) => {
+                if let Some(reply) = self.waiting.remove(&id) {
+                    let _ = reply.send(result);
+                }
+            }
+            Some(FromAgent::Media { session, packet }) => {
+                if let Some(known) = self.sessions.get(&session) {
+                    let _ = known.pictures.send(packet);
+                }
+            }
+            Some(FromAgent::Event { session, event }) => {
+                if let Some(known) = self.sessions.get(&session) {
+                    known.port.send_event(event);
+                }
+            }
+        }
+    }
 }
