@@ -102,3 +102,66 @@ fn frame_row(brightness: &[u8], colour: &[u8], out: &mut [u8]) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{TestPattern, compare::difference, h264::coded_size};
+
+    fn there_and_back(frame: &Frame) -> Frame {
+        let size = coded_size(frame.size());
+        let mut picture = vec![0; size_of(size)];
+        from_frame(frame, size, &mut picture);
+        to_frame(&picture, size, frame.size()).unwrap()
+    }
+
+    #[test]
+    fn plain_colours_have_the_standard_values() {
+        for ([b, g, r], expected) in [
+            ([0, 0, 0], [16, 128, 128]),
+            ([255, 255, 255], [235, 128, 128]),
+            ([0, 0, 255], [63, 102, 240]),
+            ([0, 255, 0], [173, 42, 26]),
+            ([255, 0, 0], [32, 240, 118]),
+        ] {
+            let frame = Frame::filled(64, 64, [b, g, r, 255]).unwrap();
+            let mut picture = vec![0; size_of((64, 64))];
+            from_frame(&frame, (64, 64), &mut picture);
+            let found = [picture[0], picture[64 * 64], picture[64 * 64 + 1]];
+            for (found, expected) in found.iter().zip(expected) {
+                assert!(found.abs_diff(expected) <= 1, "{found} for {expected}");
+            }
+            assert!(picture[..64 * 64].iter().all(|value| *value == picture[0]));
+        }
+    }
+
+    #[test]
+    fn every_grey_comes_back_almost_exactly() {
+        for grey in 0..=255 {
+            let frame = Frame::filled(2, 2, [grey, grey, grey, 255]).unwrap();
+            for value in there_and_back(&frame).pixels.as_chunks::<4>().0 {
+                assert!(value[..3].iter().all(|v| v.abs_diff(grey) <= 2), "{grey}: {value:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_desktop_survives_at_any_size() {
+        for (width, height) in [(1, 1), (63, 65), (640, 360), (641, 361), (1366, 768)] {
+            let frame = TestPattern::new(7, width, height).frame_at(3);
+            let back = there_and_back(&frame);
+            assert_eq!(back.size(), frame.size());
+            let found = difference(&frame, &back).unwrap();
+            assert!(found.mean < 2.0, "{width}x{height}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn a_picture_that_is_too_short_is_refused() {
+        let picture = vec![0; size_of((64, 64))];
+        assert!(to_frame(&picture, (64, 64), (64, 64)).is_some());
+        assert!(to_frame(&picture[1..], (64, 64), (64, 64)).is_none());
+        assert!(to_frame(&picture, (64, 64), (65, 64)).is_none());
+        assert!(to_frame(&picture, (64, 64), (64, 66)).is_none());
+    }
+}
