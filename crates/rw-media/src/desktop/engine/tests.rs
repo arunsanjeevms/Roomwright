@@ -126,3 +126,49 @@ impl Drop for FakeCapture {
         self.pc.world().open_now -= 1;
     }
 }
+
+impl Capture for FakeCapture {
+    fn refresh(&mut self, wait: Duration) -> WindowsResult<bool> {
+        let mut world = self.pc.world();
+        let deadline = world.now + wait;
+        loop {
+            if !world.can_refresh || (world.breaks_early && self.shade.is_some()) {
+                return Err(DXGI_ERROR_ACCESS_LOST.into());
+            }
+            let shade = world.shades.get(&self.monitor.name).copied();
+            if shade != self.shade {
+                self.shade = shade;
+                return Ok(true);
+            }
+            if world.now >= deadline {
+                return Ok(false);
+            }
+            world.pass(TICK);
+        }
+    }
+
+    fn draw_picture(&self, target: &mut Frame, (left, top): (u32, u32)) -> WindowsResult<()> {
+        let mut world = self.pc.world();
+        if world.prompt_during_copy {
+            world.protected = true;
+        }
+        let (width, height) = (self.monitor.width, self.monitor.height);
+        let area = crate::frame::Area { x: left, y: top, width, height };
+        let shade = self.shade.unwrap();
+        target
+            .paste(area, &Frame::filled(width, height, [shade, shade, shade, 255]).unwrap().pixels);
+        Ok(())
+    }
+
+    /// Leaves one white pixel, just left of the monitor's top left corner.
+    fn draw_pointer(&self, target: &mut Frame, (left, top): (u32, u32)) {
+        if left > 0 {
+            let at = (top * target.width + left - 1) as usize * 4;
+            target.pixels[at..at + 4].copy_from_slice(&[255; 4]);
+        }
+    }
+
+    fn path(&self) -> CapturePath {
+        CapturePath::Duplication
+    }
+}
