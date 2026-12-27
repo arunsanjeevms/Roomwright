@@ -51,3 +51,66 @@ component Step {
         }
     }
 }
+
+export component AddPcsSheet inherits Sheet {
+    in property <[FoundPc]> found;
+    in property <bool> searching;
+    in property <string> saved-to;
+    in property <string> problem;
+    callback create-file(role: int, hours: int);
+    callback add-address(address: string);
+    callback search;
+
+    property <[int]> hours: [1, 24, 168, 720];
+
+    title: @tr("Add student PCs");
+    sheet-width: 600px;
+
+    Step {
+        number: "1";
+        title: @tr("Make an enrolment file");
+
+        Words {
+            text: @tr("It lets PCs join this console until it expires. Anyone who has the file can add a PC, so keep it off shared folders that students can open.");
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            Field {
+                title: @tr("What this console may do");
+                role := Select {
+                    label: parent.title;
+                    options: [@tr("Viewer: see screens"), @tr("Teacher: run lessons"), @tr("Admin: everything")];
+                    current: 1;
+                }
+            }
+
+            Field {
+                title: @tr("Works for");
+                period := Select {
+                    label: parent.title;
+                    options: [@tr("1 hour"), @tr("1 day"), @tr("1 week"), @tr("30 days")];
+                    current: 1;
+                }
+            }
+
+            VerticalLayout {
+                alignment: end;
+                PushButton {
+                    text: @tr("Save file…");
+                    tone: Tone.primary;
+                    clicked => { root.create-file(role.current, root.hours[period.current]); }
+                }
+            }
+        }
+
+        if root.saved-to != "": Notice {
+            icon: Icons.check;
+            marker: Theme.green;
+            wash: Theme.green-wash;
+            text: @tr("Saved to {}", root.saved-to);
+        }
+    }
+}
