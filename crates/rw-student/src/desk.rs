@@ -281,14 +281,12 @@ impl Desk {
                 });
                 return;
             }
+            // Not aside, because Ctrl+V may be right behind it.
+            Command::Help(HelpCommand::SetClipboard(text)) if text.len() > LONGEST_CLIPBOARD => {
+                Err(Refusal::Failed("the copied text is too long".into()))
+            }
             Command::Help(HelpCommand::SetClipboard(text)) => {
-                aside(reply, move || {
-                    if text.len() > LONGEST_CLIPBOARD {
-                        return Err(Refusal::Failed("the copied text is too long".into()));
-                    }
-                    platform.set_clipboard(&text).map(|()| Reply::Done).map_err(Refusal::Failed)
-                });
-                return;
+                platform.set_clipboard(&text).map(|()| Reply::Done).map_err(Refusal::Failed)
             }
             Command::Look(look) => self.look(session, look),
             Command::Help(HelpCommand::TakeControl(monitor)) => self.take_control(session, monitor),
