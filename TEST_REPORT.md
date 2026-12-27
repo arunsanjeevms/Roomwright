@@ -109,9 +109,9 @@ keyboard lock, and drawing the console's windows.
 
 | Target | Result |
 |---|---|
-| A wall of 30 students at one picture a second takes the console less than 15% of the processor and 500 MB | The core takes 0.1% and 21 MB. The whole practice class, which also draws the windows and 24 made-up screens, took 3% and 418 MB |
+| A wall of 30 students at one picture a second takes the console less than 15% of the processor and 500 MB | The core takes 0.2% and 21 MB. The whole practice class, which also draws the windows and 24 made-up screens, took 2.8% and 338 MB |
 | A close-up at 1080p shows at least 15 pictures a second | Not measured from end to end yet |
-| An idle student PC spends less than 3% of its processor | 0.03% with a made-up screen. Not measured with a real one |
+| An idle student PC spends less than 3% of its processor | 0.08% with a made-up screen. Not measured with a real one |
 
 ## The installer
 
