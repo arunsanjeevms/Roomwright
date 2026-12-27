@@ -154,3 +154,48 @@ fn area_of(patch: &Patch) -> Area {
     let [x, y, width, height] = [patch.x, patch.y, patch.width, patch.height].map(u32::from);
     Area { x, y, width, height }
 }
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use proptest::prelude::*;
+    use rw_proto::StreamId;
+
+    use super::*;
+    use crate::{H264Encoder, H264Settings, H264Support, TestPattern, h264::probe};
+
+    const LIMIT: u32 = 200 * 100;
+    const GREY: [u8; 4] = [128, 128, 128, 255];
+    const WHITE: [u8; 4] = [255; 4];
+
+    fn jpeg(width: u32, height: u32, colour: [u8; 4]) -> Bytes {
+        jpeg::encode(&Frame::filled(width, height, colour).unwrap(), 90).unwrap()
+    }
+
+    fn packet(sequence: u32, (width, height): (u16, u16), payload: MediaPayload) -> MediaPacket {
+        MediaPacket { stream: StreamId(1), sequence, width, height, payload }
+    }
+
+    fn picture(sequence: u32) -> MediaPacket {
+        packet(sequence, (200, 100), MediaPayload::Picture(jpeg(200, 100, GREY)))
+    }
+
+    fn patch(x: u16, y: u16, width: u16, height: u16) -> Patch {
+        let jpeg = jpeg(u32::from(width).max(1), u32::from(height).max(1), WHITE);
+        Patch { x, y, width, height, jpeg }
+    }
+
+    fn patches(sequence: u32, patches: Vec<Patch>) -> MediaPacket {
+        packet(sequence, (200, 100), MediaPayload::Patches(patches))
+    }
+
+    fn state(sequence: u32, state: ScreenState) -> MediaPacket {
+        packet(sequence, (200, 100), MediaPayload::State(state))
+    }
+
+    fn started() -> Canvas {
+        let mut canvas = Canvas::new(LIMIT);
+        assert_eq!(canvas.apply(&picture(0)).unwrap(), Applied::Updated);
+        canvas
+    }
+}
