@@ -139,4 +139,46 @@ impl StudentWindows {
         // It is only a strip, but Alt+F4 could reach it.
         self.banner.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
     }
+
+    /// Shows whatever has come in since the last time.
+    pub fn update(&self) {
+        if let Some(scene) = self.inbox.take()
+            && scene != *self.scene.borrow()
+        {
+            self.draw(&scene);
+            *self.scene.borrow_mut() = scene;
+            if let Some(on_drawn) = &*self.on_drawn.borrow() {
+                on_drawn(self);
+            }
+        }
+    }
+
+    /// Calls back whenever something new is on show, starting now.
+    pub fn on_drawn(&self, on_drawn: impl Fn(&Self) + 'static) {
+        on_drawn(self);
+        *self.on_drawn.borrow_mut() = Some(Box::new(on_drawn));
+    }
+
+    /// Puts the banner and the covers back where they belong. Call it now and
+    /// then: monitors come and go, and other programs also want to be on top.
+    pub fn keep_in_place(&self) {
+        let scene = self.scene.borrow();
+        if scene.eyes_up.is_some()
+            && let Err(error) = self.draw_covers(&scene)
+        {
+            tracing::error!(%error, "a monitor could not be covered");
+        }
+        // Last, so that the banner ends up on top of a cover.
+        if self.banner.window().is_visible() {
+            self.placement.banner(&self.banner);
+        }
+    }
+
+    pub fn raise_hand(&self, up: bool) {
+        (self.act)(StudentAction::RaiseHand(up));
+    }
+
+    pub fn is_hand_up(&self) -> bool {
+        self.scene.borrow().hand_up
+    }
 }
