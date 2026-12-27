@@ -30,3 +30,59 @@ fn with_windows(action: fn(&StudentWindows)) {
         action(&windows);
     }
 }
+
+/// Runs until the service hangs up.
+pub fn run(practice: Practice) -> anyhow::Result<()> {
+    let (from_service, to_service) = session::inherited_pipes()
+        .context("this program is started by the Roomwright service, not by hand")?;
+    slint::BackendSelector::new()
+        // A message must not take the keyboard away in the middle of a word.
+        .with_winit_window_attributes_hook(|window: WindowAttributes| window.with_active(false))
+        .select()?;
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .context("starting the background threads")?;
+    let inbox = SceneInbox::new(|| {
+        // This fails only while the program is closing.
+        let _ = slint::invoke_from_event_loop(|| with_windows(StudentWindows::update));
+    });
+    let pc = Arc::new(RealPc::new(practice, inbox.clone()));
+    let (started, desk) = mpsc::channel();
+    let link = runtime.spawn(run_agent(
+        pc,
+        File::from_std(from_service),
+        File::from_std(to_service),
+        move |desk| drop(started.send(desk)),
+    ));
+    let desk = desk.recv().context("the desk did not start")?;
+
+    let name = system::computer_name().unwrap_or_else(|_| "This PC".into());
+    let screen = Box::new(RealScreen { careful: practice.careful });
+    let act = Box::new(move |action| desk.student(action));
+    let windows = StudentWindows::new(&name, inbox, screen, act)?;
+    CURRENT.set(Rc::downgrade(&windows));
+    let _tray = tray(&windows)?;
+    let keeper = Timer::default();
+    keeper.start(TimerMode::Repeated, NOW_AND_THEN, || {
+        with_windows(StudentWindows::keep_in_place);
+    });
+    // Whatever came in before there were windows.
+    windows.update();
+
+    runtime.spawn(async move {
+        match link.await {
+            Ok(Err(error)) => tracing::warn!(%error, "the service could not be understood"),
+            Err(error) => tracing::error!(%error, "the desk failed"),
+            Ok(Ok(())) => tracing::info!("the service has hung up"),
+        }
+        // From inside the loop, because it may not be running yet.
+        let _ = slint::invoke_from_event_loop(|| drop(slint::quit_event_loop()));
+    });
+    slint::run_event_loop_until_quit()?;
+    CURRENT.set(Weak::new());
+    runtime.shutdown_timeout(Duration::from_millis(500));
+    Ok(())
+}
