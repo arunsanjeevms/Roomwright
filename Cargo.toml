@@ -1,0 +1,106 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/*", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "GPL-3.0-or-later"
+repository = "https://github.com/arunsanjeevms/Roomwright"
+
+[workspace.dependencies]
+rw-proto = { path = "crates/rw-proto" }
+rw-policy = { path = "crates/rw-policy" }
+rw-link = { path = "crates/rw-link" }
+rw-media = { path = "crates/rw-media" }
+rw-win = { path = "crates/rw-win" }
+rw-store = { path = "crates/rw-store" }
+rw-ui = { path = "crates/rw-ui" }
+rw-student = { path = "crates/rw-student" }
+rw-student-ui = { path = "crates/rw-student-ui" }
+rw-console = { path = "crates/rw-console" }
+rw-console-ui = { path = "crates/rw-console-ui" }
+roomwright-console = { path = "apps/console" }
+
+anyhow = "1.0"
+bytes = { version = "1.12", features = ["serde"] }
+clap = { version = "4.6", features = ["derive"] }
+data-encoding = "2.11"
+fast_image_resize = "6.2"
+getrandom = "0.4"
+hmac = "0.13"
+jiff = { version = "1.1", features = ["serde"] }
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+parking_lot = "0.13"
+png = "0.18"
+postcard = { version = "1.2", default-features = false, features = ["use-std"] }
+proptest = "1.12"
+raw-window-handle = "0.6"
+redb = "5.0"
+serde = { version = "1.0", features = ["derive"] }
+sha2 = "0.11"
+snow = "0.10"
+socket2 = "0.6"
+subtle = "2.6"
+tempfile = "3.27"
+thiserror = "2.0"
+tokio = { version = "1.55", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util"] }
+toml = "1.2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+zeroize = "1.9"
+zune-jpeg = "0.5"
+
+i-slint-backend-testing = "=1.19.1"
+slint = { version = "1.19", default-features = false, features = [
+    "compat-1-2", "std", "backend-winit", "renderer-femtovg", "renderer-software",
+    "accessibility", "system-tray", "image-default-formats",
+] }
+slint-build = "1.19"
+
+[workspace.dependencies.windows]
+version = "0.101"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+# Walking over pixels four bytes at a time reads better this way.
+chunks_exact_to_as_chunks = "allow"
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Dependencies carry no debug info, which keeps link memory down.
+[profile.dev.package."*"]
+debug = false
+
+# Pixel and crypto work is unusably slow without optimisation, even in tests.
+[profile.dev.package.rw-media]
+opt-level = 2
+[profile.dev.package.jpeg-encoder]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.fast_image_resize]
+opt-level = 3
+[profile.dev.package.chacha20poly1305]
+opt-level = 3
+[profile.dev.package.chacha20]
+opt-level = 3
+[profile.dev.package.poly1305]
+opt-level = 3
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+[profile.dev.package.i-slint-core]
+opt-level = 2
+[profile.dev.package.i-slint-renderer-software]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
