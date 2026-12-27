@@ -372,10 +372,11 @@ impl Desk {
         session: SessionId,
         monitor: MonitorChoice,
     ) -> Result<Reply, Refusal> {
-        self.attached(session)?;
+        let key = self.attached(session)?.viewer.key;
         if let Some((holder, _)) = self.control
             && holder != session
             && let Some(other) = self.attached.get(&holder)
+            && other.viewer.key != key
         {
             let name = &other.viewer.name;
             return Err(Refusal::Failed(format!("{name} is controlling this PC")));
