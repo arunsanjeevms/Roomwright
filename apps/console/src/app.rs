@@ -829,4 +829,49 @@ impl App {
             }
         }
     }
+
+    fn add_address(self: &Rc<Self>, text: &str) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        self.window.set_problem(SharedString::new());
+        if let Some(range) = discover::parse_range(text) {
+            self.search(range.into_iter().map(|ip| SocketAddr::new(ip, DEFAULT_PORT)).collect());
+            return;
+        }
+        let (address, typed) = (with_port(text), text.to_owned());
+        self.window.set_searching(true);
+        let console = self.console.clone();
+        self.run(async move { console.add_by_address(address).await }, move |app, result| {
+            app.window.set_searching(false);
+            match result {
+                Ok(()) => {
+                    let found = app.window.get_found();
+                    let left = found.iter().filter(|pc| pc.address != typed);
+                    app.window.set_found(list(left.collect()));
+                }
+                Err(error) => {
+                    app.window.set_problem(format!("{typed} could not be added: {error}.").into())
+                }
+            }
+        });
+    }
+
+    fn search(self: &Rc<Self>, targets: Vec<SocketAddr>) {
+        self.window.set_problem(SharedString::new());
+        self.window.set_found(list(Vec::new()));
+        self.window.set_searching(true);
+        let key = self.console.public_key();
+        let work = async move { discover::search(&key, &targets, SEARCH_TIME).await };
+        self.run(work, |app, result| {
+            app.window.set_searching(false);
+            match result {
+                Ok(found) => app.show_found(&found),
+                Err(error) => {
+                    app.window.set_problem(format!("The search failed: {error}.").into());
+                }
+            }
+        });
+    }
 }
