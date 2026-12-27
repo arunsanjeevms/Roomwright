@@ -264,3 +264,43 @@ async fn classroom(options: &Options) -> anyhow::Result<String> {
     console.stop().await;
     Ok(report)
 }
+
+/// What a steady lesson costs.
+async fn measure(
+    options: &Options,
+    teacher: &Teacher,
+    students: &[Student],
+    note: &mut impl FnMut(&str, String),
+) -> anyhow::Result<()> {
+    let of_students = || -> anyhow::Result<Vec<Usage>> {
+        students.iter().map(|student| Ok(usage::of(&student.process)?)).collect()
+    };
+    let (since, console, before) = (Instant::now(), usage::own()?, of_students()?);
+    let pictures = teacher.arrived.load(Ordering::Relaxed);
+    let (mut worst, end) = (console.memory, since + Duration::from_secs(options.seconds));
+    while Instant::now() < end {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        drop(teacher.pictures.take());
+        worst = worst.max(usage::own()?.memory);
+    }
+    let (after, console_after) = (of_students()?, usage::own()?);
+    let time = since.elapsed().as_secs_f64();
+    let pictures = teacher.arrived.load(Ordering::Relaxed) - pictures;
+    let cores = std::thread::available_parallelism()?.get() as f64;
+    // As the Task Manager shows it: a share of all cores together.
+    let share = |from: Usage, to: Usage| {
+        (to.processor - from.processor).as_secs_f64() / time / cores * 100.0
+    };
+    let each = before.iter().zip(&after).map(|(from, to)| share(*from, *to));
+    let average = each.sum::<f64>() / students.len() as f64;
+    let largest = after.iter().map(|usage| usage.memory).max().unwrap_or_default();
+    let rate = pictures as f64 / time / students.len() as f64;
+    note("Measured for", format!("{time:.0} s, one picture a second wanted"));
+    note("Pictures from each PC", format!("{rate:.2} a second"));
+    note("Console core: processor", format!("{:.1}% of this PC", share(console, console_after)));
+    note("Console core: most memory", megabytes(worst));
+    note("One student: processor", format!("{average:.2}% of this PC"));
+    note("One student: most memory", megabytes(largest));
+    ensure!(rate > 0.9, "pictures arrive too slowly");
+    Ok(())
+}
