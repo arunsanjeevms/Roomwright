@@ -44,3 +44,53 @@ pub(crate) struct Page {
     port: Option<u16>,
     steps: Vec<String>,
 }
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Address {
+    /// An empty tab, ready for an address to be typed.
+    EmptyTab,
+    Web(Page),
+    /// A local file, the browser's own settings, or text that isn't an address.
+    Other,
+}
+
+impl Address {
+    pub fn read(text: &str) -> Self {
+        let text = without_wrappers(text.trim());
+        if text.is_empty() {
+            return Self::EmptyTab;
+        }
+        let Some(url) = to_url(text) else {
+            return Self::Other;
+        };
+        match (url.scheme(), url.host()) {
+            ("http" | "https", Some(host)) => Self::Web(Page {
+                host: plain_host(host),
+                port: url.port_or_known_default(),
+                steps: steps(url.path()),
+            }),
+            ("about" | "brave" | "chrome" | "edge", _) if is_empty_tab(&url) => Self::EmptyTab,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// Reads an address the way a browser does. Address bars often hide `https://`,
+/// so it is added when it is missing.
+pub(crate) fn to_url(text: &str) -> Option<Url> {
+    let url =
+        if has_scheme(text) { Url::parse(text) } else { Url::parse(&format!("https://{text}")) };
+    url.ok()
+}
+
+/// Tells `about:blank` from `localhost:8080` and `example.com:80/x`, where the
+/// part before the colon is a host.
+fn has_scheme(text: &str) -> bool {
+    let Some((scheme, rest)) = text.split_once(':') else {
+        return false;
+    };
+    let port = rest.split(['/', '\\', '?', '#']).next().unwrap_or_default();
+    let is_port = !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit());
+    let is_word = scheme.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'+');
+    is_word && !scheme.is_empty() && !is_port
+}
