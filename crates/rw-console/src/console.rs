@@ -287,3 +287,63 @@ impl Shared {
         }
     }
 }
+
+/// The running teacher side. Dropping it disconnects every PC.
+pub struct Console {
+    shared: Arc<Shared>,
+}
+
+impl Console {
+    pub async fn start(
+        config: ConsoleConfig,
+        identity: Identity,
+        media: MediaHandler,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<ConsoleEvent>), ConsoleError> {
+        let file = SettingsFile::new(config.folder.join("console.toml"));
+        let settings: ConsoleSettings = file.load()?.value;
+        let log = ActionWriter::open(config.folder.join("actions.redb"))?;
+
+        let wanted = config
+            .listen
+            .or(settings.listen_port.map(|port| SocketAddr::from(([0, 0, 0, 0], port))));
+        let known: Vec<_> = settings.pcs.iter().map(|pc| pc.key).collect();
+        let (events, inbox) = mpsc::unbounded_channel();
+        let shared = Arc::new(Shared {
+            identity,
+            events,
+            media,
+            log,
+            file,
+            settings: Mutex::new(settings),
+            sessions: Mutex::default(),
+            walls: Mutex::default(),
+            holds: Mutex::default(),
+            dialling: Mutex::default(),
+            listening: Mutex::default(),
+            closing: AtomicBool::new(false),
+            runtime: Handle::current(),
+            whole: Arc::default(),
+        });
+        for key in known {
+            shared.keep_dialling(key);
+        }
+        let console = Self { shared };
+        if let Err(error) = console.handle().listen_on(wanted) {
+            tracing::error!(%error, "PCs can't connect to this console");
+            console.shared.emit(ConsoleEvent::NotListening { reason: error.to_string() });
+        }
+        Ok((console, inbox))
+    }
+
+    pub fn handle(&self) -> ConsoleHandle {
+        ConsoleHandle { shared: Arc::clone(&self.shared) }
+    }
+
+    /// Disconnects every PC and waits until everything is written to disk. Drop
+    /// every [`ConsoleHandle`] first.
+    pub async fn stop(self) {
+        let whole = Arc::downgrade(&self.shared.whole);
+        drop(self);
+        released(whole).await;
+    }
+}
