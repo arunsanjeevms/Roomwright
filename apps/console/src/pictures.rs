@@ -44,3 +44,27 @@ pub struct Shown {
     /// How many pictures arrived, including those that were skipped.
     pub count: u32,
 }
+
+type Key = (PublicKey, StreamId);
+type Ready = Arc<Mutex<HashMap<Key, Shown>>>;
+
+enum Job {
+    Packet(PublicKey, MediaPacket),
+    Forget(PublicKey),
+}
+
+/// What the picture threads tell the rest of the program. Both are called from
+/// those threads.
+pub struct Signals {
+    /// There is something to `take`. It isn't repeated until it has been taken.
+    pub ready: Box<dyn Fn() + Send + Sync>,
+    /// A stream lost a packet and needs a complete picture.
+    pub refresh: Box<dyn Fn(PublicKey, StreamId) + Send + Sync>,
+}
+
+#[derive(Clone)]
+pub struct Pictures {
+    wall: SyncSender<Job>,
+    close_up: SyncSender<Job>,
+    ready: Ready,
+}
