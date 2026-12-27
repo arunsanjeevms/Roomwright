@@ -45,3 +45,30 @@ pub enum Seat {
     /// Nobody: a made-up student without any windows.
     MadeUp(u32),
 }
+
+impl Seat {
+    fn is_careful(self) -> bool {
+        match self {
+            Self::SignedInUser(practice) | Self::ThisUser(practice) => practice.careful,
+            Self::MadeUp(_) => true,
+        }
+    }
+}
+
+pub struct ServiceOptions {
+    /// Holds the settings, the key and the action log.
+    pub folder: PathBuf,
+    /// The computer's own name unless given.
+    pub name: Option<String>,
+    /// Overrides the address in the settings.
+    pub listen: Option<SocketAddr>,
+    pub seat: Seat,
+}
+
+/// The student side, for as long as this is held.
+pub struct Service {
+    node: Node,
+    /// Counts sign-ins, sign-outs and switches.
+    changes: watch::Sender<u64>,
+    keeper: Option<tokio::task::JoinHandle<()>>,
+}
