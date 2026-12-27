@@ -1,5 +1,5 @@
 //! Draws the console's windows with made-up students, for the guide and for
-//! spotting visual changes. Usage: `shots <folder> [name filter]`.
+//! spotting visual changes. Usage: `shots <folder> [name filter] [scale]`.
 
 mod demo_screens;
 
@@ -158,6 +158,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let folder = PathBuf::from(args.next().unwrap_or_else(|| "target/shots".into()));
     let filter = args.next().unwrap_or_default();
+    let zoom: f32 = args.next().map_or(Ok(1.0), |scale| scale.parse())?;
     let stage = Stage::set_up()?;
     let class = desks(&stage)?;
 
@@ -174,7 +175,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         fill(&window, class.clone());
         window.set_tile(124.0);
         set_up(&window);
-        let actor = stage.show(&window, 1280.0, 800.0, scale)?;
+        let actor = stage.show(&window, 1280.0, 800.0, scale * zoom)?;
         window.invoke_view_changed();
         actor.wait(std::time::Duration::from_millis(400));
         actor.save(&folder.join(format!("{name}.png")))?;
