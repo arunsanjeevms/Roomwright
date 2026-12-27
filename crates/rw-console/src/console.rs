@@ -228,13 +228,11 @@ impl Shared {
         let Some(session) = self.sessions().get(pc).cloned() else {
             return;
         };
-        let (shared, pc, name) = (Arc::clone(self), *pc, command.audit_name());
         let submitted = session.submit(command);
+        let (shared, pc, command) = (Arc::clone(self), *pc, command.clone());
         self.runtime.spawn(async move {
-            match session.finish(&shared, submitted).await {
-                Ok(_) | Err(RequestError::Offline) => {}
-                Err(error) => tracing::warn!(?pc, %error, name, "a request failed"),
-            }
+            let result = session.finish(&shared, submitted).await;
+            shared.answered(&pc, &command, &result);
         });
     }
 
@@ -563,11 +561,20 @@ impl ConsoleHandle {
         Ok(())
     }
 
-    /// Asks a PC to do something and waits for its answer.
-    pub async fn request(&self, pc: &PublicKey, command: Command) -> Result<Reply, RequestError> {
-        let session = self.shared.sessions().get(pc).cloned().ok_or(RequestError::Offline)?;
-        let submitted = session.submit(&command);
-        session.finish(&self.shared, submitted).await
+    /// Asks a PC to do something. The command is on its way when this returns, so
+    /// commands arrive in the order of the calls. Its answer comes later.
+    pub fn request(
+        &self,
+        pc: &PublicKey,
+        command: Command,
+    ) -> impl Future<Output = Result<Reply, RequestError>> + Send + use<> {
+        let session = self.shared.sessions().get(pc).cloned();
+        let submitted = session.map(|session| (session.submit(&command), session));
+        let shared = Arc::clone(&self.shared);
+        async move {
+            let (submitted, session) = submitted.ok_or(RequestError::Offline)?;
+            session.finish(&shared, submitted).await
+        }
     }
 
     /// Sets the wall picture wanted from a PC, now and after any reconnection.
