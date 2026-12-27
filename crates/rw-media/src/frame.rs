@@ -122,3 +122,20 @@ impl Area {
 pub(crate) fn byte_len(width: u32, height: u32) -> Option<usize> {
     (width as usize).checked_mul(height as usize)?.checked_mul(BYTES_PER_PIXEL)
 }
+
+/// Repeats one pixel over the whole slice.
+///
+/// Doubling a copied prefix keeps this fast in unoptimised builds, where a loop
+/// over millions of pixels is not.
+pub(crate) fn fill(pixels: &mut [u8], bgra: [u8; 4]) {
+    let Some(first) = pixels.first_chunk_mut() else {
+        return;
+    };
+    *first = bgra;
+    let mut done = BYTES_PER_PIXEL;
+    while done < pixels.len() {
+        let next = done.min(pixels.len() - done);
+        pixels.copy_within(..next, done);
+        done += next;
+    }
+}
