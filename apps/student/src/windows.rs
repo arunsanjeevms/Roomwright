@@ -2,6 +2,7 @@
 
 use std::{
     cell::RefCell,
+    collections::HashMap,
     rc::{Rc, Weak},
     sync::{Arc, Mutex, PoisonError},
 };
@@ -66,6 +67,13 @@ pub struct StudentWindows {
     /// The message on show and what is ticked in it.
     reading: RefCell<Option<MessageId>>,
     picked: Rc<VecModel<bool>>,
+    /// Half-finished answers to questions that a message pushed aside.
+    drafts: RefCell<HashMap<MessageId, Draft>>,
+}
+
+struct Draft {
+    picked: Vec<bool>,
+    answer: SharedString,
 }
 
 impl StudentWindows {
@@ -87,6 +95,7 @@ impl StudentWindows {
             covers: RefCell::default(),
             reading: RefCell::default(),
             picked: Rc::default(),
+            drafts: RefCell::default(),
         });
         windows.panel.set_pc_name(pc_name.into());
         windows.panel.set_version(env!("CARGO_PKG_VERSION").into());
@@ -258,11 +267,21 @@ impl StudentWindows {
     }
 
     fn draw_letter(&self, letters: &[Received]) -> Result<(), slint::PlatformError> {
-        let Some(first) = letters.first() else {
-            *self.reading.borrow_mut() = None;
-            return self.letter.hide();
-        };
         let window = &self.letter;
+        let id = letters.first().map(|first| first.letter.id);
+        // Don't disturb an answer in progress when another message arrives.
+        let before = self.reading.replace(id);
+        if before != id {
+            let mut drafts = self.drafts.borrow_mut();
+            if let Some(before) = before {
+                let picked = self.picked.iter().collect();
+                drafts.insert(before, Draft { picked, answer: window.get_answer() });
+            }
+            drafts.retain(|id, _| letters.iter().any(|waiting| waiting.letter.id == *id));
+        }
+        let Some(first) = letters.first() else {
+            return window.hide();
+        };
         window.set_from(first.from.as_str().into());
         window.set_text(first.letter.text.as_str().into());
         window.set_can_close(first.can_close);
@@ -270,8 +289,7 @@ impl StudentWindows {
             1 => SharedString::new(),
             count => format!("1 of {count}").into(),
         });
-        // Don't disturb an answer in progress when another message arrives.
-        if self.reading.replace(Some(first.letter.id)) != Some(first.letter.id) {
+        if before != id {
             let (choices, several, own_words, question) = match &first.letter.kind {
                 LetterKind::Message { .. } => (Vec::new(), false, false, false),
                 LetterKind::Question { choices, several, own_words } => {
@@ -279,13 +297,18 @@ impl StudentWindows {
                     (choices, *several, *own_words, true)
                 }
             };
-            self.picked.set_vec(vec![false; choices.len()]);
+            let draft = self.drafts.borrow_mut().remove(&first.letter.id);
+            let draft = draft.unwrap_or_else(|| Draft {
+                picked: vec![false; choices.len()],
+                answer: SharedString::new(),
+            });
+            window.set_can_send(first.letter.accepts(&answer(&draft.picked, &draft.answer)));
+            self.picked.set_vec(draft.picked);
+            window.set_answer(draft.answer);
             window.set_choices(list(choices));
             window.set_several(several);
             window.set_own_words(own_words);
             window.set_question(question);
-            window.set_answer(SharedString::new());
-            window.set_can_send(false);
         }
         window.show()
     }
@@ -303,11 +326,8 @@ impl StudentWindows {
     }
 
     fn answer(&self) -> Answer {
-        let choices = self.picked.iter().enumerate().filter(|(_, picked)| *picked);
-        Answer {
-            choices: choices.map(|(index, _)| index as u8).collect(),
-            text: self.letter.get_answer().trim().into(),
-        }
+        let picked: Vec<bool> = self.picked.iter().collect();
+        answer(&picked, &self.letter.get_answer())
     }
 
     fn check_answer(&self) {
@@ -325,6 +345,11 @@ impl StudentWindows {
             (self.act)(StudentAction::Close(id));
         }
     }
+}
+
+fn answer(picked: &[bool], text: &str) -> Answer {
+    let choices = picked.iter().enumerate().filter(|(_, picked)| **picked);
+    Answer { choices: choices.map(|(index, _)| index as u8).collect(), text: text.trim().into() }
 }
 
 fn list<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
