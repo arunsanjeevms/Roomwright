@@ -185,6 +185,8 @@ export component LookWindow inherits Window {
                     height: root.picture.height * stage.fit * 1px;
                     source: root.picture;
                     image-fit: fill;
+                    accessible-role: image;
+                    accessible-label: @tr("The student's screen");
                     Hands {
                         helping: root.helping;
                         pointer(kind, button, x, y) => { keys.focus(); root.pointer(kind, button, x, y); }
@@ -199,6 +201,8 @@ export component LookWindow inherits Window {
                     content-height: max(self.visible-height, shot.height);
                     shot := Image {
                         source: root.picture;
+                        accessible-role: image;
+                        accessible-label: @tr("The student's screen");
                         // One picture dot per screen dot, whatever the scaling.
                         width: self.source.width * 1phx;
                         height: self.source.height * 1phx;
