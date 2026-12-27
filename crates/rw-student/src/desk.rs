@@ -464,4 +464,52 @@ impl Desk {
         self.attached(session)?.streams.insert(id, stream);
         Ok(Reply::Done)
     }
+
+    fn close(
+        &mut self,
+        session: SessionId,
+        matches: impl Fn(&Stream) -> bool,
+    ) -> Result<Reply, Refusal> {
+        self.attached(session)?.streams.retain(|_, stream| !matches(stream));
+        Ok(Reply::Done)
+    }
+
+    fn attached(&mut self, session: SessionId) -> Result<&mut Attached, Refusal> {
+        self.attached
+            .get_mut(&session)
+            .ok_or_else(|| Refusal::Failed("this console is no longer connected".into()))
+    }
+
+    /// Brings capture, the keyboard lock and everything the student sees in line
+    /// with what the consoles want now.
+    fn settle(&mut self) -> Result<(), String> {
+        let streams = || self.attached.values().flat_map(|a| a.streams.values());
+        self.hubs.retain(|monitor, hub| {
+            let fastest = streams().filter(|s| s.monitor == *monitor).map(|s| s.interval).min();
+            if let Some(interval) = fastest {
+                hub.set_interval(interval);
+            }
+            fastest.is_some()
+        });
+
+        let scene = self.scene();
+        let locked = scene.locked_by.is_some();
+        // Someone who can't type should always see why, and never the reverse.
+        if locked && scene != self.shown {
+            self.platform.show(&scene);
+        }
+        let mut result = Ok(());
+        if locked != self.locked {
+            result = self.platform.lock_input(locked);
+            if result.is_ok() || !locked {
+                self.locked = locked;
+            }
+        }
+        if !locked && scene != self.shown {
+            self.platform.show(&scene);
+        }
+        self.shown = scene;
+        self.publish_status();
+        result
+    }
 }
