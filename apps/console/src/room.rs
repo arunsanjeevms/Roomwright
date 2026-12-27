@@ -351,4 +351,51 @@ impl Room {
             self.toggle(key);
         }
     }
+
+    /// Before a menu opens: a desk outside the choice becomes the choice.
+    pub fn choose_for_menu(&mut self, key: PublicKey) {
+        if !self.chosen.contains(&key) {
+            self.choose_only(key);
+        }
+        self.current = Some(key);
+    }
+
+    pub fn current(&self) -> Option<PublicKey> {
+        self.current
+    }
+
+    /// Chooses everything between where the range started and `key`: a run of
+    /// desks in the grid, a box around both on the plan.
+    fn extend_to(&mut self, key: PublicKey, at: &Metrics) {
+        let anchor = *self.anchor.get_or_insert(key);
+        let (Some(from), Some(to)) = (self.position(&anchor), self.position(&key)) else {
+            return;
+        };
+        if self.grid {
+            let run = from.min(to)..=from.max(to);
+            self.chosen = run.map(|index| self.desks[self.shown[index]].pc.key).collect();
+        } else {
+            let area = |index: usize| at.area(index, self.desks[self.shown[index]].place);
+            let (a, b) = (area(from), area(to));
+            let around = Area {
+                left: a.left.min(b.left),
+                top: a.top.min(b.top),
+                right: a.right.max(b.right),
+                bottom: a.bottom.max(b.bottom),
+            };
+            self.chosen = self.inside(&around, at).collect();
+        }
+        self.current = Some(key);
+    }
+
+    fn inside<'a>(
+        &'a self,
+        area: &'a Area,
+        at: &'a Metrics,
+    ) -> impl Iterator<Item = PublicKey> + 'a {
+        self.shown()
+            .enumerate()
+            .filter(|(index, desk)| at.area(*index, desk.place).overlaps(area))
+            .map(|(_, desk)| desk.pc.key)
+    }
 }
