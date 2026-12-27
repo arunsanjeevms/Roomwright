@@ -196,3 +196,49 @@ fn press_button(button: PointerButton, down: bool) -> INPUT {
     };
     mouse(0, 0, data, if down { on } else { off })
 }
+
+fn move_to(at: (u16, u16), choice: MonitorChoice, monitors: &[MonitorInfo]) -> INPUT {
+    let (x, y) = on_desktop(at, choice, monitors);
+    mouse(x, y, 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK)
+}
+
+/// From a place in the picture, from 0 to 65535 each way, to a place on the
+/// whole desktop in the same units.
+fn on_desktop((x, y): (u16, u16), choice: MonitorChoice, monitors: &[MonitorInfo]) -> (i32, i32) {
+    let whole = bounds(monitors.iter());
+    let seen = match choice {
+        MonitorChoice::All => whole,
+        MonitorChoice::Primary => bounds(monitors.iter().filter(|monitor| monitor.primary).take(1)),
+        MonitorChoice::Index(index) => bounds(monitors.iter().skip(usize::from(index)).take(1)),
+    };
+    let ([left, top, right, bottom], Some([from_x, from_y, to_x, to_y])) =
+        (whole.unwrap_or([0, 0, 1, 1]), seen.or(whole))
+    else {
+        return (i32::from(x), i32::from(y));
+    };
+    let place = |part: u16, from: i64, to: i64, start: i64, end: i64| {
+        // The middle of the dot that this part of the picture shows.
+        let dot = from + (i64::from(part) * (to - from) / 65536);
+        (((dot - start) * 2 + 1) * 32768 / (end - start).max(1)) as i32
+    };
+    (place(x, from_x, to_x, left, right), place(y, from_y, to_y, top, bottom))
+}
+
+/// Left, top, right and bottom around some monitors.
+fn bounds<'a>(monitors: impl Iterator<Item = &'a MonitorInfo>) -> Option<[i64; 4]> {
+    let edges = monitors.map(|monitor| {
+        let (left, top) = (i64::from(monitor.left), i64::from(monitor.top));
+        [left, top, left + i64::from(monitor.width), top + i64::from(monitor.height)]
+    });
+    edges.reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
+}
+
+/// Keeps this session's keyboard and mouse from doing anything, until it is
+/// dropped. Input passed on by a teacher still works, and so does
+/// Ctrl+Alt+Del. If this program ends for any reason, Windows ends the lock.
+///
+/// It doesn't hold while a program with administrator rights is in front.
+pub struct InputLock {
+    thread: u32,
+    task: Option<JoinHandle<()>>,
+}
