@@ -124,3 +124,62 @@ impl Student {
         Ok(false)
     }
 }
+
+struct Teacher {
+    console: Console,
+    handle: ConsoleHandle,
+    events: mpsc::UnboundedReceiver<ConsoleEvent>,
+    links: HashMap<PublicKey, LinkState>,
+    arrived: Arc<AtomicU64>,
+    pictures: Pictures,
+}
+
+impl Teacher {
+    async fn start(folder: PathBuf) -> anyhow::Result<Self> {
+        std::fs::create_dir_all(&folder)?;
+        SettingsFile::new(folder.join("console.toml")).save(&ConsoleSettings {
+            display_name: "Ms Okonkwo".into(),
+            school: "Hill Road".into(),
+            ..ConsoleSettings::default()
+        })?;
+        let signals = Signals { ready: Box::new(|| ()), refresh: Box::new(|_, _| ()) };
+        let pictures = Pictures::start(signals)?;
+        let arrived = Arc::new(AtomicU64::new(0));
+        let (decode, count) = (pictures.handler(), Arc::clone(&arrived));
+        let media = Arc::new(move |pc, packet| {
+            count.fetch_add(1, Ordering::Relaxed);
+            decode(pc, packet);
+        });
+        let config = ConsoleConfig { folder, listen: None };
+        let (console, events) = Console::start(config, Identity::generate()?, media).await?;
+        let handle = console.handle();
+        Ok(Self { console, handle, events, links: HashMap::new(), arrived, pictures })
+    }
+
+    fn online(&self) -> Vec<PublicKey> {
+        let online = self.links.iter().filter(|(_, state)| **state == LinkState::Online);
+        online.map(|(pc, _)| *pc).collect()
+    }
+
+    /// Follows events until something is true.
+    async fn until(
+        &mut self,
+        what: &str,
+        mut check: impl FnMut(&Self, Option<&ConsoleEvent>) -> bool,
+    ) -> anyhow::Result<Duration> {
+        let since = Instant::now();
+        while !check(self, None) {
+            let left = PATIENCE.saturating_sub(since.elapsed());
+            let event = timeout(left, self.events.recv()).await;
+            let event = event.with_context(|| format!("gave up waiting until {what}"))?;
+            let event = event.context("the console stopped")?;
+            if let ConsoleEvent::Link { pc, state } = &event {
+                self.links.insert(*pc, *state);
+            }
+            if check(self, Some(&event)) {
+                break;
+            }
+        }
+        Ok(since.elapsed())
+    }
+}
