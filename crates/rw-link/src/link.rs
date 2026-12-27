@@ -327,4 +327,50 @@ mod tests {
         };
         tokio::join!(sending, receiving);
     }
+
+    #[tokio::test]
+    async fn a_control_message_overtakes_a_large_picture() {
+        let ((tx, _keep), (_tx, mut rx)) = pair(4096).await;
+        tx.send(Channel::Media, vec![1; 2_000_000]).await.unwrap();
+        tokio::task::yield_now().await;
+        tx.send(Channel::Control, &b"release input"[..]).await.unwrap();
+        assert_eq!(rx.recv().await.unwrap(), (Channel::Control, b"release input".to_vec()));
+        assert_eq!(rx.recv().await.unwrap().0, Channel::Media);
+    }
+
+    #[tokio::test]
+    async fn a_slow_reader_makes_pictures_skip_instead_of_pile_up() {
+        let ((tx, _keep), (_tx, _rx)) = pair(1024).await;
+        let picture = Bytes::from(vec![0; 1_000_000]);
+        let sent = (0..50).filter(|_| tx.try_send(Channel::Media, picture.clone()).is_ok()).count();
+        assert!(sent <= 2, "{sent} pictures were queued");
+        assert!(!tx.has_room(Channel::Media));
+        assert!(tx.has_room(Channel::Control));
+        assert_eq!(tx.try_send(Channel::Media, picture), Err(SendError::Busy));
+    }
+
+    #[tokio::test]
+    async fn closing_one_side_is_seen_by_the_other() {
+        let ((tx, _keep), (other, mut rx)) = pair(1024).await;
+        tx.close();
+        assert_eq!(tx.closed().await, CloseReason::Local);
+        assert_eq!(rx.recv().await, None);
+        assert_eq!(other.closed().await, CloseReason::PeerClosed);
+        assert_eq!(other.send(Channel::Control, &b"x"[..]).await, Err(SendError::Closed));
+    }
+
+    #[tokio::test]
+    async fn dropping_the_receiver_ends_the_connection() {
+        let ((tx, rx), (other, _keep)) = pair(1024).await;
+        drop(rx);
+        assert_eq!(tx.closed().await, CloseReason::Local);
+        assert_eq!(other.closed().await, CloseReason::PeerClosed);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn heartbeats_keep_an_idle_link_open() {
+        let ((tx, _a), (_b, _rx)) = pair(1024).await;
+        let outcome = timeout(Duration::from_secs(600), tx.closed()).await;
+        assert!(outcome.is_err(), "closed with {outcome:?}");
+    }
 }
