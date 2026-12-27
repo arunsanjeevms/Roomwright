@@ -69,4 +69,33 @@ impl DeltaEncoder {
         }
         Ok(MediaPayload::Patches(patches))
     }
+
+    fn full(&mut self, frame: &Frame, quality: u8) -> Result<Bytes, MediaError> {
+        let jpeg = jpeg::encode(frame, quality)?;
+        self.full_size = jpeg.len();
+        Ok(jpeg)
+    }
+
+    fn patch(&mut self, frame: &Frame, area: Area, quality: u8) -> Result<Patch, MediaError> {
+        let too_large = |_| MediaError::TooLarge { width: frame.width, height: frame.height };
+        let side = |side| u16::try_from(side).map_err(too_large);
+        frame.copy_out(area, &mut self.part);
+        Ok(Patch {
+            x: side(area.x)?,
+            y: side(area.y)?,
+            width: side(area.width)?,
+            height: side(area.height)?,
+            jpeg: jpeg::encode_pixels(&self.part, area.width, area.height, quality)?,
+        })
+    }
+
+    fn remember(&mut self, frame: &Frame) {
+        match &mut self.previous {
+            Some(previous) => {
+                (previous.width, previous.height) = frame.size();
+                previous.pixels.clone_from(&frame.pixels);
+            }
+            None => self.previous = Some(frame.clone()),
+        }
+    }
 }
