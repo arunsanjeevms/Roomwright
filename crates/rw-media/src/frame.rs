@@ -49,7 +49,7 @@ impl Frame {
         Ok(())
     }
 
-    pub(crate) fn size(&self) -> (u32, u32) {
+    pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
     }
 
