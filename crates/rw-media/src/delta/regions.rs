@@ -101,3 +101,48 @@ impl ChangeMap {
             .collect()
     }
 }
+
+/// Start and end, not including the end.
+type Span = (u32, u32);
+
+/// From the first line with a change to the last.
+fn span(lines: &[Option<Span>]) -> Option<Span> {
+    let first = lines.iter().position(Option::is_some)?;
+    let last = lines.iter().rposition(Option::is_some)?;
+    Some((first as u32, last as u32 + 1))
+}
+
+/// Where to cut so that tight boxes around the two halves cover the least, and
+/// how many blocks they then cover together.
+fn best_cut(lines: &[Option<Span>]) -> Option<(u32, u32)> {
+    let before = running_sizes(lines.iter());
+    let after = running_sizes(lines.iter().rev());
+    (1..lines.len())
+        .map(|at| (at as u32, before[at] + after[lines.len() - at]))
+        .min_by_key(|(_, size)| *size)
+}
+
+/// Entry `n` is the size of a tight box around the changes in the first `n` lines.
+fn running_sizes<'a>(lines: impl Iterator<Item = &'a Option<Span>>) -> Vec<u32> {
+    let mut sizes = vec![0];
+    let mut first = None;
+    let mut across: Option<Span> = None;
+    let mut size = 0;
+    for (index, line) in (0u32..).zip(lines) {
+        if let Some((start, end)) = *line {
+            let first = *first.get_or_insert(index);
+            let (low, high) = across.map_or((start, end), |(a, b)| (a.min(start), b.max(end)));
+            across = Some((low, high));
+            size = (index + 1 - first) * (high - low);
+        }
+        sizes.push(size);
+    }
+    sizes
+}
+
+fn mark_blocks(old: &[u8], new: &[u8], changed: &mut [bool]) {
+    let width = BLOCK as usize * BYTES_PER_PIXEL;
+    for ((old, new), changed) in old.chunks(width).zip(new.chunks(width)).zip(changed) {
+        *changed |= old != new;
+    }
+}
