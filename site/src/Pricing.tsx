@@ -78,7 +78,7 @@ export function Pricing() {
       <p className="fine">
         Prices are from <a href={COMPARED}>the vendor’s order page</a> on {CHECKED}, in US dollars.
         Classroom Spy Pro is another company’s product, and Roomwright isn’t connected with it. To
-        be fair to them: theirs is finished and supported, while Roomwright is version 0.1.{" "}
+        be fair to them: theirs is finished and supported, while Roomwright is version 0.2.{" "}
         <a href={LICENCE}>Read Roomwright’s licence</a>.
       </p>
     </section>
