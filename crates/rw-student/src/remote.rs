@@ -19,8 +19,8 @@ use std::{
 
 use rw_proto::{
     Command, HelpCommand, Hold, InputEvent, Letter, LookCommand, MediaPacket, Refusal, Reply,
-    ScreenState, SealedCommand, StreamId, StudentEvent, StudentStatus, TalkCommand, ViewOptions,
-    WallOptions, decode, encode,
+    ScreenState, SealedCommand, ShareCommand, ShareEvent, ShareOptions, StreamId, StudentEvent,
+    StudentStatus, TalkCommand, ViewOptions, WallOptions, decode, encode,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::{
@@ -37,6 +37,9 @@ use crate::{
 /// Pictures on their way to one console. With fewer the agent waits too often,
 /// and with more they arrive late.
 const PICTURES_AHEAD: u32 = 2;
+/// Pictures of a shared screen on their way to the agent. It asks for a complete
+/// one after missing any.
+const SHARED_AHEAD: u32 = 8;
 /// Larger messages mean that the two sides no longer understand each other.
 const LARGEST_MESSAGE: usize = 64 * 1024 * 1024;
 
@@ -58,6 +61,11 @@ enum ToAgent {
     },
     /// One more picture may be sent to this console.
     Room(SessionId),
+    /// A picture of the screen that this console shows here.
+    Picture {
+        session: SessionId,
+        packet: MediaPacket,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -185,6 +193,7 @@ pub async fn run_agent(
                 }
             }
             ToAgent::Input { session, event } => desk.input(session, event).await,
+            ToAgent::Picture { session, packet } => desk.picture(session, packet),
             ToAgent::Run { id, session, command } => {
                 let running = match command.open() {
                     Ok(command) => desk.start_command(session, command).await,
@@ -240,6 +249,8 @@ impl Drop for Known {
 
 struct Connected {
     out: mpsc::UnboundedSender<ToAgent>,
+    /// Pictures of shared screens that aren't written to the pipe yet.
+    shared: Arc<AtomicU32>,
     tasks: [JoinHandle<()>; 2],
     _gone: watch::Sender<()>,
 }
@@ -376,6 +387,14 @@ impl Board {
             }
             Order::Input { session, event } => self.tell(ToAgent::Input { session, event }),
             Order::Run { session, command, reply } => self.run(session, command, reply),
+            Order::Picture { session, packet } => {
+                if let Some(agent) = &self.agent
+                    && agent.shared.load(Ordering::Relaxed) < SHARED_AHEAD
+                {
+                    agent.shared.fetch_add(1, Ordering::Relaxed);
+                    self.tell(ToAgent::Picture { session, packet });
+                }
+            }
             // The student's windows belong to the agent.
             Order::Student(_) => {}
         }
@@ -436,10 +455,17 @@ impl Board {
         let number = self.number;
         let Agent { from, mut to, gone } = agent;
         let (out, mut waiting) = mpsc::unbounded_channel::<ToAgent>();
-        let writer = tokio::spawn(async move {
-            while let Some(message) = waiting.recv().await {
-                if write(&mut to, &message).await.is_err() {
-                    return;
+        let shared = Arc::new(AtomicU32::new(0));
+        let writer = tokio::spawn({
+            let shared = Arc::clone(&shared);
+            async move {
+                while let Some(message) = waiting.recv().await {
+                    if write(&mut to, &message).await.is_err() {
+                        return;
+                    }
+                    if matches!(message, ToAgent::Picture { .. }) {
+                        shared.fetch_sub(1, Ordering::Relaxed);
+                    }
                 }
             }
         });
@@ -461,7 +487,7 @@ impl Board {
                 }
             }
         });
-        self.agent = Some(Connected { out, tasks: [reader, writer], _gone: gone });
+        self.agent = Some(Connected { out, shared, tasks: [reader, writer], _gone: gone });
 
         // Catch up with everything the consoles have asked for so far.
         let mut again: Vec<(SessionId, Command)> = Vec::new();
