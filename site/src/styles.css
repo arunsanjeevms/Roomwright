@@ -660,6 +660,40 @@ main > .hero {
 
 /* ---- The real console */
 
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.view {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--soft);
+  font-weight: 600;
+}
+
+.view:hover {
+  color: var(--ink);
+}
+
+.view[aria-pressed="true"] {
+  border-color: var(--edge);
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.view[aria-pressed="true"] .icon {
+  color: var(--blue);
+}
+
 .window {
   border: 1px solid var(--edge);
   border-radius: 8px;
