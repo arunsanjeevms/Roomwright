@@ -264,3 +264,51 @@ impl Random {
         travelled.min(there_and_back - travelled).min(u64::from(room)) as u32
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: Duration = Duration::ZERO;
+
+    fn grab(pattern: &mut TestPattern) -> Grab {
+        pattern.next_frame(MonitorChoice::Primary, NOW).unwrap()
+    }
+
+    fn is_frame(grab: &Grab) -> bool {
+        matches!(grab, Grab::Frame(_))
+    }
+
+    #[test]
+    fn the_same_seed_and_step_give_the_same_picture() {
+        let a = TestPattern::new(7, 320, 180);
+        let b = TestPattern::new(7, 320, 180);
+        assert_eq!(a.frame_at(12), b.frame_at(12));
+        assert_ne!(a.frame_at(12), a.frame_at(13));
+        assert_ne!(a.frame_at(12), TestPattern::new(8, 320, 180).frame_at(12));
+    }
+
+    #[test]
+    fn neighbouring_seeds_have_clearly_different_colours() {
+        let corner = |seed| {
+            let frame = TestPattern::new(seed, 64, 36).frame_at(0);
+            [frame.pixels[0], frame.pixels[1], frame.pixels[2]].map(i32::from)
+        };
+        for seed in 0..40 {
+            let (a, b) = (corner(seed), corner(seed + 1));
+            let distance: i32 = a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum();
+            assert!(distance > 60, "seeds {seed} and {} look alike: {a:?} {b:?}", seed + 1);
+        }
+    }
+
+    #[test]
+    fn nothing_changes_between_steps() {
+        let mut pattern = TestPattern::new(1, 64, 36).paused();
+        assert!(is_frame(&grab(&mut pattern)));
+        assert_eq!(grab(&mut pattern), Grab::Unchanged);
+        assert_eq!(grab(&mut pattern), Grab::Unchanged);
+        pattern.advance(1);
+        assert_eq!(grab(&mut pattern), Grab::Frame(pattern.frame_at(1)));
+        assert_eq!(grab(&mut pattern), Grab::Unchanged);
+    }
+}
