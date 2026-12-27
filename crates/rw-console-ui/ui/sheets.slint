@@ -165,3 +165,32 @@ export component AddPcsSheet inherits Sheet {
         text: root.problem;
     }
 }
+
+export component RenameSheet inherits Sheet {
+    in property <string> pc-name;
+    in property <string> current-name;
+    callback save(name: string);
+    title: @tr("Rename this desk");
+    sheet-width: 420px;
+
+    Field {
+        title: @tr("Name on the board");
+        note: @tr("Leave it empty to use the PC's own name, {}.", root.pc-name);
+
+        name := TextField {
+            label: parent.title;
+            placeholder: root.pc-name;
+            text: root.current-name;
+            accepted(text) => { root.save(text); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton { text: @tr("Rename"); tone: Tone.primary; clicked => { root.save(name.text); } }
+    }
+
+    init => { name.focus(); name.select-all(); }
+}
