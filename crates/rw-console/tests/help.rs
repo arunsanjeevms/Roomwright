@@ -6,7 +6,9 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{Student, Teacher, connected, eventually};
-use rw_console::{ConsoleEvent, RequestError};
+use jiff::Timestamp;
+use rw_console::{ConsoleEvent, LinkState, RequestError};
+use rw_link::Identity;
 use rw_proto::{
     Answer, Command, HelpCommand, Hold, InputEvent, KeyStep, Letter, LetterKind, MessageId,
     Modifiers, MonitorChoice, Refusal, Reply, Role, TalkCommand,
@@ -20,6 +22,12 @@ fn locked() -> Hold {
 fn message(id: u64, text: &str, keep_open: bool) -> Command {
     let kind = LetterKind::Message { keep_open, lock_input: keep_open };
     Command::Talk(TalkCommand::Send(Letter { id: MessageId(id), text: text.into(), kind }))
+}
+
+/// Stays open and locks the keyboard meanwhile.
+fn standing(id: u64) -> Letter {
+    let kind = LetterKind::Message { keep_open: true, lock_input: true };
+    Letter { id: MessageId(id), text: "Test in progress".into(), kind }
 }
 
 fn question(id: u64) -> Command {
@@ -181,6 +189,91 @@ async fn a_message_can_stay_until_it_is_withdrawn() {
     drop(teacher);
     eventually("the keyboard works again", || !student.pc.is_locked()).await;
     assert!(student.pc.scene().letters[0].can_close);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_that_stays_comes_back_after_a_dropout() {
+    let (teacher, student, key) = connected(Role::Teacher).await;
+    teacher.handle.send_letter(&key, standing(5)).await.unwrap();
+    assert!(student.pc.is_locked());
+    let mut scenes = student.pc.watch_scene();
+    teacher.handle.reconnect();
+    // Nobody holds the student up while the teacher is away.
+    scenes.wait_for(|scene| scene.letters[0].can_close && scene.locked_by.is_none()).await.unwrap();
+    // It is back even if they have closed it in the meantime.
+    student.desk.student(StudentAction::Close(MessageId(5)));
+    scenes.wait_for(|scene| scene.letters.len() == 1 && !scene.letters[0].can_close).await.unwrap();
+    eventually("the keyboard rests again", || student.pc.is_locked()).await;
+
+    // Taking it away works even while the connection is breaking.
+    teacher.handle.reconnect();
+    teacher.handle.withdraw(&key, MessageId(5));
+    eventually("it is gone", || student.pc.scene().letters.is_empty()).await;
+    student.sees("the console is back", |w| w.connected.len() == 1).await;
+    assert!(student.pc.scene().letters.is_empty() && !student.pc.is_locked());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_its_console_has_forgotten_holds_nobody_up() {
+    let folder = tempfile::TempDir::new().unwrap();
+    let private = *Identity::generate().unwrap().private_bytes();
+    let identity = || Identity::from_private(private.into()).unwrap();
+    let mut teacher = Teacher::resume(folder, identity(), None).await;
+    let student = Student::start(1, vec![teacher.enrolment(Role::Teacher).into()]).await;
+    let key = student.node.public_key();
+    teacher.handle.add_by_address(student.address()).await.unwrap();
+    teacher.wait_for_link(key, LinkState::Online).await;
+    teacher.handle.send_letter(&key, standing(5)).await.unwrap();
+    assert!(student.pc.is_locked());
+
+    // The console is closed and opened again. It no longer knows the message.
+    let Teacher { console, handle, folder, .. } = teacher;
+    drop(handle);
+    console.stop().await;
+    let mut teacher = Teacher::resume(folder, identity(), None).await;
+    teacher.wait_for_link(key, LinkState::Online).await;
+    student.sees("the teacher is back", |w| w.connected.len() == 1).await;
+    let scene = student.pc.scene();
+    assert!(scene.letters[0].can_close && !student.pc.is_locked());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_that_stays_is_shown_before_all_others() {
+    let (teacher, student, key) = connected(Role::Teacher).await;
+    teacher.handle.request(&key, message(1, "Hello", false)).await.unwrap();
+    teacher.handle.request(&key, question(2)).await.unwrap();
+    teacher.handle.send_letter(&key, standing(3)).await.unwrap();
+    let order = |student: &Student| -> Vec<u64> {
+        student.pc.scene().letters.iter().map(|received| received.letter.id.0).collect()
+    };
+    assert_eq!(order(&student), [3, 1, 2]);
+    teacher.handle.withdraw(&key, MessageId(3));
+    eventually("the others are left", || order(&student) == [1, 2]).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_teacher_hears_of_failures_and_the_log_keeps_the_words() {
+    let (mut teacher, _student, key) = connected(Role::Viewer).await;
+    teacher.handle.set_hold(&key, locked());
+    let failed =
+        teacher.wait_for("the failure", |event| matches!(event, ConsoleEvent::Failed { .. })).await;
+    let reason = "this needs the Teacher role".to_owned();
+    assert_eq!(failed, ConsoleEvent::Failed { pc: key, action: "help.lock", reason });
+
+    let result = teacher.handle.request(&key, message(1, "Save  your\nwork", false)).await;
+    assert!(result.is_err());
+    let password = Command::Help(HelpCommand::SetClipboard("hunter2".into()));
+    assert!(teacher.handle.request(&key, password).await.is_err());
+    let log = teacher.handle.actions(Timestamp::MIN, Timestamp::MAX, 9).unwrap();
+    let mut kept: Vec<(&str, &str)> = log
+        .iter()
+        .map(|action| (action.record.action.as_str(), action.record.detail.as_str()))
+        .collect();
+    // The PC may hear twice of a wish made in the moment it connects.
+    kept.dedup();
+    let expected =
+        [("help.clipboard.set", ""), ("talk.message", "Save your work"), ("help.lock", "")];
+    assert_eq!(kept, expected);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
