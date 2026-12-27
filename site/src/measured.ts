@@ -16,4 +16,4 @@ export const measured = {
   student: { processor: 0.08, memory: 8 },
 };
 
-export const release = { version: "0.1.0", size: "28 MB" };
+export const release = { version: "0.2.0", size: "28 MB" };
