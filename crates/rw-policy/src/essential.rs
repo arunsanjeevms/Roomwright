@@ -195,4 +195,44 @@ mod tests {
             assert!(!essential_at(path), "{path}");
         }
     }
+
+    #[test]
+    fn folders_students_can_write_to_are_not_trusted() {
+        for path in [
+            r"C:\Windows\Temp\explorer.exe",
+            r"C:\Windows\Tasks\svchost.exe",
+            r"C:\Windows\tracing\osk.exe",
+            r"C:\Windows\System32\Tasks\explorer.exe",
+            r"C:\Windows\System32\spool\drivers\color\svchost.exe",
+        ] {
+            assert!(!essential_at(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn folders_that_only_look_like_the_windows_directory_are_not_trusted() {
+        for path in [
+            r"C:\Windows.old\explorer.exe",
+            r"C:\WindowsX\explorer.exe",
+            r"C:\Windows \System32\svchost.exe",
+            "C:\\Window\u{17F}\\explorer.exe",
+            r"C:\Windows\..\Users\kid\explorer.exe",
+            r"C:\Windows\SystemApps\..\Temp\SearchHost.exe",
+            r"C:\Windows\SystemAppsX\SearchHost.exe",
+            r"C:\Windows\Temp:explorer.exe",
+        ] {
+            assert!(!essential_at(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn our_programs_count_only_where_we_are_installed() {
+        assert!(essential_at(r"C:\Program Files\Roomwright\roomwright-agent.exe"));
+        assert!(essential_at(r"C:\Program Files\Roomwright\bin\Roomwright-Service.exe"));
+        assert!(!essential_at(r"C:\Users\kid\roomwright-agent.exe"));
+        assert!(!essential_at(r"C:\Program Files\RoomwrightX\roomwright-agent.exe"));
+        assert!(!essential_at(r"C:\Program Files\Roomwright\..\x\roomwright-agent.exe"));
+        assert!(!essential_at(r"C:\Program Files\Roomwright\game.exe"));
+        assert!(!essential_at(r"C:\Windows\System32\roomwright-agent.exe"));
+    }
 }
