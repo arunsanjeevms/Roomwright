@@ -202,6 +202,7 @@ impl Room {
             ConsoleEvent::PcChanged(_)
             | ConsoleEvent::Closed { .. }
             | ConsoleEvent::Answered { .. }
+            | ConsoleEvent::Failed { .. }
             | ConsoleEvent::Refused { .. }
             | ConsoleEvent::NotListening { .. } => return false,
         }
@@ -583,17 +584,23 @@ impl Room {
 
     pub fn views(&self, zone: &TimeZone, picture: impl Fn(&PublicKey) -> Image) -> Vec<DeskView> {
         self.shown()
-            .map(|desk| DeskView {
-                id: desk.id,
-                name: desk.pc.label().into(),
-                note: desk.note(zone).into(),
-                state: desk.state(self.paused),
-                picture: picture(&desk.pc.key),
-                x: desk.place.x,
-                y: desk.place.y,
-                selected: self.chosen.contains(&desk.pc.key),
-                current: self.current == Some(desk.pc.key),
-                hand: desk.hand.is_some(),
+            .map(|desk| {
+                let status = desk.status.as_ref();
+                DeskView {
+                    id: desk.id,
+                    name: desk.pc.label().into(),
+                    note: desk.note(zone).into(),
+                    state: desk.state(self.paused),
+                    picture: picture(&desk.pc.key),
+                    x: desk.place.x,
+                    y: desk.place.y,
+                    selected: self.chosen.contains(&desk.pc.key),
+                    current: self.current == Some(desk.pc.key),
+                    hand: desk.hand.is_some(),
+                    eyes_up: status.is_some_and(|status| status.eyes_up),
+                    locked: status.is_some_and(|status| status.locked),
+                    controlled: status.is_some_and(|status| status.controlled_by.is_some()),
+                }
             })
             .collect()
     }
