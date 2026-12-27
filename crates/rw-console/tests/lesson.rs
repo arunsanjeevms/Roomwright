@@ -83,6 +83,7 @@ async fn an_enrolled_pc_joins_shows_its_screen_and_tells_the_student() {
         max_height: 720,
         quality: 80,
         codec: Codec::Jpeg,
+        for_class: false,
     };
     let open = Command::Look(LookCommand::OpenView(view));
     assert_eq!(teacher.handle.request(&key, open).await, Ok(Reply::Done));
