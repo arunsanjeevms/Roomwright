@@ -99,3 +99,52 @@ impl DeltaEncoder {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::TestPattern;
+
+    fn desk() -> Frame {
+        TestPattern::new(3, 640, 360).frame_at(0)
+    }
+
+    fn with_box(frame: &Frame, x: u32, y: u32, side: u32) -> Frame {
+        let mut changed = frame.clone();
+        let pixels = [20, 40, 200, 255].repeat((side * side) as usize);
+        changed.paste(Area { x, y, width: side, height: side }, &pixels);
+        changed
+    }
+
+    fn patches(payload: Option<MediaPayload>) -> Vec<Patch> {
+        match payload {
+            Some(MediaPayload::Patches(patches)) => patches,
+            Some(MediaPayload::Picture(_)) => panic!("expected patches, got a complete picture"),
+            _ => panic!("expected patches"),
+        }
+    }
+
+    fn is_picture(payload: &Option<MediaPayload>) -> bool {
+        matches!(payload, Some(MediaPayload::Picture(_)))
+    }
+
+    #[test]
+    fn the_first_frame_is_complete_and_a_still_one_is_not_sent() {
+        let mut encoder = DeltaEncoder::new();
+        assert!(is_picture(&encoder.encode(&desk(), 60, false).unwrap()));
+        assert_eq!(encoder.encode(&desk(), 60, false).unwrap(), None);
+        assert!(is_picture(&encoder.encode(&desk(), 60, true).unwrap()));
+        assert_eq!(encoder.encode(&desk(), 60, false).unwrap(), None);
+    }
+
+    #[test]
+    fn a_small_change_is_a_small_patch() {
+        let mut encoder = DeltaEncoder::new();
+        encoder.encode(&desk(), 60, false).unwrap();
+        let found = patches(encoder.encode(&with_box(&desk(), 100, 70, 10), 60, false).unwrap());
+        assert_eq!(found.len(), 1);
+        let Patch { x, y, width, height, ref jpeg } = found[0];
+        assert_eq!((x, y, width, height), (96, 64, 32, 32));
+        assert!(jpeg.len() < 1500, "{} bytes", jpeg.len());
+    }
+}
