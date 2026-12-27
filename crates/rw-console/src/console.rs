@@ -81,3 +81,43 @@ pub enum LinkState {
     /// The PC runs a version this console can't talk to.
     Incompatible,
 }
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ConsoleEvent {
+    /// A PC joined, or its details changed.
+    PcChanged(PublicKey),
+    Link {
+        pc: PublicKey,
+        state: LinkState,
+    },
+    Status {
+        pc: PublicKey,
+        status: StudentStatus,
+    },
+    Hand {
+        pc: PublicKey,
+        raised: bool,
+    },
+    /// The student closed a message, so they have read it.
+    Closed {
+        pc: PublicKey,
+        id: MessageId,
+    },
+    Answered {
+        pc: PublicKey,
+        id: MessageId,
+        answer: Answer,
+    },
+    /// A PC tried to connect but isn't enrolled with this console.
+    Refused {
+        name: String,
+    },
+    /// The console works, but PCs can't connect to it.
+    NotListening {
+        reason: String,
+    },
+}
+
+/// Receives every picture packet. It is called from network tasks, so it must
+/// hand the work on instead of doing it there.
+pub type MediaHandler = Arc<dyn Fn(PublicKey, MediaPacket) + Send + Sync>;
