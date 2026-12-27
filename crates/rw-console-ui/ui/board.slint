@@ -91,4 +91,127 @@ export component Board inherits Rectangle {
     accessible-label: root.grid ? @tr("Students in a grid") : @tr("Seating plan");
 
     Rectangle { background: Theme.board; }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.modifiers.control) {
+                if (event.text == "a") { root.select-all(); return accept; }
+                return reject;
+            }
+            if (event.text == Key.LeftArrow) { root.key-moved(Direction.left, event.modifiers.shift); return accept; }
+            if (event.text == Key.RightArrow) { root.key-moved(Direction.right, event.modifiers.shift); return accept; }
+            if (event.text == Key.UpArrow) { root.key-moved(Direction.up, event.modifiers.shift); return accept; }
+            if (event.text == Key.DownArrow) { root.key-moved(Direction.down, event.modifiers.shift); return accept; }
+            if (event.text == Key.Home) { root.key-moved(Direction.first, event.modifiers.shift); return accept; }
+            if (event.text == Key.End) { root.key-moved(Direction.last, event.modifiers.shift); return accept; }
+            if (event.text == " ") { root.toggle-current(); return accept; }
+            if (event.text == Key.Return) { root.open-current(); return accept; }
+            // Not a menu shortcut: those also react while someone is typing.
+            if (event.text == Key.Delete) { root.remove(); return accept; }
+            if (event.text == Key.Escape) { root.select-none(); return accept; }
+            return reject;
+        }
+
+        view := ScrollView {
+            width: 100%;
+            height: 100%;
+            mouse-drag-pan-enabled: false;
+            content-width: max(self.visible-width, root.grid ? 0px : root.plan-width * root.step-x + 2 * root.margin - 14px);
+            content-height: max(self.visible-height, (root.grid ? ceil(root.desks.length / root.columns) : root.plan-height) * root.step-y + 2 * root.margin - 14px + root.head);
+            scrolled => { root.view-changed(); }
+
+            canvas := Rectangle {
+                width: view.content-width;
+                height: view.content-height;
+
+                // Dragging over empty floor draws a box around desks.
+                floor-area := TouchArea {
+                    property <bool> banding;
+                    clicked => { keys.focus(); }
+                    moved => { self.banding = self.pressed; }
+                    pointer-event(event) => {
+                        if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                            if (self.banding) {
+                                root.band-selected(
+                                    min(self.pressed-x, self.mouse-x), min(self.pressed-y, self.mouse-y),
+                                    max(self.pressed-x, self.mouse-x), max(self.pressed-y, self.mouse-y),
+                                    event.modifiers.control || event.modifiers.shift);
+                            } else if (!event.modifiers.control && !event.modifiers.shift) {
+                                root.select-none();
+                            }
+                            self.banding = false;
+                        } else if (event.kind == PointerEventKind.cancel) {
+                            self.banding = false;
+                        }
+                    }
+                    scroll-event(event) => { return root.wheel(event, self.mouse-x + view.content-x, self.mouse-y + view.content-y); }
+                }
+
+                // The real room's front, so the plan can be read at a glance.
+                if !root.grid: Rectangle {
+                    x: max(root.margin, (parent.width - self.width) / 2);
+                    y: root.margin - 8px;
+                    width: min(parent.width - 2 * root.margin, 340px);
+                    height: 26px;
+                    border-radius: 4px;
+                    background: Theme.panel;
+                    border-width: 1px;
+                    border-color: Theme.frame;
+
+                    Fine {
+                        text: @tr("Front of the room");
+                        horizontal-alignment: center;
+                    }
+                }
+
+                for desk[index] in root.desks: tile := DeskTile {
+                    property <length> home-x: root.margin + (root.grid ? mod(index, root.columns) : desk.x) * root.step-x;
+                    property <length> home-y: root.margin + root.head + (root.grid ? floor(index / root.columns) : desk.y) * root.step-y;
+                    property <bool> moving: root.dragging >= 0 && desk.selected;
+                    x: self.home-x + (self.moving ? root.drag-x : 0px);
+                    y: self.home-y + (self.moving ? root.drag-y : 0px);
+                    width: root.tile;
+                    height: root.step-y - 14px;
+                    desk: desk;
+                    compact: root.compact;
+                    arranging: root.arranging && !root.grid;
+                    keyboard: keys.has-focus;
+                    pressed(control, shift) => {
+                        keys.focus();
+                        root.desk-pressed(desk.id, control, shift);
+                    }
+                    opened => { root.desk-opened(desk.id); }
+                    menu(at-x, at-y) => {
+                        keys.focus();
+                        root.desk-menu(desk.id, self.absolute-position.x + at-x - root.absolute-position.x, self.absolute-position.y + at-y - root.absolute-position.y);
+                    }
+                    dragged(dx, dy) => {
+                        // The tile moves under the pointer, so add up each step.
+                        root.drag-x = (root.dragging == desk.id ? root.drag-x : 0px) + dx;
+                        root.drag-y = (root.dragging == desk.id ? root.drag-y : 0px) + dy;
+                        root.dragging = desk.id;
+                    }
+                    dropped(dx, dy) => {
+                        if (root.dragging == desk.id) {
+                            root.dragging = -1;
+                            root.desk-moved(desk.id, root.drag-x / root.step-x, root.drag-y / root.step-y);
+                        }
+                        root.drag-x = 0px;
+                        root.drag-y = 0px;
+                    }
+                    wheel(event) => { return root.wheel(event, self.x + self.width / 2 + view.content-x, self.y + self.height / 2 + view.content-y); }
+                }
+
+                if floor-area.banding && floor-area.pressed: Rectangle {
+                    x: min(floor-area.pressed-x, floor-area.mouse-x);
+                    y: min(floor-area.pressed-y, floor-area.mouse-y);
+                    width: abs(floor-area.mouse-x - floor-area.pressed-x);
+                    height: abs(floor-area.mouse-y - floor-area.pressed-y);
+                    border-width: 1px;
+                    border-color: Theme.blue;
+                    background: Theme.blue.with-alpha(12%);
+                }
+            }
+        }
+    }
 }
