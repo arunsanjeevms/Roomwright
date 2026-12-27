@@ -79,3 +79,44 @@ impl Scaler {
         self.resizer.resize(&source, &mut target, &self.options).map_err(|e| failed(&e))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+    use crate::TestPattern;
+
+    #[test]
+    fn common_screens_fit_a_wall_tile() {
+        assert_eq!(fit_within(1920, 1080, 320, 180), (320, 180));
+        assert_eq!(fit_within(1366, 768, 320, 180), (320, 180));
+        assert_eq!(fit_within(1080, 1920, 320, 180), (101, 180));
+        assert_eq!(fit_within(5120, 1440, 320, 180), (320, 90));
+        assert_eq!(fit_within(300, 100, 320, 180), (300, 100), "never enlarged");
+    }
+
+    #[test]
+    fn extreme_shapes_never_reach_zero() {
+        assert_eq!(fit_within(65_535, 1, 100, 100), (100, 1));
+        assert_eq!(fit_within(1, u32::MAX, 100, 100), (1, 100));
+        assert_eq!(fit_within(0, 0, 0, 0), (1, 1));
+        assert_eq!(fit_within(1920, 1080, 0, 0), (1, 1));
+    }
+
+    #[test]
+    fn a_frame_that_fits_is_not_copied() {
+        let frame = TestPattern::new(1, 64, 36).frame_at(0);
+        let mut scaler = Scaler::new();
+        assert!(std::ptr::eq(scaler.fit(&frame, 64, 36).unwrap(), &frame));
+    }
+
+    #[test]
+    fn flat_colour_survives_scaling_and_alpha_stays_opaque() {
+        let frame = Frame::filled(200, 100, [10, 120, 240, 255]).unwrap();
+        let mut scaler = Scaler::new();
+        let small = scaler.fit(&frame, 77, 77).unwrap();
+        assert_eq!(small.size(), (77, 39));
+        assert!(small.pixels.chunks_exact(4).all(|p| p == [10, 120, 240, 255]));
+    }
+}
