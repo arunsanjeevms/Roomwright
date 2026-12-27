@@ -55,3 +55,52 @@ fn all_of(names: &[String]) -> String {
         [first @ .., last] => format!("{} and {last}", first.join(", ")),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(names: &[&str]) -> Vec<String> {
+        names.iter().map(|&name| name.to_owned()).collect()
+    }
+
+    #[test]
+    fn the_banner_names_the_strongest_thing_going_on() {
+        let mut scene = Scene::default();
+        scene.watching.connected = names(&["Ms Okonkwo", "Mr Lind"]);
+        scene.watching.on_wall = names(&["Ms Okonkwo"]);
+        assert_eq!(banner(&scene), None, "the board alone doesn't put a strip on every screen");
+
+        scene.watching.close_up = names(&["Mr Lind", "Ms Okonkwo"]);
+        let (kind, text) = banner(&scene).unwrap();
+        assert_eq!(kind, BannerKind::Looking);
+        assert_eq!(text, "Mr Lind and Ms Okonkwo are looking at your screen");
+
+        scene.locked_by = Some("Ms Okonkwo".into());
+        assert_eq!(banner(&scene).unwrap().0, BannerKind::Locked);
+        scene.watching.control = Some("Mr Lind".into());
+        assert_eq!(banner(&scene).unwrap().1, "Mr Lind is using your mouse and keyboard");
+    }
+
+    #[test]
+    fn everyone_connected_is_listed_with_what_they_see() {
+        let watching = Watching {
+            connected: names(&["A", "B", "C"]),
+            on_wall: names(&["A", "B"]),
+            close_up: names(&["B"]),
+            control: None,
+        };
+        let rows = viewers(&watching);
+        let notes: Vec<_> = rows.iter().map(|row| (row.note.as_str(), row.active)).collect();
+        assert_eq!(
+            notes,
+            [
+                ("Sees your screen among the others", false),
+                ("Is looking at your screen", true),
+                ("Connected, but not showing your screen", false),
+            ]
+        );
+        assert_eq!(summary(&watching), "Roomwright: A, B and C can see this PC");
+        assert_eq!(summary(&Watching::default()), "Roomwright: nobody can see this PC right now");
+    }
+}
