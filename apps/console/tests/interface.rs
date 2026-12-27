@@ -298,3 +298,49 @@ fn searching_finds_enrolled_pcs() {
     teacher.until("it leaves the list", || window.get_found().row_count() == 0);
     teacher.close();
 }
+
+#[test]
+fn looking_closely_is_live_and_the_student_can_tell() {
+    let (teacher, students) = Teacher::with_class(2);
+    let (x, y) = centre(teacher.app.window(), "LAB-01");
+    teacher.main().double_click(x, y);
+    teacher.until("the window opens", || teacher.app.look_window().is_some());
+    let look = teacher.app.look_window().unwrap();
+    teacher.stage.show(&look, 1120.0, 760.0, 1.0).unwrap();
+    teacher.until("the picture arrives", || look.get_state() == DeskState::Live);
+    assert_eq!(look.get_picture().size().width, 1280);
+    assert_eq!(look.get_student(), "LAB-01");
+    teacher.until("the student is told", || students[0].watching().close_up == ["Ms Okonkwo"]);
+    assert!(students[1].watching().close_up.is_empty());
+
+    let actor = teacher.stage.on(&look);
+    let (x, y) = centre(&look, "Next student");
+    actor.click(x, y);
+    teacher.until("the other student shows", || {
+        look.get_student() == "LAB-02" && look.get_state() == DeskState::Live
+    });
+    teacher.until("both students are told", || {
+        students[0].watching().close_up.is_empty()
+            && students[1].watching().close_up == ["Ms Okonkwo"]
+    });
+    assert!(!look.get_has_next() && look.get_has_previous());
+
+    let (x, y) = centre(&look, "Save a picture");
+    actor.click(x, y);
+    let saved = teacher.folder.path().join("Pictures");
+    teacher.until("the picture is saved", || {
+        std::fs::read_dir(&saved).is_ok_and(|mut files| files.next().is_some())
+    });
+
+    look.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+    teacher.until("nobody is watched closely", || students[1].watching().close_up.is_empty());
+    assert!(teacher.app.look_window().is_none());
+
+    // The same window opens again, for whoever is chosen now.
+    teacher.main().key(Key::Return);
+    teacher.until("the student is told again", || {
+        students.iter().any(|student| !student.watching().close_up.is_empty())
+    });
+    drop(look);
+    teacher.close();
+}
