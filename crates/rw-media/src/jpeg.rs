@@ -96,3 +96,48 @@ impl<'a> Picture<'a> {
         Ok(self.decoder.decode_into(pixels)?)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+    use crate::{TestPattern, compare::difference};
+
+    const PLENTY: u32 = 1 << 24;
+
+    fn sample(width: u32, height: u32) -> Frame {
+        TestPattern::new(5, width, height).frame_at(3)
+    }
+
+    #[test]
+    fn pictures_survive_the_round_trip() {
+        for (width, height) in [(1, 1), (7, 5), (16, 16), (17, 33), (640, 360)] {
+            for quality in [40, 75, 89, 90, 100] {
+                let frame = sample(width, height);
+                let decoded = decode(&encode(&frame, quality).unwrap(), PLENTY).unwrap();
+                assert_eq!(decoded.size(), frame.size());
+                assert!(decoded.pixels.chunks_exact(4).all(|p| p[3] == 255), "alpha is opaque");
+                let limit = if width < 100 { 60.0 } else { 6.0 };
+                let off = difference(&frame, &decoded).unwrap().mean;
+                assert!(off < limit, "{width}x{height} at {quality} is off by {off}");
+            }
+        }
+    }
+
+    #[test]
+    fn colours_keep_their_channels() {
+        for colour in [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]] {
+            let frame = Frame::filled(32, 32, colour).unwrap();
+            let decoded = decode(&encode(&frame, 90).unwrap(), PLENTY).unwrap();
+            assert!(difference(&frame, &decoded).unwrap().mean < 2.0, "{colour:?}");
+        }
+    }
+
+    #[test]
+    fn lower_quality_is_smaller() {
+        let frame = sample(640, 360);
+        let sizes = [95, 75, 50, 20].map(|quality| encode(&frame, quality).unwrap().len());
+        assert!(sizes.is_sorted_by(|a, b| a > b), "{sizes:?}");
+    }
+}
