@@ -1104,3 +1104,67 @@ fn capital(text: &str) -> String {
 
 /// The stream numbers must differ, or a close-up would replace the board picture.
 const _: () = assert!(matches!((WALL, CLOSE_UP), (StreamId(1), StreamId(2))));
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses_get_the_usual_port_unless_they_have_one() {
+        for (typed, expected) in [
+            ("LAB-07", "LAB-07:47800"),
+            ("10.0.4.17", "10.0.4.17:47800"),
+            ("10.0.4.17:5000", "10.0.4.17:5000"),
+            ("fe80::1", "[fe80::1]:47800"),
+            ("[fe80::1]:5000", "[fe80::1]:5000"),
+        ] {
+            assert_eq!(with_port(typed), expected);
+        }
+    }
+
+    #[test]
+    fn labels_become_safe_file_names() {
+        assert_eq!(file_name(r"Year 8 / A:B?"), "Year 8 _ A_B_");
+        assert_eq!(file_name(r"..\..\evil"), ".._.._evil");
+        assert_eq!(file_name("Zoë."), "Zoë");
+        assert_eq!(file_name(" . "), "PC");
+    }
+
+    #[test]
+    fn picture_sizes_go_up_in_steps() {
+        let view = ViewSettings { picture_seconds: 5, ..ViewSettings::default() };
+        let size = |tile, scale| {
+            let options = wall_options(&view, tile, scale);
+            (options.max_width, options.max_height)
+        };
+        assert_eq!(size(130.0, 1.0), (160, 100));
+        assert_eq!(size(208.0, 1.0), size(230.0, 1.0));
+        assert_eq!(size(208.0, 1.5), (320, 200));
+        assert_eq!(size(480.0, 3.0), (960, 600));
+        assert_eq!(wall_options(&view, 208.0, 1.0).interval_ms, 5000);
+    }
+
+    #[test]
+    fn one_message_covers_every_saved_picture() {
+        let folder = Path::new(r"D:\Shots");
+        let ok = |name: &str| (name.to_owned(), Ok(()));
+        let bad = |name: &str| (name.to_owned(), Err("nobody is signed in".to_owned()));
+        assert_eq!(saved_message(folder, &[ok("A")]), r"Saved 1 picture in D:\Shots");
+        assert_eq!(saved_message(folder, &[ok("A"), ok("B")]), r"Saved 2 pictures in D:\Shots");
+        assert_eq!(saved_message(folder, &[bad("A")]), "No picture of A: nobody is signed in");
+        assert_eq!(
+            saved_message(folder, &[ok("A"), bad("B")]),
+            "Saved 1 picture. None of B: nobody is signed in"
+        );
+        assert_eq!(
+            saved_message(folder, &[ok("A"), bad("B"), bad("C")]),
+            "Saved 1 picture. 2 PCs gave none"
+        );
+    }
+
+    #[test]
+    fn unknown_actions_are_shown_by_name() {
+        assert_eq!(action_in_words("look.view.open"), "Looked at the screen");
+        assert_eq!(action_in_words("future.thing"), "future.thing");
+    }
+}
