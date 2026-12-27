@@ -194,3 +194,45 @@ export component RenameSheet inherits Sheet {
 
     init => { name.focus(); name.select-all(); }
 }
+
+export component RegroupSheet inherits Sheet {
+    in property <[string]> groups;
+    in property <int> count;
+    callback save(group: string);
+    title: root.count == 1 ? @tr("Move 1 desk to a group") : @tr("Move {} desks to a group", root.count);
+    sheet-width: 420px;
+
+    Field {
+        title: @tr("Group");
+        note: @tr("Use “ / ” for a group inside a group, such as Year 8 / Set 2. Leave it empty for no group.");
+
+        name := TextField {
+            label: parent.title;
+            placeholder: @tr("Year 8 / Set 2");
+            accepted(text) => { root.save(text); }
+        }
+    }
+
+    if root.groups.length > 0: VerticalLayout {
+        spacing: 4px;
+        Fine { text: @tr("Groups you already have"); }
+
+        FlexboxLayout {
+            flex-wrap: wrap;
+            spacing: 6px;
+            for group in root.groups: PushButton {
+                text: group;
+                clicked => { name.text = group; }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton { text: @tr("Move"); tone: Tone.primary; clicked => { root.save(name.text); } }
+    }
+
+    init => { name.focus(); }
+}
