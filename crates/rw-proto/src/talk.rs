@@ -34,3 +34,43 @@ pub enum LetterKind {
         own_words: bool,
     },
 }
+
+impl Letter {
+    /// Whether it makes sense. A console that follows the rules never sends one
+    /// that doesn't.
+    pub fn is_valid(&self) -> bool {
+        let fits = |text: &String| !text.trim().is_empty() && text.len() <= LONGEST_TEXT;
+        fits(&self.text)
+            && match &self.kind {
+                LetterKind::Message { keep_open, lock_input } => *keep_open || !lock_input,
+                LetterKind::Question { choices, own_words, .. } => {
+                    choices.len() <= MOST_CHOICES
+                        && choices.iter().all(fits)
+                        && (choices.len() >= 2 || (*own_words && choices.is_empty()))
+                }
+            }
+    }
+
+    /// Whether an answer fits this question.
+    pub fn accepts(&self, answer: &Answer) -> bool {
+        let LetterKind::Question { choices, several, own_words } = &self.kind else {
+            return false;
+        };
+        let picked = &answer.choices;
+        let is_known = |choice: &u8| usize::from(*choice) < choices.len();
+        let is_repeated = (1..picked.len()).any(|index| picked[..index].contains(&picked[index]));
+        picked.iter().all(is_known)
+            && !is_repeated
+            && (*several || picked.len() <= 1)
+            && (*own_words || answer.text.is_empty())
+            && answer.text.len() <= LONGEST_TEXT
+            && !(picked.is_empty() && answer.text.trim().is_empty())
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answer {
+    /// Positions in the list of choices.
+    pub choices: Vec<u8>,
+    pub text: String,
+}
