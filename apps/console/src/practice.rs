@@ -74,6 +74,11 @@ pub struct PracticeClass {
 impl PracticeClass {
     /// Starts the students and gives each a seat in the console's room.
     pub async fn start(console: &ConsoleHandle) -> anyhow::Result<Self> {
+        Self::start_with_haste(console, 1).await
+    }
+
+    /// Students who read and answer this many times faster than usual.
+    pub async fn start_with_haste(console: &ConsoleHandle, haste: u32) -> anyhow::Result<Self> {
         let folder = TempDir::with_prefix("Roomwright students ").context("making a folder")?;
         let work = CLASS.iter().enumerate().map(|(index, (_, program, number, done))| Work {
             program: *program,
