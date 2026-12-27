@@ -209,3 +209,67 @@ impl Teacher {
         assert!(began.elapsed() < Duration::from_secs(4), "something kept the console running");
     }
 }
+
+fn centre(window: &impl ComponentHandle, name: &str) -> (f32, f32) {
+    window.window().take_snapshot().unwrap();
+    // The last one is on top.
+    let found = ElementHandle::find_by_accessible_label(window, name).last();
+    let element = found.unwrap_or_else(|| panic!("there is no {name:?}"));
+    assert_ne!(element.accessible_enabled(), Some(false), "{name:?} is switched off");
+    let (at, size) = (element.absolute_position(), element.size());
+    (at.x + size.width / 2.0, at.y + size.height / 2.0)
+}
+
+#[test]
+fn a_pc_is_added_by_its_address_and_then_appears() {
+    let teacher = Teacher::new();
+    let student = teacher.enrol(1);
+    assert!(teacher.sees("Add student PCs"), "an empty room says what to do");
+
+    teacher.click("Add PCs");
+    assert_eq!(teacher.sheet(), SheetKind::AddPcs);
+    teacher.fill("PC name or address", "127.0.0.1:9");
+    teacher.click("Add");
+    let window = teacher.app.window();
+    teacher.until("the problem is explained", || !window.get_problem().is_empty());
+    assert!(window.get_problem().contains("127.0.0.1:9 could not be added"));
+
+    teacher.fill("PC name or address", &student.node.address().to_string());
+    teacher.main().key(Key::Return);
+    teacher.until("the PC appears", || teacher.names() == ["LAB-01"]);
+    teacher.until("the toast appears", || window.get_toast() == "LAB-01 has joined");
+    assert_eq!(window.get_problem(), "");
+    teacher.main().key(Key::Escape);
+    assert_eq!(teacher.sheet(), SheetKind::None);
+
+    teacher.until("the screen shows", || teacher.desks()[0].state == DeskState::Live);
+    assert!(teacher.desks()[0].picture.size().width >= 200);
+    teacher.until("the student is told", || student.watching().on_wall == ["Ms Okonkwo"]);
+    teacher.close();
+}
+
+#[test]
+fn an_enrolment_file_lets_a_pc_join_by_itself() {
+    let teacher = Teacher::new();
+    // First allow PCs to connect.
+    teacher.main().holding(Key::Control, |actor| actor.key(","));
+    assert_eq!(teacher.sheet(), SheetKind::Settings);
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    teacher.click("Let student PCs connect to this console");
+    teacher.fill("Port", &port.to_string());
+    teacher.click("Save");
+    assert_eq!(teacher.sheet(), SheetKind::None, "{}", teacher.app.window().get_problem());
+
+    let path = teacher.folder.path().join("hill road.rwenrol");
+    *teacher.save_as.borrow_mut() = Some(path.clone());
+    teacher.click("Add PCs");
+    teacher.click("Save file…");
+    let window = teacher.app.window();
+    teacher.until("the file is saved", || !window.get_saved_to().is_empty());
+    let text = std::fs::read_to_string(path).unwrap();
+    let file = EnrolmentFile::from_text(&text, Timestamp::now()).unwrap();
+    let student = teacher.start_student(5, file);
+    teacher.until("the PC joins", || teacher.names() == ["LAB-05"]);
+    teacher.until("the student is told", || student.watching().connected == ["Ms Okonkwo"]);
+    teacher.close();
+}
