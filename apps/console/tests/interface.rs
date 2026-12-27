@@ -344,3 +344,48 @@ fn looking_closely_is_live_and_the_student_can_tell() {
     drop(look);
     teacher.close();
 }
+
+#[test]
+fn desks_are_chosen_with_the_mouse_and_the_keyboard() {
+    let (teacher, _students) = Teacher::with_class(4);
+    let window = teacher.app.window();
+    teacher.click("LAB-02");
+    assert_eq!(teacher.chosen(), ["LAB-02"]);
+    assert_eq!(window.get_selection().title, "LAB-02");
+    teacher.main().holding(Key::Control, |_| teacher.click("LAB-04"));
+    assert_eq!(teacher.chosen(), ["LAB-02", "LAB-04"]);
+    assert_eq!(window.get_selection().count, 2);
+
+    teacher.main().key(Key::Escape);
+    assert!(teacher.chosen().is_empty());
+    teacher.main().key(Key::Home);
+    assert_eq!(teacher.chosen(), ["LAB-01"]);
+    teacher.main().holding(Key::Shift, |actor| actor.key(Key::RightArrow));
+    assert_eq!(teacher.chosen(), ["LAB-01", "LAB-02"]);
+    teacher.main().holding(Key::Control, |actor| actor.key("a"));
+    assert_eq!(teacher.chosen().len(), 4);
+
+    // The menu acts on the desk under the pointer.
+    let (x, y) = centre(window, "LAB-03");
+    teacher.main().key(Key::Escape);
+    teacher.main().right_click(x, y);
+    assert_eq!(teacher.chosen(), ["LAB-03"]);
+    // "Look at screen" is its first line.
+    teacher.main().click(x + 60.0, y + 22.0);
+    teacher.until("the menu works", || teacher.app.look_window().is_some());
+    assert_eq!(teacher.app.look_window().unwrap().get_student(), "LAB-03");
+    teacher.close();
+}
+
+#[test]
+fn a_box_drawn_on_the_floor_chooses_the_desks_it_touches() {
+    let (teacher, _students) = Teacher::with_class(3);
+    let first = centre(teacher.app.window(), "LAB-01");
+    let second = centre(teacher.app.window(), "LAB-02");
+    teacher.main().drag((first.0, first.1 + 220.0), (second.0, second.1));
+    assert_eq!(teacher.chosen(), ["LAB-01", "LAB-02"]);
+    // Clicking the floor lets go of them.
+    teacher.main().click(first.0, first.1 + 300.0);
+    assert!(teacher.chosen().is_empty());
+    teacher.close();
+}
