@@ -153,3 +153,46 @@ impl AppPattern {
         !self.0.contains(['*', '?']) && (!self.is_path() || stem(&self.0) != self.0)
     }
 }
+
+/// Tidies a path and removes spaces at its end, which Windows ignores in names.
+fn tidy_ending(text: &str) -> String {
+    let mut path = paths::tidy(text);
+    while path.ends_with(char::is_whitespace) {
+        path = paths::tidy(path.trim_end());
+    }
+    path
+}
+
+/// Explorer's "Copy as path" puts quotes around what it copies.
+fn without_quotes(text: &str) -> &str {
+    text.strip_prefix('"').and_then(|text| text.strip_suffix('"')).unwrap_or(text).trim()
+}
+
+/// A file name without `.exe` at the end.
+fn stem(name: &str) -> &str {
+    name.len()
+        .checked_sub(".exe".len())
+        .and_then(|cut| name.split_at_checked(cut))
+        .filter(|(_, ending)| ending.eq_ignore_ascii_case(".exe"))
+        .map_or(name, |(stem, _)| stem)
+}
+
+impl fmt::Display for AppPattern {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl TryFrom<String> for AppPattern {
+    type Error = PatternError;
+
+    fn try_from(text: String) -> Result<Self, PatternError> {
+        Self::parse(&text)
+    }
+}
+
+impl From<AppPattern> for String {
+    fn from(pattern: AppPattern) -> Self {
+        pattern.0
+    }
+}
