@@ -198,3 +198,46 @@ fn minute_of_week(day: Weekday, minute: MinuteOfDay) -> u32 {
 fn minutes_until(from: u32, to: u32) -> u32 {
     (to + MINUTES_PER_WEEK - from) % MINUTES_PER_WEEK
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::{Weekday::*, *};
+
+    fn at(hour: u16, minute: u16) -> MinuteOfDay {
+        MinuteOfDay::new(hour * 60 + minute).unwrap()
+    }
+
+    fn window(
+        days: impl IntoIterator<Item = Weekday>,
+        start: MinuteOfDay,
+        end: MinuteOfDay,
+    ) -> WeeklyWindow {
+        WeeklyWindow { days: days.into_iter().collect(), start, end }
+    }
+
+    fn schedule(windows: impl Into<Vec<WeeklyWindow>>) -> WeeklySchedule {
+        WeeklySchedule { windows: windows.into() }
+    }
+
+    #[test]
+    fn minutes_stay_within_a_day() {
+        assert_eq!(MinuteOfDay::new(1439).unwrap().to_string(), "23:59");
+        assert_eq!(at(9, 5).to_string(), "09:05");
+        assert_eq!(MinuteOfDay::new(1440), Err(OutOfRange { value: 1440, max: 1439 }));
+        assert!(MinuteOfDay::new(u16::MAX).is_err());
+    }
+
+    #[test]
+    fn day_sets_add_and_remove_days() {
+        let mut days: DaySet = [Friday, Monday, Friday].into_iter().collect();
+        assert_eq!(days.iter().collect::<Vec<_>>(), [Monday, Friday]);
+        days.insert(Sunday);
+        days.remove(Monday);
+        days.remove(Tuesday);
+        assert_eq!(days.iter().collect::<Vec<_>>(), [Friday, Sunday]);
+        assert!(DaySet::default().is_empty() && !days.is_empty());
+        assert_eq!(Weekday::ALL.into_iter().collect::<DaySet>(), DaySet::EVERY_DAY);
+    }
+}
