@@ -215,3 +215,83 @@ fn box_for(width: u16, height: u16) -> (u32, u32) {
 }
 
 type Encoded = Result<Option<(u16, u16, MediaPayload)>, MediaError>;
+
+/// The loop both kinds of stream share: wait for something new, but not longer
+/// than the network is behind, encode away from the async threads, send.
+async fn stream<T: Send + 'static>(
+    id: StreamId,
+    every: Duration,
+    mut shots: watch::Receiver<Shot>,
+    port: Arc<dyn ConsolePort>,
+    refresh: Arc<Notify>,
+    tools: T,
+    encode: impl Fn(&mut T, &Frame, bool) -> Encoded + Clone + Send + 'static,
+) {
+    let mut packets = Packets::new(id);
+    let mut tools = Some(tools);
+    let mut sent = None;
+    let mut full = true;
+    // Captures come at the same pace, but never to the millisecond. A little less
+    // than a whole interval keeps a picture that is slightly early from being
+    // passed over.
+    let gap = every.clamp(FASTEST, SLOWEST) / 10 * 9;
+    let mut next = Instant::now();
+    loop {
+        tokio::select! {
+            () = sleep_until(next.into()) => {}
+            () = refresh.notified() => {
+                sent = None;
+                full = true;
+            }
+        }
+        if !port.has_room() {
+            next = Instant::now() + ROOM_CHECK;
+            continue;
+        }
+        let shot = shots.borrow_and_update().clone();
+        // Capture needs a moment to start. Saying "unavailable" meanwhile would be
+        // wrong, unless its thread never got going.
+        let starting = shot.number == 0 && shots.has_changed().is_ok();
+        if starting || sent == Some(shot.number) {
+            tokio::select! {
+                Ok(()) = shots.changed() => {}
+                // Without a capture thread this is all that can still happen.
+                () = refresh.notified() => {
+                    sent = None;
+                    full = true;
+                }
+            }
+            continue;
+        }
+        next = Instant::now() + gap;
+        let packet = match shot.content {
+            Content::State(state) => Some(packets.next(0, 0, MediaPayload::State(state))),
+            Content::Picture(frame) => {
+                let Some(mut own) = tools.take() else { return };
+                let encode = encode.clone();
+                let work = spawn_blocking(move || {
+                    let result = encode(&mut own, &frame, full);
+                    (own, result)
+                });
+                let Ok((own, result)) = work.await else {
+                    return;
+                };
+                tools = Some(own);
+                match result {
+                    Ok(encoded) => encoded.map(|(w, h, payload)| packets.next(w, h, payload)),
+                    Err(error) => {
+                        tracing::warn!(%error, "a picture could not be encoded");
+                        full = true;
+                        continue;
+                    }
+                }
+            }
+        };
+        sent = Some(shot.number);
+        // If this packet is lost, what follows can't build on it.
+        full = packet.is_some_and(|packet| {
+            let is_state = matches!(packet.payload, MediaPayload::State(_));
+            !port.send_media(packet) || is_state
+        });
+    }
+}
