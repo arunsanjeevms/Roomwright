@@ -148,3 +148,51 @@ fn is_ours(path: &str, roomwright: &str) -> bool {
 fn split_name(path: &str) -> (&str, &str) {
     path.rsplit_once('\\').unwrap_or(("", path))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dirs() -> TrustedDirs {
+        TrustedDirs::new(r"C:\Windows", r"C:\Program Files\Roomwright\").unwrap()
+    }
+
+    /// What a caller would see for a program started from `path`.
+    fn essential_at(path: &str) -> bool {
+        let path = paths::tidy(path);
+        is_essential(split_name(&path).1, Some(&path), &dirs())
+    }
+
+    #[test]
+    fn windows_programs_count_where_windows_keeps_them() {
+        for path in [
+            r"C:\Windows\explorer.exe",
+            r"c:\WINDOWS\Explorer.EXE",
+            r"C:\Windows\System32\svchost.exe",
+            r"C:\Windows\SysWOW64\dllhost.exe",
+            r"C:\Windows\System32\Narrator.exe",
+            r"C:\Windows\System32\Magnify.exe",
+            r"C:\Windows\System32\osk.exe",
+            r"C:\Windows\Speech\Common\sapisvr.exe",
+            r"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe",
+            r"C:\Program Files\Common Files\microsoft shared\ink\TabTip.exe",
+            r"\\?\C:\Windows\System32\csrss.exe",
+        ] {
+            assert!(essential_at(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_game_with_an_essential_name_is_not_essential() {
+        for path in [
+            r"C:\Users\kid\Desktop\explorer.exe",
+            r"C:\Users\kid\Windows\explorer.exe",
+            r"D:\Windows\explorer.exe",
+            r"D:\Program Files\Common Files\microsoft shared\ink\TabTip.exe",
+            r"\\server\Windows\explorer.exe",
+            r"C:\explorer.exe",
+        ] {
+            assert!(!essential_at(path), "{path}");
+        }
+    }
+}
