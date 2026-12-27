@@ -600,6 +600,45 @@ impl ConsoleHandle {
         lock(&self.shared.holds).get(pc).cloned().unwrap_or_default()
     }
 
+    /// Shows a message or question at a PC, like any request. One that stays open
+    /// comes back after every reconnection, until it is withdrawn.
+    pub fn send_letter(
+        &self,
+        pc: &PublicKey,
+        letter: Letter,
+    ) -> impl Future<Output = Result<(), RequestError>> + Send + use<> {
+        let (id, pc) = (letter.id, *pc);
+        if letter.stays_open() {
+            lock(&self.shared.letters).entry(pc).or_default().staying.push(letter.clone());
+        }
+        let answer = self.request(&pc, Command::Talk(TalkCommand::Send(letter)));
+        let console = self.clone();
+        async move {
+            let result = answer.await;
+            match &result {
+                Err(RequestError::Refused(_)) => {
+                    if let Some(theirs) = lock(&console.shared.letters).get_mut(&pc) {
+                        theirs.staying.retain(|letter| letter.id != id);
+                    }
+                }
+                // It may have got there even so. Nobody would know to take it away.
+                Err(_) => console.withdraw(&pc, id),
+                Ok(_) => {}
+            }
+            result.map(drop)
+        }
+    }
+
+    /// Takes a message or question away, at the latest when the PC is back.
+    pub fn withdraw(&self, pc: &PublicKey, id: MessageId) {
+        let mut letters = lock(&self.shared.letters);
+        let theirs = letters.entry(*pc).or_default();
+        theirs.staying.retain(|letter| letter.id != id);
+        theirs.withdrawn.push(id);
+        self.shared.send(pc, &Command::Talk(TalkCommand::Withdraw(id)));
+        drop(letters);
+    }
+
     /// Passes on the teacher's mouse and keyboard. The PC ignores it unless it
     /// has given this console control.
     pub fn send_input(&self, pc: &PublicKey, event: InputEvent) {
