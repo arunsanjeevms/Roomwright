@@ -103,3 +103,20 @@ impl<T: Serialize + DeserializeOwned + Default> SettingsFile<T> {
         self.path.with_file_name(name)
     }
 }
+
+enum Contents<T> {
+    Good(T),
+    Damaged,
+    Missing,
+}
+
+fn write_through(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = File::create(path)?;
+    file.write_all(bytes)?;
+    // Without this, a power cut could leave the renamed file empty.
+    file.sync_all()
+}
+
+fn failed(path: &Path, source: io::Error) -> StoreError {
+    StoreError::File { path: path.to_owned(), source }
+}
