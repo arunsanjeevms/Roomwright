@@ -173,3 +173,46 @@ impl TestPattern {
         }
     }
 }
+
+impl ScreenSource for TestPattern {
+    fn monitors(&mut self) -> Result<Vec<MonitorInfo>, CaptureError> {
+        Ok(vec![self.monitor()])
+    }
+
+    fn next_frame(
+        &mut self,
+        choice: MonitorChoice,
+        timeout: Duration,
+    ) -> Result<Grab, CaptureError> {
+        if let MonitorChoice::Index(index @ 1..) = choice {
+            return Err(CaptureError::NoSuchMonitor(index));
+        }
+        let deadline = Instant::now() + timeout;
+        loop {
+            let step = self.clock.step();
+            let protected = self.is_protected(step);
+            if protected {
+                // The first picture afterwards is always sent, changed or not.
+                self.seen.clear();
+                if !std::mem::replace(&mut self.reported_protected, true) {
+                    return Ok(Grab::Blocked(ScreenState::Protected));
+                }
+            } else {
+                self.reported_protected = false;
+                if self.seen.insert(choice, step) != Some(step) {
+                    return Ok(Grab::Frame(self.frame_at(step)));
+                }
+            }
+            if !self.clock.wait_for_next_step(deadline) {
+                let blocked = Grab::Blocked(ScreenState::Protected);
+                return Ok(if protected { blocked } else { Grab::Unchanged });
+            }
+        }
+    }
+}
+
+struct Clock {
+    base: u64,
+    /// When the clock started and how long a step lasts, unless it is stopped.
+    running: Option<(Instant, Duration)>,
+}
