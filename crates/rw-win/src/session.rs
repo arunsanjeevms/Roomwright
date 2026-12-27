@@ -108,3 +108,17 @@ impl Child {
         unsafe { WaitForSingleObject(HANDLE(self.process.as_raw_handle()), 0) != WAIT_OBJECT_0 }
     }
 }
+
+impl Drop for Child {
+    fn drop(&mut self) {
+        // Hanging up lets the program finish by itself, which it does at once.
+        (self.input, self.output) = (None, None);
+        // SAFETY: the handle is open for as long as `self` is.
+        unsafe {
+            let process = HANDLE(self.process.as_raw_handle());
+            if WaitForSingleObject(process, 2000) != WAIT_OBJECT_0 {
+                let _ = TerminateProcess(process, 1);
+            }
+        }
+    }
+}
