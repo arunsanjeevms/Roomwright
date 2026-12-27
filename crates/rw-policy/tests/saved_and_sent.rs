@@ -42,3 +42,53 @@ fn any_apps() -> impl Strategy<Value = AppPolicy> {
     (any_mode(), prop::collection::vec(pattern, 0..4))
         .prop_map(|(mode, patterns)| AppPolicy { mode, patterns })
 }
+
+fn any_on_block() -> impl Strategy<Value = OnBlock> {
+    prop_oneof![
+        any::<String>().prop_map(OnBlock::ShowNotice),
+        any::<String>().prop_map(OnBlock::Redirect),
+        Just(OnBlock::CloseTab),
+    ]
+}
+
+fn any_sites() -> impl Strategy<Value = SitePolicy> {
+    let pattern = r"([a-z]{1,5}\.)?[a-zé]{1,8}\.test(:[1-9][0-9]{0,3})?(/[a-zA-Z]{1,5})?";
+    let pattern = pattern.prop_map(|text| SitePattern::parse(&text).unwrap());
+    let patterns = prop::collection::vec(pattern, 0..4);
+    let keywords = prop::collection::vec(any::<String>(), 0..3);
+    (any_mode(), patterns, keywords, any_on_block()).prop_map(
+        |(mode, patterns, keywords, on_block)| SitePolicy { mode, patterns, keywords, on_block },
+    )
+}
+
+fn any_devices() -> impl Strategy<Value = DeviceRules> {
+    any::<[bool; 4]>().prop_map(|[usb, optical, printing, task_manager]| DeviceRules {
+        block_usb_storage: usb,
+        block_optical: optical,
+        block_printing: printing,
+        block_task_manager: task_manager,
+    })
+}
+
+fn any_sound() -> impl Strategy<Value = SoundRule> {
+    let percent = (0u8..=100).prop_map(|percent| Percent::new(percent).unwrap());
+    (any::<bool>(), option::of(percent))
+        .prop_map(|(muted, volume_percent)| SoundRule { muted, volume_percent })
+}
+
+fn any_action() -> impl Strategy<Value = LimitAction> {
+    use LimitAction::*;
+    prop::sample::select(vec![SignOut, Lock, ShutDown, Restart, Sleep, Hibernate])
+}
+
+fn any_limit() -> impl Strategy<Value = DailyLimit> {
+    (any::<u32>(), any::<u32>(), any::<Option<String>>(), any_action(), any::<bool>()).prop_map(
+        |(minutes, countdown_secs, warning, action, include_admins)| DailyLimit {
+            minutes,
+            countdown_secs,
+            warning,
+            action,
+            include_admins,
+        },
+    )
+}
