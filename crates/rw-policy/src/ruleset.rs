@@ -119,3 +119,46 @@ impl RuleSet {
 fn sites_line(sites: &SitePolicy) -> Option<String> {
     list_line(sites.mode, Some(sites.listed_sites()), "website")
 }
+
+fn apps_line(apps: &AppPolicy) -> Option<String> {
+    let can_count = apps.patterns.iter().all(AppPattern::is_one_app);
+    list_line(apps.mode, can_count.then_some(apps.patterns.len()), "app")
+}
+
+/// `count` is `None` if there are several, but nobody can say how many.
+fn list_line(mode: ListMode, count: Option<usize>, thing: &str) -> Option<String> {
+    let line = match (mode, count) {
+        (ListMode::Open, _) | (ListMode::BlockListed, Some(0)) => return None,
+        (ListMode::BlockAll, _) | (ListMode::OnlyListed, Some(0)) => {
+            format!("No {thing}s are available")
+        }
+        (ListMode::OnlyListed, Some(1)) => format!("Only 1 {thing} is available"),
+        (ListMode::OnlyListed, Some(count)) => format!("Only {count} {thing}s are available"),
+        (ListMode::OnlyListed, None) => format!("Only some {thing}s are available"),
+        (ListMode::BlockListed, Some(1)) => format!("1 {thing} is blocked"),
+        (ListMode::BlockListed, Some(count)) => format!("{count} {thing}s are blocked"),
+        (ListMode::BlockListed, None) => format!("Some {thing}s are blocked"),
+    };
+    Some(line)
+}
+
+fn device_lines(devices: DeviceRules) -> impl Iterator<Item = String> {
+    [
+        (devices.block_usb_storage, "USB drives are blocked"),
+        (devices.block_optical, "CDs and DVDs are blocked"),
+        (devices.block_printing, "Printing is turned off"),
+        (devices.block_task_manager, "Task Manager is turned off"),
+    ]
+    .into_iter()
+    .filter(|(is_blocked, _)| *is_blocked)
+    .map(|(_, line)| line.to_owned())
+}
+
+fn sound_line(sound: SoundRule) -> Option<String> {
+    match sound.volume_percent {
+        _ if sound.muted => Some("Sound is turned off".to_owned()),
+        Some(Percent(0)) => Some("Sound is turned off".to_owned()),
+        Some(Percent(percent)) => Some(format!("The volume is set to {percent}%")),
+        None => None,
+    }
+}
