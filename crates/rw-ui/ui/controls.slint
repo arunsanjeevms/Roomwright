@@ -697,4 +697,31 @@ export component Select {
             colorize: Theme.soft;
         }
     }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { keys.focus(); list.show(); }
+    }
+
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow) {
+                root.pick(root.current - 1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.pick(root.current + 1);
+                return accept;
+            }
+            if (event.text == " " || event.text == Key.Return) {
+                list.show();
+                return accept;
+            }
+            return reject;
+        }
+    }
 }
