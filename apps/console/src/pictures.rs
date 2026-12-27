@@ -129,16 +129,41 @@ impl Pictures {
         })
     }
 
-    /// Frees what is kept for a PC that has gone.
-    pub fn forget(&self, pc: PublicKey) {
-        for thread in [&self.wall, &self.close_up] {
-            let _ = thread.try_send(Job::Forget(pc));
+    /// The windows have heard that a connection was made, or that it ended. From
+    /// now on its pictures are wanted, or not any more. One may have come in
+    /// already, so `take` after telling this.
+    pub fn link(&self, pc: PublicKey, connection: u64, online: bool) {
+        lock(&self.ready).links.insert(pc, Link { connection, online });
+        if !online {
+            for thread in [&self.wall, &self.close_up] {
+                let _ = thread.try_send(Job::Forget(pc, connection));
+            }
         }
     }
 
-    /// Everything that arrived since the last call.
+    /// The PC doesn't belong to this console any more.
+    pub fn forget(&self, pc: PublicKey) {
+        let link = lock(&self.ready).links.get(&pc).copied();
+        if let Some(Link { connection, .. }) = link {
+            self.link(pc, connection, false);
+        }
+    }
+
+    /// Everything that arrived since the last call, from PCs that are connected as
+    /// far as the windows know.
     pub fn take(&self) -> HashMap<Key, Shown> {
-        std::mem::take(&mut *self.ready.lock().unwrap_or_else(PoisonError::into_inner))
+        let mut ready = lock(&self.ready);
+        ready.told = false;
+        let mut wanted = HashMap::new();
+        for (key, shown) in std::mem::take(&mut ready.shown) {
+            let link = ready.links.get(&key.0).copied().unwrap_or_default();
+            if shown.connection > link.connection {
+                ready.shown.insert(key, shown);
+            } else if shown.connection == link.connection && link.online {
+                wanted.insert(key, shown);
+            }
+        }
+        wanted
     }
 }
 
@@ -189,18 +214,20 @@ fn decode_all(inbox: &Receiver<Job>, ready: &SharedReady, signals: &Signals, max
             }),
             Applied::Unchanged | Applied::NeedsRefresh => None,
         };
-        let is_first = {
-            let mut ready = ready.lock().unwrap_or_else(PoisonError::into_inner);
-            let is_first = ready.is_empty();
-            let shown = ready.entry(key).or_default();
+        let is_news = {
+            let mut ready = lock(ready);
+            let shown = ready.shown.entry(key).or_default();
+            if shown.connection != connection {
+                *shown = Shown { connection, ..Shown::default() };
+            }
             shown.state = stream.canvas.state();
             if let Some(picture) = picture {
                 shown.picture = Some(picture);
                 shown.count += 1;
             }
-            is_first
+            !std::mem::replace(&mut ready.told, true)
         };
-        if is_first {
+        if is_news {
             (signals.ready)();
         }
     }
