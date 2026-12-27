@@ -78,8 +78,8 @@ SHA-256 checksum, so you can compare it, or you can [build it yourself](#build-i
 | Encrypted links, enrolment, finding PCs, reconnecting | Working, and tested with 30 student processes at once |
 | Seating plan and grid with live pictures, groups, filters, names | Working |
 | Close-up view, saving pictures, action log, settings | Working |
-| Remote control, keyboard lock, eyes up, clipboard | Built on both sides. The console's buttons for them are next |
-| Messages, questions, hand-up button | Built on the student side. The console's windows for them are next |
+| Remote control, keyboard lock, eyes up, clipboard, key sequences | Working with made-up students. Needs testing with a real keyboard, on a second PC |
+| Messages, questions with collected answers, hand-up button | Working |
 | Student service, tray icon, banner and panel | Built. Needs testing on a second PC |
 | Rules engine for apps, websites, time limits and schedules | Logic done and tested. Not connected to Windows yet |
 | Installer for the teacher console, with a practice class | Working. The student program joins it after its tests on a second PC |
