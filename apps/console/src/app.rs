@@ -1,0 +1,95 @@
+//! Connects the windows to the console core.
+//!
+//! Everything here runs on the interface thread. Work that takes time runs on
+//! the async runtime and comes back through the [`Mailbox`].
+
+use std::{
+    cell::{Cell, RefCell},
+    collections::{HashMap, HashSet},
+    net::{Ipv6Addr, SocketAddr},
+    path::{Path, PathBuf},
+    rc::{Rc, Weak},
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
+
+use jiff::{Timestamp, tz::TimeZone};
+use rw_console::{
+    Colours, ConsoleEvent, ConsoleHandle, LinkState, LoggedAction, Outcome, Place, ViewSettings,
+};
+use rw_link::discover::{self, FoundPc};
+use rw_proto::{
+    Command, LookCommand, MonitorChoice, PublicKey, Reply, Role, StreamId, WallOptions,
+};
+use rw_student::DEFAULT_PORT;
+use slint::{
+    ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel,
+    language::ColorScheme,
+};
+use tokio::{runtime::Handle, sync::mpsc::UnboundedReceiver};
+
+use crate::{
+    look::Look,
+    pictures::{CLOSE_UP, Pictures, Signals, WALL},
+    room::{Area, Filter, Metrics, Room, parse_group},
+    ui::{
+        DeskView, FoundPc as FoundView, LogRow, LookWindow, MainWindow, NeedView, SettingsView,
+        SheetKind, Theme,
+    },
+};
+
+/// Scrolling and zooming settle for this long before pictures are asked for.
+const VIEW_PAUSE: Duration = Duration::from_millis(200);
+const TOAST_TIME: Duration = Duration::from_secs(5);
+const SEARCH_TIME: Duration = Duration::from_secs(2);
+const LOG_ROWS: usize = 500;
+/// Picture widths on the board. Going up in steps means that zooming a little
+/// doesn't restart every picture.
+const PICTURE_STEPS: [u16; 6] = [160, 240, 320, 480, 720, 960];
+const DEFAULT_LISTEN_PORT: u16 = 47801;
+
+type Task = Box<dyn FnOnce(&Rc<App>) + Send>;
+
+/// Brings work from other threads to the interface thread.
+#[derive(Clone)]
+pub struct Mailbox {
+    tasks: Arc<Mutex<Vec<Task>>>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Mailbox {
+    /// `wake` is called from any thread when there is something to do. It has to
+    /// see to it that [`App::pump`] runs on the interface thread.
+    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self { tasks: Arc::default(), wake: Arc::new(wake) }
+    }
+
+    pub fn post(&self, task: impl FnOnce(&Rc<App>) + Send + 'static) {
+        let is_first = {
+            let mut tasks = self.tasks.lock().unwrap_or_else(PoisonError::into_inner);
+            tasks.push(Box::new(task));
+            tasks.len() == 1
+        };
+        if is_first {
+            (self.wake)();
+        }
+    }
+
+    /// Lets the picture threads reach the app. They only get the mailbox: if they
+    /// held the console, and the console them, neither could ever end.
+    pub fn signals(&self) -> Signals {
+        let (ready, refresh) = (self.clone(), self.clone());
+        Signals {
+            ready: Box::new(move || ready.post(|app| app.show_pictures())),
+            refresh: Box::new(move |pc, stream| {
+                refresh.post(move |app| {
+                    app.console.send(&pc, &Command::Look(LookCommand::Refresh(stream)));
+                });
+            }),
+        }
+    }
+
+    fn take(&self) -> Vec<Task> {
+        std::mem::take(&mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
