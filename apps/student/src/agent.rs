@@ -11,7 +11,7 @@ use std::{
 
 use anyhow::Context;
 use rw_student::run_agent;
-use rw_win::{session, system};
+use rw_win::{closing, session, system};
 use slint::{ComponentHandle, Timer, TimerMode, winit_030::winit::window::WindowAttributes};
 use tokio::fs::File;
 
@@ -39,6 +39,10 @@ pub fn run(practice: Practice) -> anyhow::Result<()> {
         // A message must not take the keyboard away in the middle of a word.
         .with_winit_window_attributes_hook(|window: WindowAttributes| window.with_active(false))
         .select()?;
+    // Without it, the banner could be frozen by closing every window.
+    if !closing::protect_event_loop() {
+        tracing::warn!("the event loop could not be protected");
+    }
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
