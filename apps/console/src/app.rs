@@ -551,4 +551,49 @@ impl App {
         }
         self.with_look(Look::tick);
     }
+
+    // ---- Looking closely
+
+    fn look_at_chosen(self: &Rc<Self>) {
+        let first = self.room.borrow().chosen_online().first().copied();
+        if let Some(pc) = first {
+            self.look_at(pc);
+        }
+    }
+
+    pub(crate) fn look_at(self: &Rc<Self>, pc: PublicKey) {
+        let opened = match &*self.look.borrow() {
+            Some(look) => {
+                look.go_to(self, pc);
+                None
+            }
+            None => Some(Look::open(self, pc)),
+        };
+        match opened {
+            None => {}
+            Some(Ok(look)) => *self.look.borrow_mut() = Some(look),
+            Some(Err(error)) => {
+                self.tell("The window could not be opened", &format!("The reason: {error}."));
+            }
+        }
+    }
+
+    pub(crate) fn look_at_neighbour(self: &Rc<Self>, forward: bool) {
+        let neighbour = self.look.borrow().as_ref().and_then(|look| {
+            let others = self.room.borrow().online();
+            let position = others.iter().position(|other| *other == look.pc())?;
+            let next = if forward { position + 1 } else { position.checked_sub(1)? };
+            others.get(next).copied()
+        });
+        if let Some(pc) = neighbour {
+            self.look_at(pc);
+        }
+    }
+
+    /// Does something with the close-up window if it is open.
+    pub(crate) fn with_look(&self, action: impl FnOnce(&Look)) {
+        if let Some(look) = self.look.borrow().as_ref().filter(|look| look.is_open()) {
+            action(look);
+        }
+    }
 }
