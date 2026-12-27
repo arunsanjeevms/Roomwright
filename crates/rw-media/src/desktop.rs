@@ -146,3 +146,43 @@ impl Platform for Windows {
         std::thread::sleep(time);
     }
 }
+
+/// Whether trying again is likely to help, as it is while Windows changes
+/// desktops, resolutions or drivers.
+fn is_passing(error: &Error) -> bool {
+    [
+        E_ACCESSDENIED,
+        DXGI_ERROR_ACCESS_LOST,
+        DXGI_ERROR_DEVICE_REMOVED,
+        DXGI_ERROR_DEVICE_RESET,
+        DXGI_ERROR_MODE_CHANGE_IN_PROGRESS,
+        DXGI_ERROR_SESSION_DISCONNECTED,
+    ]
+    .contains(&error.code())
+}
+
+/// While this lives, Windows tells the current thread sizes in real pixels,
+/// whatever the program's own setting is.
+struct RealPixels(DPI_AWARENESS_CONTEXT);
+
+impl RealPixels {
+    fn enter() -> Self {
+        // SAFETY: the argument is one of the constants made for this call.
+        Self(unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) })
+    }
+}
+
+impl Drop for RealPixels {
+    fn drop(&mut self) {
+        if !self.0.0.is_null() {
+            // SAFETY: this is the setting that `enter` replaced.
+            unsafe { SetThreadDpiAwarenessContext(self.0) };
+        }
+    }
+}
+
+/// Reads a name that Windows has padded with zeros.
+fn text(wide: &[u16]) -> String {
+    let end = wide.iter().position(|unit| *unit == 0).unwrap_or(wide.len());
+    String::from_utf16_lossy(&wide[..end])
+}
