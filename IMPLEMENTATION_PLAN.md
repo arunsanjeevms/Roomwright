@@ -30,3 +30,15 @@ things stand, and what was learned on the way. Features and their status are in
 - Never save or view a capture of the real desktop. Use the test pattern.
 - There is no C compiler, so every dependency must be pure Rust.
 - Memory is short. Run at most two heavy builds at once, with a few jobs each.
+
+## Building
+
+```bash
+source tools/env.sh        # Git Bash
+. .\tools\env.ps1          # PowerShell
+cargo test --workspace
+```
+
+The `env` script is needed because rustc's GNU target calls `dlltool`, and the
+copy that ships with Rust needs an assembler that doesn't. `tools/dlltool` is a
+small replacement that writes the import libraries itself.
