@@ -141,4 +141,46 @@ impl Teacher {
         let node = self.runtime.block_on(Node::start(config, identity, desk)).unwrap();
         Student { pc, node, folder }
     }
+
+    /// Lets the program run for a moment.
+    fn breathe(&self) {
+        self.app.pump();
+        self.stage.wait(Duration::from_millis(30));
+    }
+
+    fn until(&self, what: &str, check: impl Fn() -> bool) {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            self.breathe();
+            if check() {
+                return;
+            }
+            assert!(Instant::now() < end, "gave up waiting until {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn main(&self) -> Actor<'_, roomwright_console::ui::MainWindow> {
+        self.stage.on(self.app.window())
+    }
+
+    fn click(&self, name: &str) {
+        let (x, y) = centre(self.app.window(), name);
+        self.main().click(x, y);
+        self.breathe();
+    }
+
+    /// Replaces what is in a text field.
+    fn fill(&self, name: &str, text: &str) {
+        self.click(name);
+        self.main().holding(Key::Control, |actor| actor.key("a"));
+        self.main().key(Key::Delete);
+        self.main().type_text(text);
+    }
+
+    fn sees(&self, name: &str) -> bool {
+        // Drawing makes the window build whatever has just appeared.
+        self.main().picture().unwrap();
+        ElementHandle::find_by_accessible_label(self.app.window(), name).next().is_some()
+    }
 }
