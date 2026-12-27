@@ -48,3 +48,64 @@ async fn sign_in(board: &Switchboard, seed: u32) -> (Desk, JoinHandle<()>) {
     let served = tokio::spawn(async move { board.serve(from_agent, to_agent).await });
     (Desk { pc, desk: desk.await.unwrap(), agent }, served)
 }
+
+struct Desk {
+    pc: Arc<SimulatedPc>,
+    desk: rw_student::DeskHandle,
+    agent: JoinHandle<std::io::Result<()>>,
+}
+
+async fn start() -> (Teacher, Service, PublicKey) {
+    let mut teacher = Teacher::start(None).await;
+    let folder = TempDir::new().unwrap();
+    let settings = StudentSettings {
+        consoles: vec![teacher.enrolment(Role::Teacher).into()],
+        ..StudentSettings::default()
+    };
+    SettingsFile::new(folder.path().join("student.toml")).save(&settings).unwrap();
+    let config = NodeConfig {
+        name: "LAB-01".into(),
+        folder: folder.path().into(),
+        listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
+        media: Capabilities::default(),
+        dry_run: true,
+    };
+    let board = Switchboard::start();
+    let node = Node::start(config, Identity::generate().unwrap(), board.desk()).await.unwrap();
+    let key = node.public_key();
+    teacher.handle.add_by_address(node.address().to_string()).await.unwrap();
+    teacher.wait_for_link(key, LinkState::Online).await;
+    (teacher, Service { node, board, _folder: folder }, key)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn wishes_made_before_anyone_signs_in_come_true_afterwards() {
+    let (mut teacher, service, key) = start().await;
+    teacher.wait_for("nobody is signed in", |event| {
+        matches!(event, ConsoleEvent::Status { status, .. } if status.screen == ScreenState::NoUser)
+    }).await;
+    teacher.handle.set_wall(&key, Some(WALL));
+    let hold = Hold { lock_input: true, eyes_up: None };
+    teacher.handle.set_hold(&key, hold);
+    let snapshot = Command::Look(LookCommand::Snapshot(MonitorChoice::Primary));
+    let refused = teacher.handle.request(&key, snapshot.clone()).await;
+    assert_eq!(refused, Err(RequestError::Refused(Refusal::NoUser)));
+
+    let (student, served) = sign_in(&service.board, 1).await;
+    let (_, packet) = teacher.next_picture(WALL.stream).await;
+    assert!(matches!(packet.payload, MediaPayload::Picture(_)));
+    eventually("the lock holds", || student.pc.is_locked()).await;
+    assert_eq!(student.pc.scene().watching.on_wall, ["Ms Okonkwo"]);
+    let snapshot = teacher.handle.request(&key, snapshot).await;
+    assert!(matches!(snapshot, Ok(Reply::Snapshot(_))));
+
+    // Fast user switching: somebody else takes over, and the pictures go on.
+    drop(student);
+    let (next, _served) = sign_in(&service.board, 2).await;
+    eventually("the lock holds for the next one", || next.pc.is_locked()).await;
+    served.await.unwrap();
+    for _ in 0..5 {
+        teacher.next_picture(WALL.stream).await;
+    }
+    drop(service.node);
+}
