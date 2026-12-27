@@ -379,13 +379,13 @@ async fn recover(
 ) -> anyhow::Result<()> {
     let count = students.len();
     let some = count.div_ceil(10);
+    let since = Instant::now();
     for student in &mut students[..some] {
         student.process.kill()?;
         student.process.wait()?;
     }
-    let time = teacher.until("a killed PC is missed", |t, _| t.online().len() == count - some);
-    let time = time.await?;
-    note(&format!("{some} killed without warning, noticed after"), seconds(time));
+    teacher.until("a killed PC is missed", |t, _| t.online().len() == count - some).await?;
+    note(&format!("{some} killed without warning, noticed after"), seconds(since.elapsed()));
     for student in &mut students[..some] {
         // Without the enrolment file: the console has to know it by its key.
         *student = Student::start(program, folder, student.number, None, student.address)?;
