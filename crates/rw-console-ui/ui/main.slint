@@ -547,6 +547,49 @@ export component MainWindow inherits Window {
         closed => { root.close-sheet(); }
     }
 
+    if root.sheet == SheetKind.eyes-up: EyesUpSheet {
+        audience: root.audience.label;
+        initial: root.eyes-up-text;
+        start(text) => { root.eyes-up-with(text); root.close-sheet(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.write: WriteSheet {
+        audience: root.audience.label;
+        used: root.used-messages;
+        problem: root.problem;
+        send(text, keep-open, lock-input) => { root.send-message(text, keep-open, lock-input); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.ask: AskSheet {
+        audience: root.audience.label;
+        used: root.used-questions;
+        used-texts: root.used-question-texts;
+        problem: root.problem;
+        ask(question) => { root.ask-question(question); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.sent: SentSheet {
+        sent: root.opened;
+        bars: root.opened-bars;
+        answers: root.opened-answers;
+        take-away => { root.take-away(); }
+        copy-answers => { root.copy-answers(); }
+        closed => { root.open-sent(""); root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.keys: KeysSheet {
+        audience: root.audience.label;
+        saved-names: root.sequence-names;
+        saved-keys: root.sequence-keys;
+        problem: root.problem;
+        press(name, keys) => { root.press-sequence(name, keys); }
+        forget(index) => { root.forget-sequence(index); }
+        closed => { root.close-sheet(); }
+    }
+
     if root.sheet == SheetKind.message: MessageSheet {
         title: root.message-title;
         text: root.message;
