@@ -121,3 +121,63 @@ fn any_rules() -> impl Strategy<Value = RuleSet> {
         },
     )
 }
+
+proptest! {
+    #[test]
+    fn rules_come_back_unchanged(rules in any_rules()) {
+        check_both_formats(rules)?;
+    }
+
+    #[test]
+    fn answers_come_back_unchanged(sites in any_sites(), action in any_action(), text: String) {
+        check_both_formats::<BrowserLists>(sites.browser_lists())?;
+        for reason in [
+            BlockReason::Pattern(text.clone()),
+            BlockReason::Keyword(text),
+            BlockReason::Mode(sites.mode),
+        ] {
+            check_both_formats(Verdict::Blocked(reason))?;
+        }
+        for step in [
+            LimitStep::Fine { remaining: std::time::Duration::from_millis(90_500) },
+            LimitStep::Warn,
+            LimitStep::Countdown { seconds_left: 30 },
+            LimitStep::ActNow(action),
+        ] {
+            check_both_formats(step)?;
+        }
+    }
+
+    /// The latest sample is left out on purpose, so what comes back can only be
+    /// compared from the second time on.
+    #[test]
+    fn usage_comes_back_unchanged(
+        samples in prop::collection::vec((0..12, any::<bool>()), 0..40),
+        limit in any_limit(),
+    ) {
+        let (mut clock, mut timer) = (UsageClock::default(), LimitTimer::default());
+        let limit = DailyLimit { minutes: limit.minutes % 8, ..limit };
+        for (index, (day, is_active)) in samples.into_iter().enumerate() {
+            let now_ms = index as u64 * 45_000;
+            clock.record(day, now_ms, is_active);
+            timer.step(&limit, &clock, now_ms);
+        }
+        let saved = toml::to_string(&Holder { value: (&clock, &timer) }).unwrap();
+        let loaded: Holder<(UsageClock, LimitTimer)> = toml::from_str(&saved).unwrap();
+        prop_assert_eq!(loaded.value.0.used(), clock.used());
+        check_both_formats(loaded.value)?;
+    }
+
+    /// Students see no lines exactly when nothing is restricted.
+    #[test]
+    fn the_summary_and_the_rules_agree(rules in any_rules()) {
+        prop_assert_eq!(rules.summary().is_empty(), rules.is_unrestricted());
+    }
+
+    #[test]
+    fn damaged_messages_never_panic(bytes: Vec<u8>, text: String) {
+        let _ = postcard::from_bytes::<RuleSet>(&bytes);
+        let _ = postcard::from_bytes::<(UsageClock, LimitTimer)>(&bytes);
+        let _ = toml::from_str::<RuleSet>(&text);
+    }
+}
