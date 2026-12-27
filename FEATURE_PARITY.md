@@ -75,3 +75,21 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | FIL-03 | Collect files by name or pattern, sorted by PC or student | 4 | Planned | |
 | FIL-04 | Resume after a dropout; speed limit; cancel | 4 | Planned | |
 | FIL-05 | Find, then copy or delete files on student PCs | 4 | Planned | Deleting needs the Admin role |
+
+## Rules
+
+| ID | Feature | Milestone | Status | Evidence and notes |
+|---|---|---|---|---|
+| RUL-01 | Apps: allow all, block some, allow only some, block all | 5 | Planned | The logic is tested, but isn't connected to Windows yet |
+| RUL-02 | Websites: same four modes, by domain and path | 5 | Planned | The logic is tested, but isn't connected to Windows yet |
+| RUL-03 | Block pages by keyword | 5 | Planned | The logic is tested, but isn't connected to Windows yet |
+| RUL-04 | Cut internet access entirely | 5 | Planned | |
+| RUL-05 | Import and export lists | 5 | Planned | |
+| RUL-06 | Pause rules without losing them | 5 | Planned | |
+| RUL-07 | Limit USB storage, optical drives, printing, Task Manager | 5 | Planned | |
+| RUL-12 | Remove choices from the Ctrl+Alt+Del screen | 5 | Planned | Differs: Uses standard Windows policy. The shortcut itself keeps working |
+| RUL-08 | Daily time limit per student, with a warning and a 15 to 300 second countdown | 5 | Planned | The logic is tested, but isn't connected to Windows yet |
+| RUL-13 | Teacher password on the student PC to extend a time limit | 5 | Planned | |
+| RUL-09 | Rules hold after a restart and while the console is closed | 5 | Planned | |
+| RUL-10 | Shared rules or per-PC rules | 5 | Planned | The logic is tested, but isn't connected to Windows yet |
+| RUL-11 | Lesson presets and weekly schedules | 5 | Planned | Presets are our own addition. The logic is tested, but isn't connected to Windows yet |
