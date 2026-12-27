@@ -347,3 +347,37 @@ impl Console {
         released(whole).await;
     }
 }
+
+/// Waits until every task has let go of the core and it has been taken apart. The
+/// action log is then on disk and can be opened again.
+async fn released(whole: Weak<()>) {
+    let end = Instant::now() + CLOSE_LIMIT;
+    while whole.strong_count() > 0 {
+        if Instant::now() >= end {
+            tracing::warn!("something is still running after closing");
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+impl Drop for Console {
+    fn drop(&mut self) {
+        self.shared.closing.store(true, Ordering::Relaxed);
+        if let Some((_, task)) = lock(&self.shared.listening).take() {
+            task.abort();
+        }
+        for (_, task) in lock(&self.shared.dialling).drain() {
+            task.abort();
+        }
+        for (_, session) in self.shared.sessions().drain() {
+            session.close();
+        }
+    }
+}
+
+/// Acts on PCs. Cheap to clone, and safe to use from the interface thread.
+#[derive(Clone)]
+pub struct ConsoleHandle {
+    shared: Arc<Shared>,
+}
