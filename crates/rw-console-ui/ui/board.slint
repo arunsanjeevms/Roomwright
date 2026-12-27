@@ -8,3 +8,44 @@ import { DeskView } from "types.slint";
 import { DeskTile } from "desk.slint";
 
 export enum Direction { left, right, up, down, first, last }
+
+export component Board inherits Rectangle {
+    in property <[DeskView]> desks;
+    in property <bool> grid;
+    in property <bool> arranging;
+    in-out property <length> tile: 208px;
+    in property <length> smallest-tile: 92px;
+    in property <length> largest-tile: 480px;
+    // How far the plan reaches, counted in desks.
+    in property <float> plan-width: 1;
+    in property <float> plan-height: 1;
+
+    // Below this width a picture is too small to be useful.
+    out property <bool> compact: root.tile < 124px;
+    out property <length> step-x: root.tile + 14px;
+    out property <length> step-y: (root.compact ? 36px : (root.tile - 10px) * 0.625 + 45px) + 14px;
+    out property <int> columns: max(1, floor((view.visible-width - 2 * root.margin + 14px) / root.step-x));
+    out property <length> margin: 24px;
+    out property <length> head: root.grid ? 0px : 44px;
+    out property <length> visible-width: view.visible-width;
+    out property <length> visible-height: view.visible-height;
+    out property <length> scroll-x: -view.content-x;
+    out property <length> scroll-y: -view.content-y;
+
+    callback desk-pressed(id: int, control: bool, shift: bool);
+    callback desk-opened(id: int);
+    callback desk-menu(id: int, x: length, y: length);
+    callback desk-moved(id: int, dx: float, dy: float);
+    callback band-selected(left: length, top: length, right: length, bottom: length, add: bool);
+    callback key-moved(direction: Direction, extend: bool);
+    callback toggle-current;
+    callback open-current;
+    callback remove;
+    callback select-all;
+    callback select-none;
+    // Zoom by a factor, keeping the point under the pointer still.
+    callback view-changed;
+    callback fit;
+
+    forward-focus: keys;
+}
