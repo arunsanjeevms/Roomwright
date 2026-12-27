@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::{Context, bail};
 use roomwright_setup::{CONSOLE, Packed, Places, SetupError, VERSION, install};
-use rw_win::dialogs;
+use rw_win::{closing, dialogs};
 use slint::ComponentHandle;
 
 slint::include_modules!();
@@ -56,6 +56,8 @@ fn set_up(places: &Places, on_desktop: bool) -> anyhow::Result<()> {
 }
 
 fn show(places: Places) -> anyhow::Result<()> {
+    slint::BackendSelector::new().select()?;
+    closing::protect_event_loop();
     let window = SetupWindow::new()?;
     window.set_version(VERSION.into());
     window.set_installed(places.installed().unwrap_or_default().into());
