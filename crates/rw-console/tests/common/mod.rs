@@ -108,20 +108,41 @@ pub struct Student {
 
 impl Student {
     pub async fn start(seed: u32, consoles: Vec<EnrolledConsole>) -> Self {
+        Self::start_as(SimulatedPc::new(seed), seed, consoles, Capabilities::default()).await
+    }
+
+    pub async fn start_as(
+        pc: SimulatedPc,
+        seed: u32,
+        consoles: Vec<EnrolledConsole>,
+        media: Capabilities,
+    ) -> Self {
         let folder = TempDir::new().unwrap();
         SettingsFile::new(folder.path().join("student.toml"))
             .save(&StudentSettings { consoles, ..StudentSettings::default() })
             .unwrap();
-        Self::resume(folder, seed, Identity::generate().unwrap(), 0).await
+        Self::open(pc, folder, seed, Identity::generate().unwrap(), 0, media).await
     }
 
     pub async fn resume(folder: TempDir, seed: u32, identity: Identity, port: u16) -> Self {
-        let pc = Arc::new(SimulatedPc::new(seed));
+        let pc = SimulatedPc::new(seed);
+        Self::open(pc, folder, seed, identity, port, Capabilities::default()).await
+    }
+
+    async fn open(
+        pc: SimulatedPc,
+        folder: TempDir,
+        seed: u32,
+        identity: Identity,
+        port: u16,
+        media: Capabilities,
+    ) -> Self {
+        let pc = Arc::new(pc);
         let config = NodeConfig {
             name: format!("LAB-{seed:02}"),
             folder: folder.path().into(),
             listen: Some(SocketAddr::from(([127, 0, 0, 1], port))),
-            media: Capabilities::default(),
+            media,
             dry_run: true,
         };
         let desk = Desk::start(pc.clone());
