@@ -57,3 +57,50 @@ impl Token {
         mac
     }
 }
+
+impl fmt::Debug for Token {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Token(hidden)")
+    }
+}
+
+impl Serialize for Token {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&data_encoding::BASE32_NOPAD.encode(self.0.as_slice()))
+    }
+}
+
+impl<'de> Deserialize<'de> for Token {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = Zeroizing::new(String::deserialize(deserializer)?);
+        let bytes = data_encoding::BASE32_NOPAD
+            .decode(text.trim().as_bytes())
+            .map(Zeroizing::new)
+            .map_err(|_| de::Error::custom("the token is damaged"))?;
+        let bytes = bytes
+            .as_slice()
+            .try_into()
+            .map_err(|_| de::Error::custom("the token has the wrong length"))?;
+        Ok(Self(Zeroizing::new(bytes)))
+    }
+}
+
+/// What an administrator installs on a student PC so that it trusts one console.
+///
+/// The file is a secret until it expires, because anyone holding it can enrol a
+/// PC with that console.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnrolmentFile {
+    pub format: u32,
+    pub school: String,
+    /// Shown to students as the person or room that can see their screen.
+    pub console_name: String,
+    pub console_key: PublicKey,
+    pub role: Role,
+    pub token: Token,
+    /// Where to reach the console, for networks where the student PC has to be
+    /// the one that connects. Empty means it waits to be contacted.
+    #[serde(default)]
+    pub console_addresses: Vec<String>,
+    pub expires: Timestamp,
+}
