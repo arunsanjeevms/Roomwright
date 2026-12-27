@@ -45,3 +45,34 @@ pub trait Platform: Send + Sync + 'static {
     fn clipboard(&self) -> Result<String, String>;
     fn set_clipboard(&self, text: &str) -> Result<(), String>;
 }
+
+/// The way to one console.
+pub trait ConsolePort: Send + Sync + 'static {
+    fn has_room(&self) -> bool;
+    /// Returns whether the packet was accepted.
+    fn send_media(&self, packet: MediaPacket) -> bool;
+    fn send_event(&self, event: StudentEvent);
+}
+
+pub(crate) type Answering = oneshot::Sender<Result<Reply, Refusal>>;
+
+pub(crate) enum Order {
+    Attach { session: SessionId, viewer: Viewer, port: Arc<dyn ConsolePort> },
+    Detach(SessionId),
+    Run { session: SessionId, command: Command, reply: Answering },
+    Input { session: SessionId, event: InputEvent },
+    Student(StudentAction),
+}
+
+/// Sends work to a [`Desk`].
+#[derive(Clone)]
+pub struct DeskHandle {
+    pub(crate) orders: mpsc::Sender<Order>,
+    pub(crate) status: watch::Receiver<StudentStatus>,
+}
+
+impl fmt::Debug for DeskHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("DeskHandle")
+    }
+}
