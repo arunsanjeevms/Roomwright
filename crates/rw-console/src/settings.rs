@@ -123,3 +123,41 @@ impl ConsoleSettings {
             .any(|enrolment| enrolment.token.verify(binding, student, proof))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use jiff::ToSpan;
+
+    use super::*;
+
+    #[test]
+    fn only_an_unexpired_token_admits_a_new_pc() {
+        let now: Timestamp = "2026-12-27T09:00:00Z".parse().unwrap();
+        let token = Token::generate().unwrap();
+        let expires = now + 1.hour();
+        let mut settings = ConsoleSettings::default();
+        settings.enrolments.push(Enrolment { role: Role::Teacher, token: token.clone(), expires });
+
+        let (binding, pc) = ([1; 32], PublicKey([2; 32]));
+        let proof = token.prove(&binding, &pc);
+        assert!(settings.admits(&binding, &pc, &proof, now));
+        assert!(!settings.admits(&binding, &pc, &proof, expires));
+        assert!(!settings.admits(&binding, &pc, &[0; 32], now));
+        assert!(!ConsoleSettings::default().admits(&binding, &pc, &proof, now));
+    }
+
+    #[test]
+    fn a_blank_nickname_falls_back_to_the_pc_name() {
+        let mut pc = KnownPc {
+            key: PublicKey([1; 32]),
+            name: "LAB-04".into(),
+            nickname: Some("  ".into()),
+            address: None,
+            group: vec![],
+            place: None,
+        };
+        assert_eq!(pc.label(), "LAB-04");
+        pc.nickname = Some("Window seat".into());
+        assert_eq!(pc.label(), "Window seat");
+    }
+}
