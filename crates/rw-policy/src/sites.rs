@@ -448,4 +448,44 @@ mod tests {
             assert_eq!(site(text).to_string(), spelling, "{text:?}");
         }
     }
+
+    #[test]
+    fn unusable_patterns_are_refused() {
+        use SitePatternError::*;
+        for (text, error) in [
+            ("", Empty),
+            ("   ", Empty),
+            ("hello world", NotASite),
+            ("example..com", NotASite),
+            (".example.com", NotASite),
+            ("-.com", NotASite),
+            ("exa$mple.com", NotASite),
+            ("kid@example.com", NotASite),
+            ("https://", NotASite),
+            ("/games", NotASite),
+            ("https:///games", NotASite),
+            ("1.2.3", NotASite),
+            ("300.1.1.1", NotASite),
+            ("0x7f.0.0.1", NotASite),
+            ("example.com:0", Port),
+            ("example.com:99999", Port),
+            ("example.com:http", Port),
+            ("*", Wildcard),
+            ("www.*.com", Wildcard),
+            ("*example.com", Wildcard),
+            ("example.com/*/x", Wildcard),
+            ("example.com/watch?v=1", HasQuery),
+            ("example.com/#/games", HasQuery),
+            ("ftp://example.com", Scheme("ftp".to_owned())),
+            ("chrome://settings", Scheme("chrome".to_owned())),
+            ("com", TooBroad("com".to_owned())),
+            ("*.com", TooBroad("com".to_owned())),
+            ("co.uk", TooBroad("co.uk".to_owned())),
+            ("https://com.au/", TooBroad("com.au".to_owned())),
+        ] {
+            assert_eq!(SitePattern::parse(text), Err(error), "{text:?}");
+        }
+        assert_eq!(SitePattern::parse(&format!("{}.com", "a".repeat(64))), Err(NotASite));
+        assert_eq!(SitePattern::parse(&format!("{}com", "a.".repeat(130))), Err(NotASite));
+    }
 }
