@@ -874,4 +874,49 @@ impl App {
             }
         });
     }
+
+    fn show_found(&self, found: &[FoundPc]) {
+        let settings = self.console.settings();
+        let is_new = |pc: &&FoundPc| {
+            let address = pc.address.to_string();
+            !settings.pcs.iter().any(|known| known.address.as_ref() == Some(&address))
+        };
+        let new: Vec<FoundView> = found
+            .iter()
+            .filter(is_new)
+            .map(|pc| FoundView {
+                name: pc.name.as_str().into(),
+                address: pc.address.to_string().into(),
+            })
+            .collect();
+        if new.is_empty() {
+            self.window.set_problem(
+                "No other PCs answered. Only PCs that have your enrolment file do. They must be \
+                 switched on, and on the same network unless you type their address."
+                    .into(),
+            );
+        }
+        self.window.set_found(list(new));
+    }
+
+    // ---- Helpers
+
+    /// Runs `work` on the async runtime and `then` back on this thread.
+    fn run<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = T> + Send + 'static,
+        then: impl FnOnce(&Rc<Self>, T) + Send + 'static,
+    ) {
+        let mailbox = self.mailbox.clone();
+        self.runtime.spawn(async move {
+            let result = work.await;
+            mailbox.post(move |app| then(app, result));
+        });
+    }
+
+    fn change_settings(&self, change: impl FnOnce(&mut rw_console::ConsoleSettings)) {
+        if let Err(error) = self.console.change_settings(change) {
+            self.not_saved(&error);
+        }
+    }
 }
