@@ -95,3 +95,48 @@ fn shift_covers_a_run_of_desks_in_the_grid() {
     room.press(key(3), false, true, false, &at);
     assert_eq!(room.chosen(), [key(3), key(4), key(5), key(6)]);
 }
+
+#[test]
+fn a_menu_keeps_the_choice_it_was_opened_on() {
+    let mut room = room();
+    room.choose_inside(
+        Area { left: 0.0, top: 0.0, right: 440.0, bottom: 200.0 },
+        false,
+        &metrics(false),
+    );
+    assert_eq!(room.chosen(), [key(1), key(2)]);
+    room.choose_for_menu(key(2));
+    assert_eq!(room.chosen(), [key(1), key(2)]);
+    room.choose_for_menu(key(9));
+    assert_eq!(room.chosen(), [key(9)]);
+}
+
+#[test]
+fn a_hidden_desk_is_never_left_chosen() {
+    let mut room = room();
+    room.choose_all();
+    assert_eq!(room.chosen().len(), 9);
+    room.set_filter(Filter { search: "lab-4".into(), ..Filter::default() });
+    assert_eq!(room.chosen(), [key(4)]);
+    room.set_filter(Filter::default());
+    assert_eq!(room.chosen(), [key(4)]);
+}
+
+#[test]
+fn filters_combine_and_a_group_includes_the_groups_inside_it() {
+    let mut room = room();
+    go_online(&mut room, 2);
+    go_online(&mut room, 7);
+    room.set_filter(Filter { group: Some(vec!["Year 8".into()]), ..Filter::default() });
+    assert_eq!(names(&room).len(), 9);
+    let set_1 = Some(vec!["Year 8".to_owned(), "Set 1".to_owned()]);
+    room.set_filter(Filter { group: set_1.clone(), ..Filter::default() });
+    assert_eq!(names(&room), ["LAB-1", "LAB-2", "LAB-3"]);
+    room.set_filter(Filter { group: set_1, only_connected: true, ..Filter::default() });
+    assert_eq!(names(&room), ["LAB-2"]);
+
+    // Someone who drops out leaves an "only connected" view at once.
+    let event = ConsoleEvent::Link { pc: key(2), state: LinkState::Offline };
+    assert!(room.apply(&event, at("2026-12-27T10:05:00Z")));
+    assert!(names(&room).is_empty());
+}
