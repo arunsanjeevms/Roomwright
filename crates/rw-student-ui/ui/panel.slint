@@ -1,0 +1,13 @@
+// Opens from the tray icon: who can see this PC, and the hand-up button.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Fine, Heading, Glyph, Rule, PushButton, Tone } from "@rw/controls.slint";
+
+export struct ViewerRow {
+    name: string,
+    note: string,
+    // Is doing more than showing this screen among the others.
+    active: bool,
+}
