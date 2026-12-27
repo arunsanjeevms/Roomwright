@@ -682,4 +682,45 @@ mod tests {
         policy.mode = ListMode::BlockAll;
         assert_eq!(policy.browser_lists().dropped, 0);
     }
+
+    /// One entry as Chromium reads it, for the kinds of entry we write. Follows
+    /// `FilterToComponents` and `FilterTakesPrecedence` in its source.
+    struct Filter {
+        allow: bool,
+        host: String,
+        port: Option<u16>,
+        path: String,
+    }
+
+    impl Filter {
+        fn read(text: &str, allow: bool) -> Self {
+            let (authority, path) = text.split_at(text.find('/').unwrap_or(text.len()));
+            let (host, port) = match authority.rsplit_once(':') {
+                Some((host, port)) => (host, Some(port.parse().unwrap())),
+                None => (authority, None),
+            };
+            let host = if host == "*" { String::new() } else { host.to_owned() };
+            Self { allow, host, port, path: path.to_owned() }
+        }
+
+        fn matches(&self, url: &Url) -> bool {
+            let host = url.host_str().unwrap();
+            (self.host.is_empty() || format!(".{host}").ends_with(&format!(".{}", self.host)))
+                && self.port.is_none_or(|port| url.port_or_known_default() == Some(port))
+                && url.path().starts_with(&self.path)
+        }
+    }
+
+    fn blocked_in_browser(lists: &BrowserLists, url: &str) -> bool {
+        let url = Url::parse(url).unwrap();
+        let read = |list: &[String], allow| -> Vec<_> {
+            list.iter().map(|text| Filter::read(text, allow)).collect()
+        };
+        read(&lists.block, false)
+            .into_iter()
+            .chain(read(&lists.allow, true))
+            .filter(|filter| filter.matches(&url))
+            .max_by_key(|filter| (filter.host.len(), filter.path.len(), filter.allow))
+            .is_some_and(|filter| !filter.allow)
+    }
 }
