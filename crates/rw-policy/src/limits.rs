@@ -144,3 +144,52 @@ impl UsageClock {
         }
     }
 }
+
+/// What to do right now about a daily limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LimitStep {
+    /// Nothing.
+    Fine { remaining: Duration },
+    /// Show the limit's warning.
+    Warn,
+    /// Show how long is left to save work. It stays at zero after the action, for
+    /// as long as the student is still there.
+    Countdown { seconds_left: u32 },
+    /// Do this now. It isn't asked for a second time unless the student comes back
+    /// later.
+    ActNow(LimitAction),
+}
+
+/// How much time is left when the warning is shown.
+pub const WARNING_LEAD: Duration = Duration::from_secs(5 * 60);
+
+/// The most time people get who come back after their time was up.
+const RETURN_COUNTDOWN_MS: u64 = 30_000;
+
+/// Turns a limit and the time used into what to do now, one step after another.
+///
+/// Save it together with the [`UsageClock`]. Otherwise everyone who signs in again
+/// after their time was up gets another full countdown.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LimitTimer {
+    phase: Phase,
+    /// How much time was left when the warning was last shown.
+    warned_at: Option<Duration>,
+    #[serde(skip)]
+    last_ms: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Phase {
+    #[default]
+    InTime,
+    CountingDown {
+        left_ms: u64,
+    },
+    Acted {
+        /// Whether the student has left the PC since.
+        away: bool,
+    },
+}
