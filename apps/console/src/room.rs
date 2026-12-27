@@ -694,6 +694,7 @@ fn about(desk: &Desk) -> Vec<FactView> {
         if status.idle_seconds >= IDLE_AFTER {
             add("Idle for", minutes(i64::from(status.idle_seconds)));
         }
+        add("Helped by", status.controlled_by.clone().unwrap_or_default());
         let screens: Vec<String> =
             status.monitors.iter().map(|m| format!("{} × {}", m.width, m.height)).collect();
         add("Screens", screens.join(", "));
