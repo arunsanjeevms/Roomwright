@@ -271,6 +271,7 @@ pub(crate) async fn serve(
     shared.ask_for_wall(&key, false);
     shared.ask_for_hold(&key, false);
     shared.ask_for_letters(&key);
+    shared.ask_for_share(&key);
 
     while let Some((_, bytes)) = receiver.recv().await {
         match decode(&bytes) {
@@ -279,7 +280,11 @@ pub(crate) async fn serve(
                     let _ = waiting.send(result);
                 }
             }
-            Ok(ToConsole::Media(packet)) => (shared.media)(key, connection, packet),
+            Ok(ToConsole::Media(packet)) => {
+                if let Some(packet) = shared.pass_on(&key, packet) {
+                    (shared.media)(key, connection, packet);
+                }
+            }
             Ok(ToConsole::Event(StudentEvent::Status(status))) => {
                 shared.emit(ConsoleEvent::Status { pc: key, status });
             }
@@ -291,6 +296,9 @@ pub(crate) async fn serve(
             }
             Ok(ToConsole::Event(StudentEvent::Answered { id, answer })) => {
                 shared.emit(ConsoleEvent::Answered { pc: key, id, answer });
+            }
+            Ok(ToConsole::Event(StudentEvent::Share(event))) => {
+                shared.heard_about_share(&key, event);
             }
             Ok(ToConsole::Hello(_) | ToConsole::Pong(_)) => {}
             Err(error) => tracing::warn!(%error, "ignored a message that could not be read"),
@@ -306,6 +314,7 @@ pub(crate) async fn serve(
         }
         current
     };
+    shared.left_share(&key, connection, was_current);
     if was_current {
         shared.emit(ConsoleEvent::Link { pc: key, state: LinkState::Offline, connection });
     }
