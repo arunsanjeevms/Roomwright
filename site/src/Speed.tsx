@@ -7,10 +7,14 @@ import { measured, release } from "./measured";
 
 const PCS = Array.from({ length: 30 }, (_, index) => index);
 
+/** The replay is this much slower. Otherwise there would be nothing to see. */
+const SLOWER = 20;
+
 const events = [
-  { name: "Lock every keyboard", seconds: measured.lock, tone: "orange" },
-  { name: "Ask everyone a question", seconds: measured.question, tone: "blue" },
-  { name: "Connect the whole lab", seconds: measured.connect, tone: "green" },
+  { name: "Lock every PC", ms: measured.lock, tone: "orange" },
+  { name: "Ask everyone a question", ms: measured.question, tone: "blue" },
+  { name: "See every screen", ms: measured.pictures, tone: "green" },
+  { name: "Connect the whole lab", ms: measured.connect, tone: "green" },
 ] as const;
 
 const facts: [title: string, text: string][] = [
@@ -50,10 +54,10 @@ export function Speed() {
   return (
     <section className="speed" aria-labelledby="speed-title">
       <div className="heading">
-        <h2 id="speed-title">Thirty keyboards locked in {measured.lock.toFixed(2)} seconds</h2>
+        <h2 id="speed-title">Thirty PCs locked in {measured.lock} milliseconds</h2>
         <p>
           Roomwright is written completely in Rust, and it is quick. Press a button to replay what
-          we measured, at the speed we measured it.
+          we measured, slowed down {SLOWER} times so that you can see it happen.
         </p>
       </div>
       <div className="replay" ref={ref}>
@@ -61,7 +65,7 @@ export function Speed() {
           className={`cells tone-${event.tone}`}
           data-on={on}
           aria-hidden="true"
-          style={{ "--total": `${event.seconds * 1000}ms` } as CSSProperties}
+          style={{ "--total": `${event.ms * SLOWER}ms` } as CSSProperties}
         >
           {PCS.map((pc) => (
             <i key={pc} style={{ "--at": (pc * 7) % PCS.length } as CSSProperties} />
@@ -69,7 +73,7 @@ export function Speed() {
         </div>
         <div className="replay-side">
           <p className="stopwatch">
-            {event.seconds.toFixed(2)} <span>seconds for all 30</span>
+            {event.ms} <span>milliseconds for all 30</span>
           </p>
           <div className="replay-buttons" role="group" aria-label="What to replay">
             {events.map(({ name }, index) => (
@@ -97,8 +101,8 @@ export function Speed() {
       </dl>
       <p className="fine">
         Measured on {measured.date} with version {release.version}: one console and 30 student
-        programs with made-up screens, all on one {measured.machine}. A real network adds its own
-        delay, and drawing the console’s windows isn’t included. Run it yourself with{" "}
+        programs with made-up screens and keyboards, all on one {measured.machine}. A real network
+        adds its own delay, and drawing the console’s windows isn’t included. Run it yourself with{" "}
         <code>cargo run --release -p xtask -- e2e --students 30 --release</code>, or{" "}
         <a href={`${REPOSITORY}/blob/main/xtask/src/e2e.rs`}>read how it measures</a>.
       </p>
