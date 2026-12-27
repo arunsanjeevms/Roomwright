@@ -11,3 +11,21 @@ export struct ViewerRow {
     // Is doing more than showing this screen among the others.
     active: bool,
 }
+
+export component PanelWindow inherits Window {
+    in property <[ViewerRow]> viewers;
+    in property <string> pc-name;
+    in property <bool> hand-up;
+    in property <string> version;
+    callback hand-changed(up: bool);
+
+    title: @tr("Roomwright on this PC");
+    icon: Icons.mark;
+    preferred-width: 400px;
+    preferred-height: 440px;
+    min-width: 340px;
+    min-height: 320px;
+    background: Theme.board;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+}
