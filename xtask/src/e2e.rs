@@ -31,6 +31,8 @@ use tokio::{sync::mpsc, time::timeout};
 use crate::{build, root};
 
 const PATIENCE: Duration = Duration::from_secs(60);
+/// How often something short is timed.
+const ROUNDS: u64 = 21;
 
 #[derive(clap::Args)]
 pub struct Options {
@@ -304,49 +306,67 @@ async fn hold_and_talk(
     everyone: &[PublicKey],
     note: &mut impl FnMut(&str, String),
 ) -> anyhow::Result<()> {
-    for (hold, what) in [
-        (
-            Hold { lock_input: true, eyes_up: Some("Look at me".into()) },
-            "Everyone locked with eyes up after",
-        ),
-        (Hold::default(), "Everyone released after"),
+    let held = Hold { lock_input: true, eyes_up: Some("Look at me".into()) };
+    let (mut locked, mut released, mut asked) = (Vec::new(), Vec::new(), Vec::new());
+    for round in 1..=ROUNDS {
+        locked.push(teacher.hold(everyone, held.clone()).await?);
+        released.push(teacher.hold(everyone, Hold::default()).await?);
+        asked.push(teacher.ask(everyone, MessageId(round)).await?);
+    }
+    for (what, mut times) in [
+        ("Everyone locked with eyes up after", locked),
+        ("Everyone released after", released),
+        ("A question delivered to everyone after", asked),
     ] {
+        times.sort();
+        let middle = seconds(times[times.len() / 2]);
+        note(what, format!("{middle} (the middle one of {ROUNDS})"));
+    }
+    Ok(())
+}
+
+impl Teacher {
+    /// How long it takes from the click until every PC has said that it is done.
+    async fn hold(&mut self, everyone: &[PublicKey], hold: Hold) -> anyhow::Result<Duration> {
+        let since = Instant::now();
         let wanted = !hold.is_nothing();
         for pc in everyone {
-            teacher.handle.set_hold(pc, hold.clone());
+            self.handle.set_hold(pc, hold.clone());
         }
         let mut done = HashSet::new();
-        let time = teacher
-            .until(what, |_, event| {
-                if let Some(ConsoleEvent::Status { pc, status }) = event
-                    && status.locked == wanted
-                    && status.eyes_up == wanted
-                {
-                    done.insert(*pc);
-                }
-                done.len() == everyone.len()
-            })
-            .await?;
-        note(what, seconds(time));
+        self.until("everyone is locked or released", |_, event| {
+            if let Some(ConsoleEvent::Status { pc, status }) = event
+                && status.locked == wanted
+                && status.eyes_up == wanted
+            {
+                done.insert(*pc);
+            }
+            done.len() == everyone.len()
+        })
+        .await?;
+        Ok(since.elapsed())
     }
-    let since = Instant::now();
-    let kind = LetterKind::Question {
-        choices: vec!["Yes".into(), "No".into()],
-        several: false,
-        own_words: false,
-    };
-    let letter = Letter { id: MessageId(1), text: "Are you ready?".into(), kind };
-    let asking = everyone.iter().map(|pc| {
-        let (handle, pc, letter) = (teacher.handle.clone(), *pc, letter.clone());
-        tokio::spawn(
-            async move { handle.request(&pc, Command::Talk(TalkCommand::Send(letter))).await },
-        )
-    });
-    for asked in asking.collect::<Vec<_>>() {
-        asked.await??;
+
+    /// How long it takes until a question is on every screen.
+    async fn ask(&self, everyone: &[PublicKey], id: MessageId) -> anyhow::Result<Duration> {
+        let choices = vec!["Yes".into(), "No".into()];
+        let kind = LetterKind::Question { choices, several: false, own_words: false };
+        let letter = Letter { id, text: "Are you ready?".into(), kind };
+        let since = Instant::now();
+        let asking = everyone.iter().map(|pc| {
+            let (handle, pc, letter) = (self.handle.clone(), *pc, letter.clone());
+            let command = Command::Talk(TalkCommand::Send(letter));
+            tokio::spawn(async move { handle.request(&pc, command).await })
+        });
+        for asked in asking.collect::<Vec<_>>() {
+            asked.await??;
+        }
+        let time = since.elapsed();
+        for pc in everyone {
+            self.handle.request(pc, Command::Talk(TalkCommand::Withdraw(id))).await?;
+        }
+        Ok(time)
     }
-    note("A question delivered to everyone after", seconds(since.elapsed()));
-    Ok(())
 }
 
 /// Kills some students without warning and starts them again.
@@ -398,7 +418,10 @@ async fn refuse_strangers(
 }
 
 fn seconds(time: Duration) -> String {
-    format!("{:.2} s", time.as_secs_f64())
+    match time.as_secs_f64() {
+        short if short < 0.1 => format!("{:.1} ms", short * 1000.0),
+        long => format!("{long:.2} s"),
+    }
 }
 
 fn megabytes(bytes: u64) -> String {
