@@ -595,3 +595,46 @@ async fn dial(
     let secured = rw_link::connect(stream, &shared.identity, expected).await?;
     Ok(session::serve(shared, secured, Some(address.to_owned()), proven).await)
 }
+
+async fn dial_forever(shared: Arc<Shared>, key: PublicKey) {
+    let mut backoff = Backoff::default();
+    loop {
+        let current = shared.sessions().get(&key).cloned();
+        if let Some(session) = current {
+            session.closed().await;
+        }
+        let Some(address) = shared.settings().pc(&key).and_then(|pc| pc.address.clone()) else {
+            return;
+        };
+        match dial(&shared, &address, Some(&key), || {}).await {
+            Ok(true) => backoff.reset(),
+            Ok(false) => {}
+            Err(error) => tracing::debug!(%error, address, "PC not reachable"),
+        }
+        tokio::time::sleep(backoff.next_delay()).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_connection_that_finishes_late_cannot_reopen_a_closed_console() {
+        let folder = tempfile::TempDir::new().unwrap();
+        let config = ConsoleConfig { folder: folder.path().into(), listen: None };
+        let identity = Identity::generate().unwrap();
+        let (console, _events) =
+            Console::start(config, identity, Arc::new(|_, _| ())).await.unwrap();
+        let shared = Arc::clone(&console.shared);
+        let key = PublicKey([1; 32]);
+        shared.remember(key, "LAB-01", Some("127.0.0.1:9".into())).unwrap();
+
+        shared.keep_dialling(key);
+        assert_eq!(lock(&shared.dialling).len(), 1);
+        drop(console);
+        // This is what a session does right after it has announced its PC.
+        shared.keep_dialling(key);
+        assert!(lock(&shared.dialling).is_empty());
+    }
+}
