@@ -208,4 +208,28 @@ export component DeskTile inherits Rectangle {
     }
 
     if root.desk.current && root.keyboard: FocusRing { }
+
+    touch := TouchArea {
+        mouse-cursor: root.arranging ? (self.pressed ? grabbing : grab) : default;
+        double-clicked => {
+            if (!root.arranging) { root.opened(); }
+        }
+        moved => {
+            if (root.arranging && self.pressed) {
+                root.dragged(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+            }
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                if (event.button == PointerEventButton.left) {
+                    root.pressed(event.modifiers.control, event.modifiers.shift);
+                } else if (event.button == PointerEventButton.right) {
+                    root.menu(self.mouse-x, self.mouse-y);
+                }
+            } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left && root.arranging) {
+                root.dropped(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+            }
+        }
+        scroll-event(event) => { return root.wheel(event); }
+    }
 }
