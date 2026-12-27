@@ -108,3 +108,11 @@ privacy rules where you are.
 
 If you find a security problem, please don't describe it in public. Open an issue
 that only asks for a private way to report one.
+
+## Licence
+
+Roomwright is free software under the
+[GNU General Public License, version 3 or later](LICENSE). The windows are made with
+[Slint](https://slint.dev). The lettering is
+[Atkinson Hyperlegible Next](crates/rw-ui/ui/fonts/OFL.txt), under the SIL Open Font
+License.
