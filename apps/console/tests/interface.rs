@@ -628,9 +628,13 @@ fn a_message_can_stay_until_it_is_taken_away() {
     assert!(!students[0].letters()[0].can_close);
     assert_eq!(window.get_attention(), "A message stays open");
 
-    // It outlives a dropout.
+    // It outlives a dropout, which holds nobody up.
+    for student in &students {
+        student.pc.forget_shown();
+    }
     teacher.handle().reconnect();
-    teacher.until("the keyboards work meanwhile", || held() == 0);
+    let was_free = |student: &Student| student.pc.has_shown(|scene| scene.locked_by.is_none());
+    teacher.until("the keyboards work meanwhile", || students.iter().all(was_free));
     teacher.until("both are held again", || held() == 2);
 
     teacher.click("Test in progress");
