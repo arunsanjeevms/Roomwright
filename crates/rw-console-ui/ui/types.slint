@@ -56,6 +56,17 @@ export struct SelectionView {
     facts: [FactView],
 }
 
+// Whoever an action reaches: the chosen students who are connected, or everyone
+// shown while nobody is chosen.
+export struct AudienceView {
+    count: int,
+    // "everyone (24)", "Priya Nair" or "3 students".
+    label: string,
+    eyes-up: bool,
+    locked: bool,
+    hands: int,
+}
+
 export global States {
     pure public function icon(state: DeskState) -> image {
         if (state == DeskState.live) { return Icons.look; }
