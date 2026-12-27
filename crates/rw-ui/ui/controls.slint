@@ -579,4 +579,48 @@ export component Segmented {
         border-radius: Theme.corner;
         background: Theme.sunken;
     }
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+
+        for option[index] in root.options: Rectangle {
+            property <bool> on: index == root.current;
+            border-radius: Theme.corner - 2px;
+            background: self.on ? Theme.panel : area.has-hover ? Theme.frame : transparent;
+            border-width: self.on ? 1px : 0px;
+            border-color: Theme.edge;
+            accessible-role: radio-button;
+            accessible-label: option;
+            accessible-checkable: true;
+            accessible-checked: self.on;
+            accessible-action-default => { root.pick(index); }
+
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 12px;
+                spacing: 6px;
+                alignment: center;
+                cross-axis-alignment: center;
+
+                if index < root.icons.length: Glyph {
+                    source: root.icons[index];
+                    size: 16px;
+                    colorize: on ? Theme.ink : Theme.soft;
+                }
+
+                Words {
+                    text: option;
+                    color: on ? Theme.ink : Theme.soft;
+                    font-weight: on ? 600 : 500;
+                }
+            }
+
+            area := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: pointer;
+                clicked => { root.pick(index); }
+            }
+        }
+    }
 }
