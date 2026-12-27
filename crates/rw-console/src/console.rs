@@ -381,3 +381,52 @@ impl Drop for Console {
 pub struct ConsoleHandle {
     shared: Arc<Shared>,
 }
+
+impl ConsoleHandle {
+    pub fn public_key(&self) -> PublicKey {
+        self.shared.identity.public()
+    }
+
+    /// A copy of the current settings.
+    pub fn settings(&self) -> ConsoleSettings {
+        self.shared.settings().clone()
+    }
+
+    pub fn change_settings<T>(
+        &self,
+        change: impl FnOnce(&mut ConsoleSettings) -> T,
+    ) -> Result<T, StoreError> {
+        self.shared.change(change)
+    }
+
+    /// Where PCs can connect to us, if listening is on.
+    pub fn listening(&self) -> Option<SocketAddr> {
+        lock(&self.shared.listening).as_ref().map(|(address, _)| *address)
+    }
+
+    /// Starts or stops listening for PCs that connect to us. If the new address
+    /// can't be opened, the old one stays in use.
+    pub fn listen_on(&self, wanted: Option<SocketAddr>) -> Result<(), ConsoleError> {
+        let mut listening = lock(&self.shared.listening);
+        if listening.as_ref().map(|(address, _)| *address) == wanted {
+            return Ok(());
+        }
+        let started = match wanted {
+            None => None,
+            Some(wanted) => {
+                let failed = |source| ConsoleError::Listen { port: wanted.port(), source };
+                let _runtime = self.shared.runtime.enter();
+                let socket = std::net::TcpListener::bind(wanted).map_err(failed)?;
+                socket.set_nonblocking(true).map_err(failed)?;
+                let listener = TcpListener::from_std(socket).map_err(failed)?;
+                let address = listener.local_addr().map_err(failed)?;
+                let task = tokio::spawn(listen(Arc::clone(&self.shared), listener));
+                Some((address, task.abort_handle()))
+            }
+        };
+        if let Some((_, old)) = std::mem::replace(&mut *listening, started) {
+            old.abort();
+        }
+        Ok(())
+    }
+}
