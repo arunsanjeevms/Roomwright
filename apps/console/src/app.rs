@@ -596,4 +596,50 @@ impl App {
             action(look);
         }
     }
+
+    /// The close-up window, if it is open.
+    pub fn look_window(&self) -> Option<LookWindow> {
+        self.look.borrow().as_ref().filter(|look| look.is_open()).map(Look::window)
+    }
+
+    pub(crate) fn save_pictures(self: &Rc<Self>, pcs: Vec<PublicKey>, monitor: MonitorChoice) {
+        if pcs.is_empty() {
+            return;
+        }
+        let folder = self.console.settings().view.picture_folder;
+        let folder = folder.unwrap_or_else(|| self.around.picture_folder.clone());
+        let now = Timestamp::now().to_zoned_datetime(self.around.zone.clone());
+        let time = now.strftime("%Y-%m-%d %H.%M.%S").to_string();
+        let named: Vec<(PublicKey, String)> = {
+            let room = self.room.borrow();
+            pcs.into_iter().map(|pc| (pc, room.label(&pc))).collect()
+        };
+        let console = self.console.clone();
+        let work = async move {
+            let saves = named.into_iter().map(|(pc, label)| {
+                let path = folder.join(format!("{} {time}.jpg", file_name(&label)));
+                let console = console.clone();
+                tokio::spawn(async move {
+                    let command = Command::Look(LookCommand::Snapshot(monitor));
+                    let result = match console.request(&pc, command).await {
+                        Ok(Reply::Snapshot(jpeg)) => {
+                            save_new(path, jpeg.into()).await.map_err(|error| error.to_string())
+                        }
+                        Ok(_) => Err("no picture came back".to_owned()),
+                        Err(error) => Err(error.to_string()),
+                    };
+                    (label, result)
+                })
+            });
+            let mut outcomes = Vec::new();
+            // They all start at once and are only collected in turn.
+            for save in saves.collect::<Vec<_>>() {
+                outcomes.extend(save.await);
+            }
+            (folder, outcomes)
+        };
+        self.run(work, |app, (folder, outcomes)| {
+            app.toast(&saved_message(&folder, &outcomes));
+        });
+    }
 }
