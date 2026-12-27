@@ -67,3 +67,32 @@ pub struct StudentWindows {
     reading: RefCell<Option<MessageId>>,
     picked: Rc<VecModel<bool>>,
 }
+
+impl StudentWindows {
+    pub fn new(
+        pc_name: &str,
+        inbox: SceneInbox,
+        placement: Box<dyn Placement>,
+        act: Box<dyn Fn(StudentAction)>,
+    ) -> Result<Rc<Self>, slint::PlatformError> {
+        let windows = Rc::new(Self {
+            act,
+            placement,
+            inbox,
+            scene: RefCell::default(),
+            on_drawn: RefCell::default(),
+            banner: BannerWindow::new()?,
+            panel: PanelWindow::new()?,
+            letter: LetterWindow::new()?,
+            covers: RefCell::default(),
+            reading: RefCell::default(),
+            picked: Rc::default(),
+        });
+        windows.panel.set_pc_name(pc_name.into());
+        windows.panel.set_version(env!("CARGO_PKG_VERSION").into());
+        windows.letter.set_picked(ModelRc::from(Rc::clone(&windows.picked)));
+        windows.connect();
+        windows.draw(&Scene::default());
+        Ok(windows)
+    }
+}
