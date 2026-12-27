@@ -546,4 +546,40 @@ impl Room {
         };
         tile.floor().clamp(SMALLEST_TILE, LARGEST_TILE)
     }
+
+    /// Every group, including the ones that only contain other groups.
+    pub fn groups(&self) -> Vec<Vec<String>> {
+        let mut groups = BTreeSet::new();
+        for desk in &self.desks {
+            for depth in 1..=desk.pc.group.len() {
+                groups.insert(desk.pc.group[..depth].to_vec());
+            }
+        }
+        groups.into_iter().collect()
+    }
+
+    pub fn count(&self) -> usize {
+        self.desks.len()
+    }
+
+    pub fn online_count(&self) -> usize {
+        self.desks.iter().filter(|desk| desk.link == LinkState::Online).count()
+    }
+
+    pub fn views(&self, zone: &TimeZone, picture: impl Fn(&PublicKey) -> Image) -> Vec<DeskView> {
+        self.shown()
+            .map(|desk| DeskView {
+                id: desk.id,
+                name: desk.pc.label().into(),
+                note: desk.note(zone).into(),
+                state: desk.state(self.paused),
+                picture: picture(&desk.pc.key),
+                x: desk.place.x,
+                y: desk.place.y,
+                selected: self.chosen.contains(&desk.pc.key),
+                current: self.current == Some(desk.pc.key),
+                hand: desk.hand.is_some(),
+            })
+            .collect()
+    }
 }
