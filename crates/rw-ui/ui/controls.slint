@@ -623,4 +623,23 @@ export component Segmented {
             }
         }
     }
+
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow || event.text == Key.UpArrow) {
+                root.pick(root.current - 1);
+                return accept;
+            }
+            if (event.text == Key.RightArrow || event.text == Key.DownArrow) {
+                root.pick(root.current + 1);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    if keys.has-focus: FocusRing { }
 }
