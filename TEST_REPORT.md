@@ -38,7 +38,22 @@ Three tests are ignored unless you ask for them:
 `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --check` found
 nothing.
 
-### Found and fixed
+### Found and fixed in 0.2.0
+
+- **A student PC that had dropped off could show its last picture as live.** A picture
+  still being decoded could arrive after the news that the connection had ended. Every
+  connection now has a number, and pictures from an ended one are thrown away. A test
+  replays such a late picture.
+- **A message that stays open could become impossible to take away** when the console
+  was restarted in the meantime. It now belongs to the connection: without its teacher,
+  the student can close it.
+- **A half-finished answer was lost** when a message that has to stay went in front of
+  the question. It now waits.
+- **The zoom buttons covered the last desk** in a full room. They moved to the bottom bar.
+- **The practice class took 2.4 seconds to fill.** Its students now arrive side by side,
+  in about 0.6 seconds.
+
+### Found and fixed in 0.1.0
 
 - **The console could run on without a window.** Ending it from outside, for example
   with `taskkill`, closed a hidden window that its event loop depends on. The program
