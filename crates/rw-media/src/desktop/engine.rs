@@ -212,4 +212,50 @@ impl<P: Platform> Engine<P> {
         }
         self.protected_until.is_some_and(|until| now < until)
     }
+
+    /// Tells the caller once, without delay. After that there is only waiting.
+    fn report_protected(&mut self, wait: Duration) -> Option<Grab> {
+        if !std::mem::replace(&mut self.told_protected, true) {
+            return Some(Grab::Blocked(ScreenState::Protected));
+        }
+        self.platform.sleep(wait.min(BLOCKED_WAIT));
+        None
+    }
+
+    fn nothing_new(&self) -> Grab {
+        let now = self.platform.now();
+        if self.protected_until.is_some_and(|until| now < until) {
+            Grab::Blocked(ScreenState::Protected)
+        } else if self.failing_since.is_some_and(|since| now - since >= TOLERANCE) {
+            Grab::Blocked(ScreenState::Unavailable)
+        } else {
+            Grab::Unchanged
+        }
+    }
+
+    fn capture(&mut self, choice: MonitorChoice, wait: Duration) -> Result<Option<Frame>, Setback> {
+        self.follow_monitors()?;
+        let chosen = self.choose(choice)?;
+        self.open(chosen.clone())?;
+        let wait = if self.has_news(choice, chosen.clone()) { Duration::ZERO } else { wait };
+        self.refresh(chosen.clone(), wait)?;
+        if !self.has_news(choice, chosen.clone()) {
+            return Ok(None);
+        }
+        Ok(Some(self.compose(chosen)?))
+    }
+
+    /// Starts over when monitors were added, removed, moved or changed size.
+    fn follow_monitors(&mut self) -> WindowsResult<()> {
+        let monitors = self.platform.monitors()?;
+        if monitors.is_empty() {
+            return Err(DXGI_ERROR_NOT_FOUND.into());
+        }
+        if !self.screens.iter().map(|screen| &screen.info).eq(&monitors) {
+            self.close();
+            let screens = monitors.into_iter().map(|info| Screen { info, open: None });
+            self.screens = screens.collect();
+        }
+        Ok(())
+    }
 }
