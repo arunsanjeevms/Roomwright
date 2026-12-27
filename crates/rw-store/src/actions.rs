@@ -206,3 +206,65 @@ fn write_all(log: &ActionLog, inbox: &mpsc::Receiver<Order>) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use jiff::ToSpan;
+
+    use super::*;
+
+    fn start() -> Timestamp {
+        "2026-12-27T09:00:00Z".parse().unwrap()
+    }
+
+    fn record(action: &str) -> ActionRecord {
+        ActionRecord {
+            actor: "Room 12".into(),
+            target: "DESK-04".into(),
+            action: action.into(),
+            detail: String::new(),
+            outcome: Outcome::Done,
+        }
+    }
+
+    fn names(found: &[LoggedAction]) -> Vec<&str> {
+        found.iter().map(|a| a.record.action.as_str()).collect()
+    }
+
+    #[test]
+    fn actions_come_back_newest_first_even_within_one_millisecond() {
+        let folder = tempfile::tempdir().unwrap();
+        let log = ActionLog::open(folder.path().join("actions.redb")).unwrap();
+        for name in ["a", "b", "c"] {
+            log.append(start(), &record(name)).unwrap();
+        }
+        log.append(start() + 1.minute(), &record("d")).unwrap();
+        let all = log.between(start(), start() + 1.hour(), 100).unwrap();
+        assert_eq!(names(&all), ["d", "c", "b", "a"]);
+        assert_eq!(names(&log.between(start(), start() + 1.hour(), 2).unwrap()), ["d", "c"]);
+        assert_eq!(names(&log.between(start(), start() + 1.minute(), 9).unwrap()), ["c", "b", "a"]);
+    }
+
+    #[test]
+    fn a_writer_keeps_everything_in_order_and_lets_go_when_dropped() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("actions.redb");
+        let writer = ActionWriter::open(&path).unwrap();
+        for number in 0..600 {
+            writer.write(start(), record(&number.to_string()));
+        }
+        let found = writer.between(start(), start() + 1.hour(), 1000).unwrap();
+        assert_eq!(found.len(), 600, "reading waits for what was just written");
+        assert!(
+            names(&found)
+                .iter()
+                .rev()
+                .eq((0..600).map(|n| n.to_string()).collect::<Vec<_>>().iter())
+        );
+
+        writer.write(start(), record("last"));
+        drop(writer);
+        let log = ActionLog::open(&path).unwrap();
+        assert_eq!(names(&log.between(start(), start() + 1.hour(), 1).unwrap()), ["last"]);
+    }
+}
