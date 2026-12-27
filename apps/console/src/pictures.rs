@@ -166,3 +166,48 @@ fn decode_all(inbox: &Receiver<Job>, ready: &Ready, signals: &Signals, max_pixel
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use rw_media::{Frame, jpeg};
+    use rw_proto::{MediaPayload, Patch};
+
+    use super::*;
+
+    const PC: PublicKey = PublicKey([1; 32]);
+    const PATIENCE: Duration = Duration::from_secs(5);
+
+    struct Rig {
+        pictures: Pictures,
+        ready: Receiver<()>,
+        refresh: Receiver<(PublicKey, StreamId)>,
+    }
+
+    impl Rig {
+        fn new() -> Self {
+            let (send_ready, ready) = mpsc::channel();
+            let (send_refresh, refresh) = mpsc::channel();
+            let pictures = Pictures::start(Signals {
+                ready: Box::new(move || {
+                    let _ = send_ready.send(());
+                }),
+                refresh: Box::new(move |pc, stream| {
+                    let _ = send_refresh.send((pc, stream));
+                }),
+            });
+            Self { pictures: pictures.unwrap(), ready, refresh }
+        }
+
+        fn send(&self, stream: StreamId, sequence: u32, payload: MediaPayload) {
+            let packet = MediaPacket { stream, sequence, width: 64, height: 32, payload };
+            (self.pictures.handler())(PC, packet);
+        }
+
+        fn next(&self) -> HashMap<Key, Shown> {
+            self.ready.recv_timeout(PATIENCE).expect("nothing arrived");
+            self.pictures.take()
+        }
+    }
+}
