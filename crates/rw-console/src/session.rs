@@ -140,4 +140,39 @@ impl Session {
         }
         result
     }
+
+    async fn wait(
+        &self,
+        id: RequestId,
+        answer: oneshot::Receiver<Result<Reply, Refusal>>,
+    ) -> Result<Reply, RequestError> {
+        let outcome = tokio::select! {
+            outcome = timeout(REPLY_LIMIT, answer) => outcome,
+            _ = self.sender.closed() => return Err(RequestError::Offline),
+        };
+        self.pending().remove(&id);
+        match outcome {
+            Err(_) => Err(RequestError::TimedOut),
+            Ok(Err(_)) => Err(RequestError::Offline),
+            Ok(Ok(result)) => result.map_err(RequestError::Refused),
+        }
+    }
+
+    fn pending(&self) -> std::sync::MutexGuard<'_, Pending> {
+        self.pending.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn record(&self, shared: &Shared, action: &str, result: &Result<Reply, RequestError>) {
+        let record = ActionRecord {
+            actor: shared.settings().display_name.clone(),
+            target: self.name.clone(),
+            action: action.to_owned(),
+            detail: String::new(),
+            outcome: match result {
+                Ok(_) => Outcome::Done,
+                Err(error) => Outcome::Refused(error.to_string()),
+            },
+        };
+        shared.log.write(Timestamp::now(), record);
+    }
 }
