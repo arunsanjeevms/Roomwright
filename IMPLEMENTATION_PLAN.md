@@ -42,3 +42,18 @@ cargo test --workspace
 The `env` script is needed because rustc's GNU target calls `dlltool`, and the
 copy that ships with Rust needs an assembler that doesn't. `tools/dlltool` is a
 small replacement that writes the import libraries itself.
+
+## Milestones
+
+| # | Build | Done when | State |
+|---|---|---|---|
+| 0 | Repository, documents, technical checks | Each check has a recorded result | In progress |
+| 1 | Protocol, rules engine, storage, enrolment, encrypted links | 30 student processes connect here, an unenrolled console is refused, dropped links recover | Done: `cargo xtask e2e --students 30` |
+| 2 | Capture, live seating plan, groups, filters, student notices | A 30-student wall runs within the performance targets | In progress |
+| 3 | Full view, remote control, input lock, eyes up, clipboard, messages, questions | Works on the second PC, including automatic unlock | |
+| 4 | Screen sharing; sending, collecting and deleting files | One share reaches many students; a broken transfer resumes | |
+| 5 | App and website rules, device limits, power, time limits, presets, schedules | Rules hold with the console closed and are gone after uninstall | |
+| 6 | Recording, reports, exports | A scheduled recording plays back; exports match the data | |
+| 7 | Several teachers, roles, roster import and export, system report, remote command line, Remote Desktop servers | One teacher holds control at a time; roles are enforced on the student PC | |
+| 8 | Voice, student-started cameras, cloud storage, shared database, event feed | Each works end to end with a test service | |
+| 9 | Installer, illustrated guide, long runs, DPI checks, performance, final documents | Install, upgrade and uninstall pass on the second PC; the guide covers every built feature | |
