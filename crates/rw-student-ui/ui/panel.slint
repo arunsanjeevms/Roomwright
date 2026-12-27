@@ -28,4 +28,75 @@ export component PanelWindow inherits Window {
     background: Theme.board;
     default-font-family: Theme.font;
     default-font-size: Theme.body;
+
+    VerticalLayout {
+        VerticalLayout {
+            vertical-stretch: 1;
+            padding: 20px;
+            padding-bottom: 14px;
+            spacing: 12px;
+
+            Heading { text: @tr("Who can see this PC"); }
+
+            if root.viewers.length == 0: Words {
+                text: @tr("Nobody right now. When a teacher connects, you will see their name here.");
+                wrap: word-wrap;
+                color: Theme.soft;
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 8px;
+
+                    for viewer in root.viewers: Rectangle {
+                        height: 58px;
+                        border-radius: Theme.corner;
+                        border-width: 1px;
+                        border-color: viewer.active ? Theme.blue : Theme.frame;
+                        background: viewer.active ? Theme.blue-wash : Theme.panel;
+                        accessible-role: list-item;
+                        accessible-label: viewer.name;
+                        accessible-description: viewer.note;
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 12px;
+                            cross-axis-alignment: center;
+                            Glyph { source: Icons.look; colorize: viewer.active ? Theme.blue : Theme.soft; }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Words { text: viewer.name; font-weight: 600; overflow: elide; }
+                                Fine { text: viewer.note; overflow: elide; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            PushButton {
+                icon: Icons.hand;
+                text: root.hand-up ? @tr("Take my hand down") : @tr("Put my hand up");
+                tone: root.hand-up ? Tone.plain : Tone.primary;
+                clicked => { root.hand-changed(!root.hand-up); }
+            }
+        }
+
+        Rule { }
+
+        Rectangle {
+            vertical-stretch: 0;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding: 10px;
+                padding-left: 20px;
+                padding-right: 20px;
+                Fine { text: root.pc-name; horizontal-stretch: 1; overflow: elide; }
+                Fine { text: @tr("Roomwright {}", root.version); }
+            }
+        }
+    }
 }
