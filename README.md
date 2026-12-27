@@ -136,8 +136,9 @@ removes Roomwright with the finished installer, and checks that nothing is left.
 | `crates/rw-win` | Everything asked of Windows, including most of the `unsafe` code |
 | `crates/rw-console`, `crates/rw-student` | What each side does, without any windows |
 | `crates/rw-ui`, `rw-console-ui`, `rw-student-ui` | The look, the icons and the windows |
-| `apps/console`, `apps/student` | The programs |
-| `xtask` | Chores such as the 30-student test |
+| `apps/console`, `apps/student`, `apps/setup` | The programs and the installer |
+| `site` | The website, made with React |
+| `xtask` | Chores such as the 30-student test and packing the installer |
 
 ## Use it responsibly
 
