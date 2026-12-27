@@ -61,7 +61,8 @@ SHA-256 checksum, so you can compare it, or you can [build it yourself](#build-i
 | Messages, questions, hand-up button | Built on the student side. The console's windows for them are next |
 | Student service, tray icon, banner and panel | Built. Needs testing on a second PC |
 | Rules engine for apps, websites, time limits and schedules | Logic done and tested. Not connected to Windows yet |
-| Screen sharing, files, power, recording, reports, installer | Planned |
+| Installer for the teacher console, with a practice class | Working. The student program joins it after its tests on a second PC |
+| Screen sharing, files, power, recording, reports | Planned |
 
 [FEATURE_PARITY.md](FEATURE_PARITY.md) lists every planned feature and its state.
 [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) has the milestones and the reasons
