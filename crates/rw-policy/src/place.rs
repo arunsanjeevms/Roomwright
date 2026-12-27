@@ -94,3 +94,43 @@ fn has_scheme(text: &str) -> bool {
     let is_word = scheme.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'+');
     is_word && !scheme.is_empty() && !is_port
 }
+
+/// Browsers put these in front of the address of a page they show in another
+/// way, which would otherwise hide where it came from.
+const WRAPPERS: [&str; 3] = ["view-source:", "blob:", "filesystem:"];
+
+fn without_wrappers(mut text: &str) -> &str {
+    while let Some(inner) = WRAPPERS.iter().find_map(|wrapper| unwrap_from(text, wrapper)) {
+        text = inner;
+    }
+    text
+}
+
+fn unwrap_from<'a>(text: &'a str, wrapper: &str) -> Option<&'a str> {
+    let (front, inner) = text.split_at_checked(wrapper.len())?;
+    front.eq_ignore_ascii_case(wrapper).then_some(inner)
+}
+
+fn is_empty_tab(url: &Url) -> bool {
+    let name = url.host_str().unwrap_or(url.path());
+    ["blank", "home", "newtab", "new-tab-page", "new-tab-page-third-party"].contains(&name)
+}
+
+/// One spelling for each host: no dot at the end, and no IPv4 address written
+/// as an IPv6 one.
+fn plain_host(host: Host<&str>) -> Host<String> {
+    match host {
+        Host::Domain(name) => Host::Domain(name.trim_end_matches('.').to_owned()),
+        Host::Ipv4(ip) => Host::Ipv4(ip),
+        Host::Ipv6(ip) => ip.to_ipv4_mapped().map_or(Host::Ipv6(ip), Host::Ipv4),
+    }
+}
+
+fn host_covers(site: &Host<String>, host: &Host<String>) -> bool {
+    match (site, host) {
+        (Host::Domain(site), Host::Domain(host)) => host
+            .strip_suffix(site.as_str())
+            .is_some_and(|front| front.is_empty() || front.ends_with('.')),
+        _ => site == host,
+    }
+}
