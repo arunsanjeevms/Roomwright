@@ -225,4 +225,34 @@ mod tests {
         }
         assert!(decode_sized(&jpeg, (2, 2), &mut pixels).is_err());
     }
+
+    proptest! {
+        #[test]
+        fn arbitrary_bytes_never_panic(bytes in prop::collection::vec(any::<u8>(), 0..2048)) {
+            let _ = decode(&bytes, 1 << 16);
+        }
+
+        /// Damaged pictures reach far deeper into the decoder than random bytes.
+        #[test]
+        fn damaged_pictures_never_panic(
+            size in (1u32..80, 1u32..80),
+            quality in 1u8..=100,
+            damage in prop::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 1..12),
+            keep in any::<prop::sample::Index>(),
+            cut in any::<bool>(),
+        ) {
+            let mut jpeg = encode(&sample(size.0, size.1), quality).unwrap().to_vec();
+            for (place, value) in damage {
+                let place = place.index(jpeg.len());
+                jpeg[place] = value;
+            }
+            if cut {
+                jpeg.truncate(keep.index(jpeg.len()));
+            }
+            if let Ok(frame) = decode(&jpeg, 1 << 16) {
+                prop_assert!(frame.check().is_ok());
+                prop_assert!(frame.area().pixels() <= 1 << 16);
+            }
+        }
+    }
 }
