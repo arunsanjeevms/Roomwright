@@ -440,12 +440,22 @@ export component MainWindow inherits Window {
             if root.side-panel: SidePanel {
                 horizontal-stretch: 0;
                 selection: root.selection;
+                audience: root.audience;
                 needs: root.needs;
+                sent: root.sent-list;
                 class-title: root.class-title;
                 class-subtitle: root.class-subtitle;
                 need-chosen(id) => { root.need-chosen(id); }
-                clear => { root.select-none(); }
+                clear => { root.select-none(); board.focus(); }
+                toggle-eyes-up => { root.toggle-eyes-up(); }
+                toggle-lock => { root.toggle-lock(); }
+                write => { root.open(SheetKind.write); }
+                ask => { root.open(SheetKind.ask); }
+                // The button goes away, and mustn't take the keyboard with it.
+                lower-hands => { root.lower-hands(); board.focus(); }
+                open-sent(id) => { root.open-sent(id); }
                 look => { root.look(); }
+                take-control => { root.take-control(); }
                 save-picture => { root.save-picture(); }
                 rename => { root.open(SheetKind.rename); }
                 regroup => { root.open(SheetKind.regroup); }
