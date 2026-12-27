@@ -30,3 +30,68 @@ pub struct Teacher {
     pub pictures: mpsc::UnboundedReceiver<(PublicKey, MediaPacket)>,
     pub folder: TempDir,
 }
+
+impl Teacher {
+    pub async fn start(listen: Option<SocketAddr>) -> Self {
+        Self::start_as("Ms Okonkwo", listen).await
+    }
+
+    pub async fn start_as(name: &str, listen: Option<SocketAddr>) -> Self {
+        let folder = TempDir::new().unwrap();
+        SettingsFile::new(folder.path().join("console.toml"))
+            .save(&ConsoleSettings {
+                school: "Hill Road".into(),
+                display_name: name.into(),
+                ..ConsoleSettings::default()
+            })
+            .unwrap();
+        Self::resume(folder, Identity::generate().unwrap(), listen).await
+    }
+
+    pub async fn resume(folder: TempDir, identity: Identity, listen: Option<SocketAddr>) -> Self {
+        let (send, pictures) = mpsc::unbounded_channel();
+        let config = ConsoleConfig { folder: folder.path().into(), listen };
+        let media = Arc::new(move |pc, packet| drop(send.send((pc, packet))));
+        let (console, events) = Console::start(config, identity, media).await.unwrap();
+        let handle = console.handle();
+        Self { console, handle, events, pictures, folder }
+    }
+
+    pub fn enrolment(&self, role: Role) -> EnrolmentFile {
+        self.handle.create_enrolment(role, 1, vec![]).unwrap()
+    }
+
+    /// Waits for one particular event and ignores the others.
+    pub async fn wait_for(
+        &mut self,
+        what: &str,
+        check: impl Fn(&ConsoleEvent) -> bool,
+    ) -> ConsoleEvent {
+        let search = async {
+            loop {
+                let event = self.events.recv().await.expect("the console stopped");
+                if check(&event) {
+                    return event;
+                }
+            }
+        };
+        timeout(PATIENCE, search).await.unwrap_or_else(|_| panic!("gave up waiting for {what}"))
+    }
+
+    pub async fn wait_for_link(&mut self, pc: PublicKey, wanted: LinkState) {
+        let is_it = |event: &ConsoleEvent| *event == ConsoleEvent::Link { pc, state: wanted };
+        self.wait_for(&format!("{wanted:?}"), is_it).await;
+    }
+
+    pub async fn next_picture(&mut self, stream: StreamId) -> (PublicKey, MediaPacket) {
+        let search = async {
+            loop {
+                let (pc, packet) = self.pictures.recv().await.expect("the console stopped");
+                if packet.stream == stream {
+                    return (pc, packet);
+                }
+            }
+        };
+        timeout(PATIENCE, search).await.expect("gave up waiting for a picture")
+    }
+}
