@@ -181,3 +181,20 @@ pub enum OnBlock {
     Redirect(String),
     CloseTab,
 }
+
+impl Default for OnBlock {
+    fn default() -> Self {
+        Self::ShowNotice("This website isn't available right now.".to_owned())
+    }
+}
+
+/// Which websites are allowed.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SitePolicy {
+    pub mode: ListMode,
+    pub patterns: Vec<SitePattern>,
+    /// Pages with one of these in their title are blocked in every mode.
+    pub keywords: Vec<String>,
+    pub on_block: OnBlock,
+}
