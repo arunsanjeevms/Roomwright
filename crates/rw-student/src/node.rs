@@ -113,3 +113,54 @@ pub struct Node {
     address: SocketAddr,
     tasks: JoinSet<()>,
 }
+
+impl Node {
+    pub async fn start(
+        config: NodeConfig,
+        identity: Identity,
+        desk: DeskHandle,
+    ) -> Result<Self, NodeError> {
+        let file = SettingsFile::new(config.folder.join("student.toml"));
+        let settings: StudentSettings = file.load()?.value;
+        let log = ActionWriter::open(config.folder.join("actions.redb"))?;
+
+        let wanted =
+            config.listen.unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], settings.port)));
+        let failed = |source| NodeError::Listen { port: wanted.port(), source };
+        let listener = TcpListener::bind(wanted).await.map_err(failed)?;
+        let address = listener.local_addr().map_err(failed)?;
+
+        let dialled: Vec<_> =
+            settings.consoles.iter().filter(|c| !c.addresses.is_empty()).cloned().collect();
+        let shared = Arc::new(Shared {
+            name: config.name,
+            identity,
+            desk,
+            log,
+            media: config.media,
+            dry_run: config.dry_run,
+            file,
+            settings: Mutex::new(settings),
+            active: Mutex::default(),
+            next_session: AtomicU64::new(1),
+            whole: Arc::default(),
+        });
+        let mut tasks = JoinSet::new();
+        tasks.spawn(listen(Arc::clone(&shared), listener));
+        // The console then has to know this PC's address, but nothing else changes.
+        match UdpSocket::bind(address).await {
+            Ok(socket) => {
+                let shared = Arc::clone(&shared);
+                let name = shared.name.clone();
+                tasks.spawn(discover::answer(socket, name, address.port(), move |key| {
+                    shared.settings().console(key).is_some()
+                }));
+            }
+            Err(error) => tracing::warn!(%error, "this PC can't be found by searching"),
+        }
+        for console in dialled {
+            tasks.spawn(keep_dialling(Arc::clone(&shared), console));
+        }
+        Ok(Self { shared, address, tasks })
+    }
+}
