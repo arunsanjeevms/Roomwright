@@ -84,4 +84,46 @@ impl Canvas {
         self.state = ScreenState::Live;
         Ok(applied)
     }
+
+    fn replace(&mut self, jpeg: &[u8], (width, height): (u32, u32)) -> Result<Applied, MediaError> {
+        self.check_limit(width, height)?;
+        jpeg::decode_sized(jpeg, (width, height), &mut self.part)?;
+        self.show(width, height);
+        self.video = None;
+        Ok(Applied::Updated)
+    }
+
+    fn check_limit(&self, width: u32, height: u32) -> Result<(), MediaError> {
+        if u64::from(width) * u64::from(height) > u64::from(self.max_pixels) {
+            return Err(MediaError::TooLarge { width, height });
+        }
+        Ok(())
+    }
+
+    /// A decoder that gave no picture is dropped, because the rest of its stream
+    /// would give none either.
+    fn play(&mut self, key: bool, data: &[u8], size: (u32, u32)) -> Result<Applied, MediaError> {
+        self.check_limit(size.0, size.1)?;
+        let mut video = match self.video.take() {
+            Some(video) if video.size() == size => video,
+            _ if key => H264Decoder::new(size.0, size.1)?,
+            _ => return Ok(Applied::NeedsRefresh),
+        };
+        let picture = video.decode(data)?;
+        // Every packet carries a picture. Without one, the stream is no use.
+        let Some(picture) = picture else {
+            return Ok(Applied::NeedsRefresh);
+        };
+        self.video = Some(video);
+        self.frame = Some(picture);
+        Ok(Applied::Updated)
+    }
+
+    /// Swaps in the picture just decoded. A failed decode never gets this far, so
+    /// the last good picture stays whole.
+    fn show(&mut self, width: u32, height: u32) {
+        let decoded = std::mem::take(&mut self.part);
+        let previous = self.frame.replace(Frame { width, height, pixels: decoded });
+        self.part = previous.map(|frame| frame.pixels).unwrap_or_default();
+    }
 }
