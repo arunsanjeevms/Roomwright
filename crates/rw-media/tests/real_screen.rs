@@ -96,3 +96,37 @@ fn a_dropped_source_lets_go_of_the_screen() {
     println!("captured with {paths:?}");
     assert!(paths.windows(2).all(|pair| pair[0] == pair[1]), "{paths:?}");
 }
+
+#[test]
+fn gdi_objects_do_not_pile_up() {
+    let _alone = alone();
+    let count = || {
+        // SAFETY: the handle stands for this process and needs no closing.
+        unsafe { GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) }
+    };
+    let capture = |times: usize| {
+        for _ in 0..times {
+            for mut source in both_ways() {
+                _ = source.next_frame(MonitorChoice::Primary, TIMEOUT).unwrap();
+            }
+        }
+    };
+    capture(1);
+    let before = count();
+    capture(10);
+    assert!(count() <= before + 2, "{before} objects became {}", count());
+}
+
+/// The client runs its source on a worker thread and may move it.
+#[test]
+fn a_source_can_move_between_threads() {
+    let _alone = alone();
+    for mut source in both_ways() {
+        _ = source.next_frame(MonitorChoice::Primary, TIMEOUT).unwrap();
+        let moved = std::thread::spawn(move || {
+            let grab = source.next_frame(MonitorChoice::Primary, Duration::from_millis(200));
+            grab.map(|_| source)
+        });
+        moved.join().unwrap().unwrap();
+    }
+}
