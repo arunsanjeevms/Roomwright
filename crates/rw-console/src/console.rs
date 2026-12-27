@@ -517,4 +517,40 @@ impl ConsoleHandle {
         let submitted = session.submit(&command);
         session.finish(&self.shared, submitted).await
     }
+
+    /// Sets the wall picture wanted from a PC, now and after any reconnection.
+    pub fn set_wall(&self, pc: &PublicKey, options: Option<WallOptions>) {
+        match options {
+            Some(options) => lock(&self.shared.walls).insert(*pc, options),
+            None => lock(&self.shared.walls).remove(pc),
+        };
+        self.shared.ask_for_wall(pc, true);
+    }
+
+    /// Locks a PC's input or covers its screens, now and after any reconnection.
+    pub fn set_hold(&self, pc: &PublicKey, hold: Hold) {
+        if hold.is_nothing() {
+            lock(&self.shared.holds).remove(pc);
+        } else {
+            lock(&self.shared.holds).insert(*pc, hold);
+        }
+        self.shared.ask_for_hold(pc, true);
+    }
+
+    pub fn hold(&self, pc: &PublicKey) -> Hold {
+        lock(&self.shared.holds).get(pc).cloned().unwrap_or_default()
+    }
+
+    /// Passes on the teacher's mouse and keyboard. The PC ignores it unless it
+    /// has given this console control.
+    pub fn send_input(&self, pc: &PublicKey, event: InputEvent) {
+        if let Some(session) = self.shared.sessions().get(pc) {
+            session.input(event);
+        }
+    }
+
+    /// Asks without waiting for the answer. Failures are logged.
+    pub fn send(&self, pc: &PublicKey, command: &Command) {
+        self.shared.send(pc, command);
+    }
 }
