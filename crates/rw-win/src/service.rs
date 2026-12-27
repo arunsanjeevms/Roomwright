@@ -41,3 +41,57 @@ struct Running {
     name: Vec<u16>,
     work: Mutex<Option<Work>>,
 }
+
+/// Windows calls back without saying for whom, so this has to be global.
+static RUNNING: OnceLock<Running> = OnceLock::new();
+static STATUS: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+/// Hands this program over to Windows and does `work` until it returns. Fails at
+/// once if the program wasn't started as a service. It can be used only once.
+pub fn run(
+    name: &str,
+    work: impl FnOnce(mpsc::Receiver<ServiceEvent>) -> Result<(), String> + Send + 'static,
+) -> Result<(), WinError> {
+    let work: Work = Box::new(work);
+    let running =
+        RUNNING.get_or_init(|| Running { name: wide(name), work: Mutex::new(Some(work)) });
+    let table = [
+        SERVICE_TABLE_ENTRYW {
+            lpServiceName: PWSTR(running.name.as_ptr().cast_mut()),
+            lpServiceProc: Some(service_main),
+        },
+        SERVICE_TABLE_ENTRYW::default(),
+    ];
+    // SAFETY: the table ends with an empty entry, and the name lives for as long
+    // as the program does.
+    unsafe { StartServiceCtrlDispatcherW(table.as_ptr()) }.doing("starting as a service")
+}
+
+unsafe extern "system" fn service_main(_: u32, _: *mut PWSTR) {
+    let Some(running) = RUNNING.get() else { return };
+    let (send, events) = mpsc::channel();
+    // The handler gets the sender as its context. It is never freed, because
+    // Windows may still call the handler while the service stops.
+    let context = Box::into_raw(Box::new(send));
+    // SAFETY: the name ends in a zero, and `context` is never freed.
+    let handle = unsafe {
+        RegisterServiceCtrlHandlerExW(
+            windows::core::PCWSTR(running.name.as_ptr()),
+            Some(on_control),
+            Some(context.cast_const().cast()),
+        )
+    };
+    let Ok(handle) = handle else { return };
+    STATUS.store(handle.0, Ordering::Release);
+    report(SERVICE_START_PENDING, 0);
+    let work = running.work.lock().ok().and_then(|mut work| work.take());
+    report(SERVICE_RUNNING, 0);
+    let result = match work {
+        Some(work) => work(events),
+        None => Err("the service was started twice".to_owned()),
+    };
+    if let Err(problem) = &result {
+        tracing::error!(problem, "the service stopped");
+    }
+    report(SERVICE_STOPPED, u32::from(result.is_err()));
+}
