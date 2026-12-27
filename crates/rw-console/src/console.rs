@@ -253,4 +253,37 @@ impl Shared {
         }
         Ok(())
     }
+
+    fn is_closing(&self) -> bool {
+        self.closing.load(Ordering::Relaxed)
+    }
+
+    /// Makes this the PC's connection, in place of any older one. It fails once
+    /// the console is closing.
+    pub(crate) fn register(&self, key: PublicKey, session: &Session) -> bool {
+        let older = {
+            let mut sessions = self.sessions();
+            if self.is_closing() {
+                return false;
+            }
+            sessions.insert(key, session.clone())
+        };
+        if let Some(older) = older {
+            older.close();
+        }
+        true
+    }
+
+    /// Makes sure one task is keeping this PC connected, if we know its address.
+    pub(crate) fn keep_dialling(self: &Arc<Self>, key: PublicKey) {
+        let reachable = self.settings().pc(&key).is_some_and(|pc| pc.address.is_some());
+        let mut dialling = lock(&self.dialling);
+        if self.is_closing() {
+            return;
+        }
+        if reachable && !dialling.get(&key).is_some_and(|task| !task.is_finished()) {
+            let task = tokio::spawn(dial_forever(Arc::clone(self), key));
+            dialling.insert(key, task.abort_handle());
+        }
+    }
 }
