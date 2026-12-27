@@ -179,4 +179,237 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("About Roomwright"); enabled: root.free; activated => { root.open(SheetKind.about); } }
         }
     }
+
+    VerticalLayout {
+        Rectangle {
+            height: 52px;
+            background: Theme.panel;
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+                cross-axis-alignment: center;
+
+                Segmented {
+                    label: @tr("Layout");
+                    options: [@tr("Plan"), @tr("Grid")];
+                    icons: [Icons.plan, Icons.grid];
+                    current: root.grid ? 1 : 0;
+                    chosen(index) => {
+                        root.grid = index == 1;
+                        if (root.grid) { root.arranging = false; }
+                        root.view-changed();
+                    }
+                }
+
+                if !root.grid: IconButton {
+                    icon: Icons.arrange;
+                    label: root.arranging ? @tr("Finish arranging desks") : @tr("Arrange desks");
+                    checked: root.arranging;
+                    clicked => { root.arranging = !root.arranging; }
+                }
+
+                if root.group-filters.length > 1: Select {
+                    width: 190px;
+                    label: @tr("Show group");
+                    options: root.group-filters;
+                    current <=> root.group-filter;
+                    chosen => { root.filter-changed(); }
+                }
+
+                find := TextField {
+                    width: 220px;
+                    icon: Icons.search;
+                    label: @tr("Find a student");
+                    placeholder: @tr("Find a student");
+                    text <=> root.search;
+                    edited => { root.filter-changed(); }
+                    cancelled => { root.search = ""; root.filter-changed(); board.focus(); }
+                    accepted => { board.focus(); }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                PushButton {
+                    icon: root.paused ? Icons.play : Icons.pause;
+                    text: root.paused ? @tr("Resume pictures") : @tr("Pause pictures");
+                    clicked => { root.paused = !root.paused; root.pause-changed(root.paused); }
+                }
+
+                PushButton {
+                    icon: Icons.plus;
+                    text: @tr("Add PCs");
+                    clicked => { root.open(SheetKind.add-pcs); }
+                }
+            }
+        }
+
+        Rule { }
+
+        if root.arranging: Rectangle {
+            height: 40px;
+            background: Theme.blue-wash;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 10px;
+                spacing: 10px;
+                cross-axis-alignment: center;
+                Words { horizontal-stretch: 1; text: @tr("Drag desks to where they stand in the room. Choose several to move them together."); overflow: elide; }
+                PushButton { text: @tr("Line up in rows"); clicked => { root.tidy-plan(); } }
+                PushButton { text: @tr("Done"); tone: Tone.primary; clicked => { root.arranging = false; } }
+            }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+
+            Rectangle {
+                horizontal-stretch: 1;
+                clip: true;
+
+                board := Board {
+                    desks: root.desks;
+                    grid: root.grid;
+                    arranging: root.arranging;
+                    plan-width: root.plan-width;
+                    plan-height: root.plan-height;
+                    desk-pressed(id, control, shift) => { root.desk-pressed(id, control, shift); }
+                    desk-opened(id) => { root.desk-opened(id); }
+                    desk-menu(id, x, y) => {
+                        root.desk-chosen-for-menu(id);
+                        menu.show({ x: x, y: y });
+                    }
+                    desk-moved(id, dx, dy) => { root.desk-moved(id, dx, dy); }
+                    band-selected(left, top, right, bottom, add) => { root.band-selected(left, top, right, bottom, add); }
+                    key-moved(direction, extend) => { root.key-moved(direction, extend); }
+                    toggle-current => { root.toggle-current(); }
+                    open-current => { root.open-current(); }
+                    remove => { if (root.chosen) { root.open(SheetKind.remove); } }
+                    select-all => { root.select-all(); }
+                    select-none => { root.select-none(); }
+                    view-changed => { root.view-changed(); }
+                    fit => { root.fit(); }
+                }
+
+                // It has no size, because it would catch right-clicks before the desk
+                // under the pointer could be chosen.
+                menu := ContextMenuArea {
+                    x: 0px;
+                    y: 0px;
+                    width: 0px;
+                    height: 0px;
+
+                    Menu {
+                        MenuItem { title: @tr("Look at screen"); enabled: root.selection.online > 0; activated => { root.look(); } }
+                        MenuItem { title: @tr("Save a picture"); enabled: root.selection.online > 0; activated => { root.save-picture(); } }
+                        MenuSeparator { }
+                        MenuItem { title: @tr("Rename…"); enabled: root.selection.count == 1; activated => { root.open(SheetKind.rename); } }
+                        MenuItem { title: @tr("Move to a group…"); activated => { root.open(SheetKind.regroup); } }
+                        MenuItem { title: @tr("Remove…"); activated => { root.open(SheetKind.remove); } }
+                    }
+                }
+
+                if root.known-pcs == 0: Rectangle {
+                    background: Theme.board;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Glyph { source: Icons.plan; size: 52px; colorize: Theme.edge; }
+                        }
+                        Heading { horizontal-alignment: center; text: @tr("Your room is empty"); font-size: Theme.title; }
+                        Words { horizontal-alignment: center; text: @tr("Add the student PCs you look after. They appear here when they connect."); }
+                        HorizontalLayout {
+                            alignment: center;
+                            PushButton { text: @tr("Add student PCs"); icon: Icons.plus; tone: Tone.primary; clicked => { root.open(SheetKind.add-pcs); } }
+                        }
+                    }
+                }
+
+                if root.known-pcs > 0 && root.desks.length == 0: Rectangle {
+                    background: Theme.board;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 12px;
+                        Heading { horizontal-alignment: center; text: @tr("Nobody matches"); }
+                        HorizontalLayout {
+                            alignment: center;
+                            PushButton {
+                                text: @tr("Show everyone");
+                                clicked => {
+                                    root.search = "";
+                                    root.group-filter = 0;
+                                    root.only-connected = false;
+                                    root.filter-changed();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if root.toast != "": Rectangle {
+                    y: parent.height - self.height - 20px;
+                    width: min(parent.width - 180px, self.preferred-width);
+                    height: 38px;
+                    border-radius: 19px;
+                    background: Theme.ink;
+                    HorizontalLayout {
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        Words { text: root.toast; color: Theme.panel; overflow: elide; accessible-role: AccessibleRole.text; }
+                    }
+                }
+            }
+
+            if root.side-panel: SidePanel {
+                horizontal-stretch: 0;
+                selection: root.selection;
+                needs: root.needs;
+                class-title: root.class-title;
+                class-subtitle: root.class-subtitle;
+                need-chosen(id) => { root.need-chosen(id); }
+                clear => { root.select-none(); }
+                look => { root.look(); }
+                save-picture => { root.save-picture(); }
+                rename => { root.open(SheetKind.rename); }
+                regroup => { root.open(SheetKind.regroup); }
+                remove => { root.open(SheetKind.remove); }
+            }
+        }
+
+        Rule { }
+
+        // Like the tray under a whiteboard: always within reach.
+        Rectangle {
+            height: 36px;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 18px;
+                cross-axis-alignment: center;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    cross-axis-alignment: center;
+                    Glyph { source: Icons.look; size: 16px; colorize: Theme.soft; }
+                    Fine { text: root.connected; font-size: 13px; }
+                }
+
+                Fine { text: root.paused ? @tr("Pictures are paused") : root.pace; font-size: 13px; }
+
+                if root.practice: HorizontalLayout {
+                    spacing: 6px;
+                    cross-axis-alignment: center;
+                    Glyph { source: Icons.warning; size: 16px; colorize: Theme.orange; }
+                    Fine { text: @tr("Practice mode: disruptive actions are only logged"); font-size: 13px; color: Theme.orange; }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+                Words { text: root.clock; font-weight: 600; }
+            }
+        }
+    }
 }
