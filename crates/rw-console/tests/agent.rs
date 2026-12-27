@@ -6,8 +6,9 @@ mod common;
 use std::{net::SocketAddr, sync::Arc};
 
 use common::{Teacher, eventually};
-use rw_console::{ConsoleEvent, LinkState, RequestError};
+use rw_console::{ConsoleEvent, LinkState, OpenScreen, RequestError, Seat, ShareLook, ShareSource};
 use rw_link::Identity;
+use rw_media::TestPattern;
 use rw_proto::{
     Capabilities, Command, HelpCommand, Hold, Letter, LetterKind, LookCommand, MediaPayload,
     MessageId, MonitorChoice, PublicKey, Refusal, Reply, Role, ScreenState, StreamId, WallOptions,
@@ -122,6 +123,33 @@ async fn wishes_made_before_anyone_signs_in_come_true_afterwards() {
         teacher.next_picture(WALL.stream).await;
     }
     drop(service.node);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_shared_screen_stays_when_users_switch_unless_one_closed_it() {
+    let (teacher, service, key) = start().await;
+    let open: OpenScreen = Arc::new(|| Ok(Box::new(TestPattern::new(9, 640, 360).paused())));
+    let source = ShareSource::Own { open, monitor: MonitorChoice::Primary };
+    let look = ShareLook { can_close: true, ..ShareLook::default() };
+    teacher.handle.share(source, &[key], look).unwrap();
+
+    let (student, _served) = sign_in(&service.board, 1).await;
+    eventually("the picture is there", || student.pc.shared_picture().is_some()).await;
+    drop(student);
+    let (next, _served) = sign_in(&service.board, 2).await;
+    eventually("the next one sees it as well", || next.pc.shared_picture().is_some()).await;
+
+    next.desk.student(StudentAction::CloseShared);
+    let closed = || {
+        let seats = teacher.handle.sharing().map(|sharing| sharing.seats).unwrap_or_default();
+        seats.get(&key) == Some(&Seat::Closed)
+    };
+    eventually("the teacher knows that it was closed", closed).await;
+    drop(next);
+    let (last, _served) = sign_in(&service.board, 3).await;
+    let is_connected = || !last.pc.scene().watching.connected.is_empty();
+    eventually("the last one is connected", is_connected).await;
+    assert_eq!(last.pc.scene().shared, None);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
