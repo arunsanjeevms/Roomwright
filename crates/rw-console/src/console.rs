@@ -135,6 +135,15 @@ pub struct ConsoleConfig {
     pub listen: Option<SocketAddr>,
 }
 
+/// What a PC has to hear about messages and questions when it comes back.
+#[derive(Default)]
+struct Letters {
+    /// They stay on the student's screen until they are withdrawn.
+    staying: Vec<Letter>,
+    /// The PC hasn't confirmed yet that they are gone.
+    withdrawn: Vec<MessageId>,
+}
+
 pub(crate) struct Shared {
     pub(crate) identity: Identity,
     pub(crate) events: mpsc::UnboundedSender<ConsoleEvent>,
@@ -149,6 +158,7 @@ pub(crate) struct Shared {
     /// What this console keeps in place. A PC lets go when the connection ends,
     /// so it is asked for again as well.
     holds: Mutex<HashMap<PublicKey, Hold>>,
+    letters: Mutex<HashMap<PublicKey, Letters>>,
     dialling: Mutex<HashMap<PublicKey, AbortHandle>>,
     listening: Mutex<Option<(SocketAddr, AbortHandle)>>,
     /// Set before the lists above are emptied, and checked while they are locked.
@@ -197,6 +207,20 @@ impl Shared {
         };
         self.send(pc, &Command::Help(HelpCommand::Hold(hold)));
         drop(holds);
+    }
+
+    /// And for messages that stay open, and ones that were taken away while the
+    /// PC could not hear it.
+    pub(crate) fn ask_for_letters(self: &Arc<Self>, pc: &PublicKey) {
+        let letters = lock(&self.letters);
+        let Some(theirs) = letters.get(pc) else { return };
+        for id in &theirs.withdrawn {
+            self.send(pc, &Command::Talk(TalkCommand::Withdraw(*id)));
+        }
+        for letter in &theirs.staying {
+            self.send(pc, &Command::Talk(TalkCommand::Send(letter.clone())));
+        }
+        drop(letters);
     }
 
     /// Submits a command now and deals with the answer in the background.
@@ -344,6 +368,7 @@ impl Console {
             sessions: Mutex::default(),
             walls: Mutex::default(),
             holds: Mutex::default(),
+            letters: Mutex::default(),
             dialling: Mutex::default(),
             listening: Mutex::default(),
             closing: AtomicBool::new(false),
@@ -532,6 +557,7 @@ impl ConsoleHandle {
         }
         lock(&self.shared.walls).remove(pc);
         lock(&self.shared.holds).remove(pc);
+        lock(&self.shared.letters).remove(pc);
         self.shared.change(|settings| settings.pcs.retain(|known| known.key != *pc))?;
         self.shared.emit(ConsoleEvent::PcChanged(*pc));
         Ok(())
