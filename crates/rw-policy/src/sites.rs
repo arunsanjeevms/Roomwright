@@ -723,4 +723,55 @@ mod tests {
             .max_by_key(|filter| (filter.host.len(), filter.path.len(), filter.allow))
             .is_some_and(|filter| !filter.allow)
     }
+
+    #[test]
+    fn browsers_compare_paths_as_plain_text() {
+        let block = policy(ListMode::BlockListed, &["example.com/games"]);
+        let similar = "https://example.com/gamesworld";
+        assert!(blocked_in_browser(&block.browser_lists(), similar));
+        assert!(block.check_url(similar).is_allowed());
+    }
+
+    proptest! {
+        #[test]
+        fn parsing_never_panics(text in any::<String>()) {
+            let _ = SitePattern::parse(&text);
+            import(&text);
+            policy(ListMode::OnlyListed, &["example.com/x"]).check_page(&text, &text);
+        }
+
+        #[test]
+        fn a_pattern_survives_being_written_and_read(
+            text in r"(https?://)?(\*\.)?[a-zA-Z0-9.:/\\@%é*_-]{0,20}(\.com|\.co\.uk|)[/a-zA-Z%2.]{0,8}",
+        ) {
+            if let Ok(pattern) = SitePattern::parse(&text) {
+                prop_assert_eq!(SitePattern::parse(&pattern.to_string()), Ok(pattern));
+            }
+        }
+
+        #[test]
+        fn a_list_survives_export_and_import(
+            texts in prop::collection::vec("[a-z]{1,5}[.](test|example)(:[1-9]{1,4})?(/[a-z]{1,3}){0,2}", 0..8),
+        ) {
+            let patterns: Vec<_> = texts.iter().map(|text| site(text)).collect();
+            prop_assert_eq!(import(&export(&patterns)), Import { patterns, errors: vec![] });
+        }
+
+        /// Our own check and the browser's must agree wherever paths aren't
+        /// ambiguous.
+        #[test]
+        fn browsers_reach_the_same_verdict(
+            only in any::<bool>(),
+            patterns in prop::collection::vec("([ab][.])?[ab][.]test(:81)?(/x|/y|/x/z)?", 0..5),
+            url in "http://([ab][.]){0,2}[ab][.]test(:81)?/(x|y|x/z|x/z/x)?",
+        ) {
+            let mode = if only { ListMode::OnlyListed } else { ListMode::BlockListed };
+            let texts: Vec<_> = patterns.iter().map(String::as_str).collect();
+            let policy = policy(mode, &texts);
+            prop_assert_eq!(
+                policy.check_url(&url).is_allowed(),
+                !blocked_in_browser(&policy.browser_lists(), &url),
+            );
+        }
+    }
 }
