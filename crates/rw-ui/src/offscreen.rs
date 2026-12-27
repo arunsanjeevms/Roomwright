@@ -189,3 +189,18 @@ impl<W: ComponentHandle> Actor<'_, W> {
         Ok(())
     }
 }
+
+/// Saves a picture as a PNG file, creating the folder if needed.
+pub fn save_png(path: &Path, picture: &SharedPixelBuffer<Rgba8Pixel>) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut encoder =
+        png::Encoder::new(BufWriter::new(File::create(path)?), picture.width(), picture.height());
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(picture.as_bytes())?;
+    writer.finish()?;
+    Ok(())
+}
