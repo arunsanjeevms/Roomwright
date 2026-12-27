@@ -257,4 +257,18 @@ mod tests {
         assert_eq!(shown.state, ScreenState::Protected);
         assert!(shown.picture.is_none());
     }
+
+    #[test]
+    fn a_gap_asks_for_a_complete_picture_but_not_again_and_again() {
+        let rig = Rig::new();
+        let jpeg = jpeg::encode(&frame(9), 90).unwrap();
+        let patch = Patch { x: 0, y: 0, width: 64, height: 32, jpeg };
+        rig.send(CLOSE_UP, 0, picture(0));
+        // Number 1 is missing.
+        for sequence in 2..8 {
+            rig.send(CLOSE_UP, sequence, MediaPayload::Patches(vec![patch.clone()]));
+        }
+        assert_eq!(rig.refresh.recv_timeout(PATIENCE), Ok((PC, CLOSE_UP)));
+        assert!(rig.refresh.recv_timeout(Duration::from_millis(200)).is_err());
+    }
 }
