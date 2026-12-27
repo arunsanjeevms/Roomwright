@@ -377,3 +377,32 @@ impl<P: Platform> Engine<P> {
         self.seen.clear();
     }
 }
+
+fn back_off(failures: u32) -> Duration {
+    match failures {
+        0 | 1 => Duration::ZERO,
+        _ => Duration::from_millis(50 << (failures - 2).min(5)).min(Duration::from_secs(1)),
+    }
+}
+
+/// The smallest rectangle around all monitors, as left, top, width and height.
+fn bounds<'a>(monitors: impl Iterator<Item = &'a MonitorInfo> + Clone) -> (i32, i32, u32, u32) {
+    let left = monitors.clone().map(|m| m.left).min().unwrap_or(0);
+    let top = monitors.clone().map(|m| m.top).min().unwrap_or(0);
+    let width = monitors.clone().map(|m| m.left.abs_diff(left).saturating_add(m.width)).max();
+    let height = monitors.map(|m| m.top.abs_diff(top).saturating_add(m.height)).max();
+    (left, top, width.unwrap_or(0), height.unwrap_or(0))
+}
+
+/// A frame to draw on. Only one with gaps between monitors needs a colour, and
+/// filling it would take about as long as capturing.
+fn blank(width: u32, height: u32, has_gaps: bool) -> Option<Frame> {
+    let mut pixels = vec![0; byte_len(width, height)?];
+    if has_gaps {
+        fill(&mut pixels, BLACK);
+    }
+    Some(Frame { width, height, pixels })
+}
+
+#[cfg(test)]
+mod tests;
