@@ -78,3 +78,47 @@ impl Frame {
         }
     }
 }
+
+// Written by hand because the derived version prints the pixels, and what is on
+// a student's screen must never end up in a log or a failed assertion.
+impl fmt::Debug for Frame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Frame({}x{})", self.width, self.height)
+    }
+}
+
+/// A rectangle inside a frame, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Area {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Area {
+    pub fn pixels(self) -> u64 {
+        u64::from(self.width) * u64::from(self.height)
+    }
+
+    pub fn is_inside(self, width: u32, height: u32) -> bool {
+        let fits = |start: u32, length: u32, limit: u32| {
+            length > 0 && start.checked_add(length).is_some_and(|end| end <= limit)
+        };
+        fits(self.x, self.width, width) && fits(self.y, self.height, height)
+    }
+
+    fn rows(self) -> Range<u32> {
+        self.y..self.y + self.height
+    }
+
+    fn bytes_in_row(self, row: u32, stride: usize) -> Range<usize> {
+        let start = row as usize * stride + self.x as usize * BYTES_PER_PIXEL;
+        start..start + self.width as usize * BYTES_PER_PIXEL
+    }
+}
+
+/// Bytes in a tightly packed picture, or `None` if that overflows.
+pub(crate) fn byte_len(width: u32, height: u32) -> Option<usize> {
+    (width as usize).checked_mul(height as usize)?.checked_mul(BYTES_PER_PIXEL)
+}
