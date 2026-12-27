@@ -134,3 +134,51 @@ impl Descriptor {
         Ok(Self(descriptor))
     }
 }
+
+impl Drop for Descriptor {
+    fn drop(&mut self) {
+        // SAFETY: the memory came from Windows, and nothing uses it any more.
+        unsafe { LocalFree(Some(HLOCAL(self.0.0))) };
+    }
+}
+
+fn known(folder: &GUID) -> windows::core::Result<PathBuf> {
+    // SAFETY: Windows returns text that ends with a zero and that we must free.
+    unsafe {
+        let text = SHGetKnownFolderPath(folder, KF_FLAG_DEFAULT, None)?;
+        let path = PathBuf::from(String::from_utf16_lossy(text.as_wide()));
+        CoTaskMemFree(Some(text.as_ptr().cast()));
+        Ok(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_folders_are_full_paths() {
+        assert!(pictures().unwrap().is_absolute());
+        assert!(local_app_data().unwrap().is_dir());
+        assert!(program_data().unwrap().is_dir());
+    }
+
+    /// Making a private folder needs an administrator, but refusing somebody
+    /// else's doesn't.
+    #[test]
+    fn a_folder_made_by_someone_else_is_not_trusted() {
+        let folder = tempfile::tempdir().unwrap();
+        let name = wide(folder.path());
+        if is_owned_by_administrators(PCWSTR(name.as_ptr())).unwrap() {
+            return; // These tests run as an administrator.
+        }
+        let refused = keep_private(folder.path());
+        assert!(matches!(refused, Err(PrivateFolderError::NotOurs { .. })), "{refused:?}");
+    }
+
+    #[test]
+    fn windows_folders_belong_to_neither_or_to_administrators() {
+        let system = wide(program_data().unwrap());
+        assert!(is_owned_by_administrators(PCWSTR(system.as_ptr())).is_ok());
+    }
+}
