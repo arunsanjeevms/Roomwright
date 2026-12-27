@@ -38,3 +38,39 @@ component Badge {
         }
     }
 }
+
+export component DeskTile inherits Rectangle {
+    in property <DeskView> desk;
+    // Too small for a picture, so the tile shows only the name and state.
+    in property <bool> compact;
+    in property <bool> arranging;
+    in property <bool> keyboard;
+    callback pressed(control: bool, shift: bool);
+    callback opened;
+    callback menu(x: length, y: length);
+    callback dragged(dx: length, dy: length);
+    callback dropped(dx: length, dy: length);
+    callback wheel(event: PointerScrollEvent) -> EventResult;
+
+    property <bool> has-picture: root.desk.picture.width > 0
+        && (root.desk.state == DeskState.live || root.desk.state == DeskState.paused);
+
+    accessible-role: list-item;
+    accessible-label: root.desk.name;
+    accessible-description: States.label(root.desk.state) + (root.desk.hand ? ". " + @tr("Hand up") : "") + (root.desk.note != "" ? ". " + root.desk.note : "");
+    accessible-item-selectable: true;
+    accessible-item-selected: root.desk.selected;
+    accessible-action-default => { root.pressed(false, false); }
+
+    card := Rectangle {
+        border-radius: Theme.corner;
+        background: root.desk.selected ? Theme.blue-wash : Theme.panel;
+        border-width: root.desk.selected ? 2px : 1px;
+        border-color: root.desk.selected ? Theme.blue
+            : root.desk.hand ? Theme.orange
+            : touch.has-hover ? Theme.edge : Theme.frame;
+        drop-shadow-blur: root.arranging && touch.pressed ? 16px : 0px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: root.arranging && touch.pressed ? #00000040 : transparent;
+    }
+}
