@@ -112,3 +112,8 @@ impl Rows<'_> {
         Some(Shape { width, height, pixels, inverts: true })
     }
 }
+
+/// One bit of a row, the leftmost pixel being the highest bit, as 0 or 255.
+fn bit(row: &[u8], x: usize) -> u8 {
+    if row[x / 8] & (0x80 >> (x % 8)) == 0 { 0 } else { 255 }
+}
