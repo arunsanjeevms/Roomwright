@@ -143,3 +143,32 @@ pub struct Room {
     grid: bool,
     paused: bool,
 }
+
+impl Room {
+    /// Takes over the list of PCs from the settings.
+    pub fn sync(&mut self, settings: &ConsoleSettings) {
+        let mut old: HashMap<PublicKey, Desk> =
+            self.desks.drain(..).map(|desk| (desk.pc.key, desk)).collect();
+        let mut free = FreePlaces::new(settings.pcs.iter().filter_map(|pc| pc.place));
+        for pc in &settings.pcs {
+            let place = pc.place.unwrap_or_else(|| free.next());
+            let next_id = self.ids.len() as i32;
+            let id = *self.ids.entry(pc.key).or_insert(next_id);
+            let desk = match old.remove(&pc.key) {
+                Some(desk) => Desk { pc: pc.clone(), place, ..desk },
+                None => Desk {
+                    id,
+                    pc: pc.clone(),
+                    place,
+                    link: LinkState::Offline,
+                    lost: None,
+                    status: None,
+                    hand: None,
+                    has_picture: false,
+                },
+            };
+            self.desks.push(desk);
+        }
+        self.refilter();
+    }
+}
