@@ -114,6 +114,14 @@ pub struct Surroundings {
 
 pub type OpenPractice = Box<dyn Fn() -> std::io::Result<()>>;
 
+/// How "Fit everyone" came out, and for how much space. The desks follow the
+/// window's size until the teacher zooms.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fitted {
+    tile: f32,
+    space: (f32, f32),
+}
+
 pub struct App {
     pub(crate) window: MainWindow,
     pub(crate) console: ConsoleHandle,
@@ -133,8 +141,7 @@ pub struct App {
     desks: Rc<VecModel<DeskView>>,
     needs: Rc<VecModel<NeedView>>,
     was_minimized: Cell<bool>,
-    /// The practice class starts with everyone in view.
-    fit_first: Cell<bool>,
+    fitted: Cell<Option<Fitted>>,
 
     view_timer: Timer,
     toast_timer: Timer,
@@ -157,7 +164,6 @@ impl App {
                 forward.post(move |app| app.event(&event));
             }
         });
-        let practice = around.open_practice.is_none();
         let app = Rc::new(Self {
             window: MainWindow::new()?,
             console,
@@ -174,7 +180,7 @@ impl App {
             desks: Rc::default(),
             needs: Rc::default(),
             was_minimized: Cell::new(false),
-            fit_first: Cell::new(practice),
+            fitted: Cell::default(),
             view_timer: Timer::default(),
             toast_timer: Timer::default(),
             clock_timer: Timer::default(),
@@ -205,6 +211,10 @@ impl App {
         window.set_grid(settings.view.grid);
         window.set_side_panel(settings.view.side_panel);
         window.set_tile(settings.view.tile);
+        if self.around.open_practice.is_none() {
+            // The practice class starts with everyone in view.
+            self.fitted.set(Some(Fitted { tile: settings.view.tile, space: (0.0, 0.0) }));
+        }
         self.apply_colours(settings.view.colours);
         self.known.borrow_mut().extend(settings.pcs.iter().map(|pc| pc.key));
         self.connect_callbacks();
@@ -426,16 +436,22 @@ impl App {
     }
 
     fn fit(&self) {
-        let tile = self.room.borrow().fit(&self.metrics());
+        let at = self.metrics();
+        let tile = self.room.borrow().fit(&at);
         self.window.set_tile(tile);
+        self.fitted.set(Some(Fitted { tile, space: (at.width, at.height) }));
         self.view_changed();
     }
 
     /// The board was scrolled, zoomed or laid out in another way.
     fn view_changed(&self) {
-        // Before the window is open, nobody knows how much fits in it.
-        if self.window.get_visible_width() > 0.0 && self.fit_first.take() {
-            return self.fit();
+        let at = self.metrics();
+        if let Some(fitted) = self.fitted.get() {
+            if fitted.tile != at.tile {
+                self.fitted.set(None);
+            } else if at.width > 0.0 && fitted.space != (at.width, at.height) {
+                return self.fit();
+            }
         }
         let grid = self.window.get_grid();
         self.change_room(|room| room.set_grid(grid));
