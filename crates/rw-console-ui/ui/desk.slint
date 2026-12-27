@@ -126,13 +126,39 @@ export component DeskTile inherits Rectangle {
                 marker: Theme.ink;
             }
 
-            if root.desk.hand: Badge {
+            VerticalLayout {
                 x: 6px;
                 y: 6px;
-                icon: Icons.hand;
-                text: @tr("Hand up");
-                wash: Theme.orange;
-                marker: Theme.on-marker;
+                spacing: 4px;
+                alignment: start;
+
+                if root.desk.hand: Badge {
+                    icon: Icons.hand;
+                    text: @tr("Hand up");
+                    wash: Theme.orange;
+                    marker: Theme.on-marker;
+                }
+
+                if root.desk.controlled: Badge {
+                    icon: Icons.pointer;
+                    text: @tr("Being helped");
+                    wash: Theme.blue;
+                    marker: Theme.on-marker;
+                }
+
+                if root.desk.eyes-up: Badge {
+                    icon: Icons.eyes-up;
+                    text: @tr("Eyes up");
+                    wash: Theme.red;
+                    marker: Theme.on-marker;
+                }
+
+                if root.desk.locked && !root.desk.eyes-up: Badge {
+                    icon: Icons.keyboard-locked;
+                    text: @tr("Locked");
+                    wash: Theme.red;
+                    marker: Theme.on-marker;
+                }
             }
         }
 
@@ -158,6 +184,13 @@ export component DeskTile inherits Rectangle {
                     text: root.desk.note != "" ? root.desk.note : States.label(root.desk.state);
                     overflow: elide;
                 }
+            }
+
+            // Eyes up covers the picture, so the lock is told apart down here.
+            if root.desk.locked && root.desk.eyes-up: Glyph {
+                source: Icons.keyboard-locked;
+                size: 16px;
+                colorize: Theme.red;
             }
 
             // A live picture speaks for itself. Anything else gets an icon too.
