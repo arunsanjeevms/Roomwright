@@ -146,3 +146,53 @@ fn with_modifiers(modifiers: Modifiers, key: u16) -> Vec<INPUT> {
     let up = [&key].into_iter().chain(held.iter().rev()).map(|key| press_key(*key, false));
     down.chain(up).collect()
 }
+
+fn type_letter(letter: char) -> Vec<INPUT> {
+    if letter == '\n' || letter == '\r' {
+        return vec![press_key(RETURN, true), press_key(RETURN, false)];
+    }
+    let mut units = [0u16; 2];
+    let units = letter.encode_utf16(&mut units);
+    let press = |unit: u16, flags| keyboard(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE | flags);
+    let down = units.iter().map(|unit| press(*unit, KEYBD_EVENT_FLAGS(0)));
+    let up = units.iter().map(|unit| press(*unit, KEYEVENTF_KEYUP));
+    down.chain(up).collect()
+}
+
+fn press_key(key: u16, down: bool) -> INPUT {
+    // SAFETY: only looks up a table.
+    let scan = unsafe { MapVirtualKeyW(u32::from(key), MAPVK_VK_TO_VSC) } as u16;
+    let mut flags = if down { KEYBD_EVENT_FLAGS(0) } else { KEYEVENTF_KEYUP };
+    if is_extended(key) {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    keyboard(VIRTUAL_KEY(key), scan, flags)
+}
+
+/// Keys that share a code with the number pad: arrows, Home, Insert and their
+/// neighbours, the Windows and menu keys, and Num Lock.
+fn is_extended(key: u16) -> bool {
+    matches!(key, 0x21..=0x28 | 0x2D | 0x2E | 0x5B..=0x5D | 0x6F | 0x90 | 0xA3 | 0xA5)
+}
+
+fn keyboard(key: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    let input = KEYBDINPUT { wVk: key, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 };
+    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: input } }
+}
+
+fn mouse(x: i32, y: i32, data: u32, flags: MOUSE_EVENT_FLAGS) -> INPUT {
+    let input =
+        MOUSEINPUT { dx: x, dy: y, mouseData: data, dwFlags: flags, time: 0, dwExtraInfo: 0 };
+    INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: input } }
+}
+
+fn press_button(button: PointerButton, down: bool) -> INPUT {
+    let (data, on, off) = match button {
+        PointerButton::Left => (0, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+        PointerButton::Right => (0, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+        PointerButton::Middle => (0, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
+        PointerButton::Back => (1, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP),
+        PointerButton::Forward => (2, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP),
+    };
+    mouse(0, 0, data, if down { on } else { off })
+}
