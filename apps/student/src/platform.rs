@@ -38,3 +38,26 @@ pub struct RealPc {
     stand_in: Option<SimulatedPc>,
     test_picture: bool,
 }
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn in_words(error: &WinError) -> String {
+    tracing::warn!(%error, "Windows refused");
+    error.to_string()
+}
+
+impl RealPc {
+    pub fn new(practice: Practice, windows: SceneInbox) -> Self {
+        Self {
+            windows,
+            user: system::user_name().ok(),
+            facts: Mutex::new(Facts { screen: DesktopSource::new(), apps: AppWatcher::default() }),
+            lock: Mutex::default(),
+            injector: Mutex::default(),
+            stand_in: (practice.careful || practice.test_picture).then(|| SimulatedPc::new(1)),
+            test_picture: practice.test_picture,
+        }
+    }
+}
