@@ -23,6 +23,10 @@ tested on a second PC or by a real class yet.**
 | The console and its windows (`roomwright-console`) | 77, and 1 ignored |
 | The installer (`roomwright-setup`) | 4 |
 
+The interface tests also ran 15 times more, three copies at once beside two other test
+programs, to find what goes wrong only on a busy PC. That is how the first point below
+was found.
+
 Three tests are ignored unless you ask for them:
 
 | Test | Result |
