@@ -39,3 +39,38 @@ account or a cloud service, and it is free and open source.
 [FEATURE_PARITY.md](FEATURE_PARITY.md) lists every planned feature and its state.
 [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) has the milestones and the reasons
 behind the larger decisions.
+
+## Build it
+
+You need Windows 10 or 11, [Rust](https://rustup.rs) with the
+`x86_64-pc-windows-gnu` toolchain, and Git Bash or PowerShell. You don't need
+Visual Studio or a C compiler.
+
+```bash
+git clone https://github.com/arunsanjeevms/Roomwright
+cd Roomwright
+source tools/env.sh          # in PowerShell: . .\tools\env.ps1
+cargo build
+```
+
+The `env` script builds a small stand-in for `dlltool`, which Rust's GNU target
+needs, and puts it on the path of that one shell.
+
+### Try it on one PC
+
+Start the console with a folder of its own, so that nothing else is touched:
+
+```bash
+target/debug/roomwright-console.exe --folder try/console
+```
+
+Choose **Add PCs** and save an enrolment file. Then start a made-up student, who
+has a test picture instead of a real screen:
+
+```bash
+target/debug/roomwright-student.exe try --folder try/lab-01 --simulate 1 \
+    --name LAB-01 --enrol room.rwenrol --listen 127.0.0.1:47811
+```
+
+Back in the console, add `127.0.0.1:47811` as the address. Give each further
+student its own folder, number, name and port.
