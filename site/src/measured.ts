@@ -6,10 +6,10 @@ export const measured = {
   date: "28 December 2026",
   machine: "Windows 11 laptop with 8 processor threads, running on its battery",
   /** Milliseconds until it was done at all 30 student PCs. */
-  connect: 140,
-  pictures: 39,
-  lock: 1.4,
-  question: 0.8,
+  connect: 300,
+  pictures: 73,
+  lock: 2.5,
+  question: 1.9,
   /** Percent of the whole processor, and megabytes. */
   processor: 0.1,
   memory: 21,
