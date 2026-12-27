@@ -17,7 +17,9 @@ use roomwright_console::{
     pictures::Pictures,
     ui::{DeskState, DeskView, SheetKind},
 };
-use rw_console::{Console, ConsoleConfig, ConsoleHandle, ConsoleSettings, KnownPc, Place};
+use rw_console::{
+    Console, ConsoleConfig, ConsoleHandle, ConsoleSettings, KnownPc, Place, WindowPlace,
+};
 use rw_link::{EnrolmentFile, Identity, discover};
 use rw_proto::{Capabilities, PublicKey, Role, ScreenState};
 use rw_store::SettingsFile;
@@ -87,6 +89,7 @@ impl Teacher {
         let search_targets = Rc::<RefCell<Vec<SocketAddr>>>::default();
         let practice_opened = Rc::<Cell<u32>>::default();
         let around = Surroundings {
+            place_window: Box::new(|_, _, _| ()),
             ask_where: Box::new({
                 let save_as = Rc::clone(&save_as);
                 move |_suggested, done| done(save_as.borrow().clone())
@@ -637,6 +640,36 @@ fn the_practice_class_starts_with_everyone_in_view() {
     assert_eq!(teacher.resize(WIDTH, HEIGHT), chosen);
     teacher.click("Fit everyone in the window");
     assert_eq!(teacher.app.window().get_tile(), usual);
+    teacher.close();
+}
+
+#[test]
+fn the_window_remembers_where_it_was() {
+    let teacher = Teacher::new();
+    let window = teacher.app.window().window();
+    let remembered = || {
+        teacher.app.remember_view();
+        teacher.handle().settings().view.window.unwrap()
+    };
+    let usual = remembered();
+    assert_eq!((usual.width, usual.height), (WIDTH as u32, HEIGHT as u32));
+    assert!(!usual.maximised);
+
+    // While it fills the screen, it knows what to go back to.
+    window.set_maximized(true);
+    teacher.resize(1920.0, 1160.0);
+    assert_eq!(remembered(), WindowPlace { maximised: true, ..usual });
+    window.set_minimized(true);
+    assert_eq!(remembered(), WindowPlace { maximised: true, ..usual });
+    window.set_minimized(false);
+    window.set_maximized(false);
+    teacher.resize(1000.0, 700.0);
+    let smaller = WindowPlace { width: 1000, height: 700, ..usual };
+    assert_eq!(remembered(), smaller);
+
+    let saved: ConsoleSettings =
+        SettingsFile::new(teacher.folder.path().join("console.toml")).load().unwrap().value;
+    assert_eq!(saved.view.window, Some(smaller));
     teacher.close();
 }
 
