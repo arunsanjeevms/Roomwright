@@ -582,4 +582,45 @@ impl Room {
             })
             .collect()
     }
+
+    /// Who needs the teacher, most urgent first. It covers every desk, also the
+    /// ones a filter hides.
+    pub fn needs(&self, now: Timestamp, zone: &TimeZone) -> Vec<NeedView> {
+        let view = |desk: &Desk, note: String, hand: bool| NeedView {
+            id: desk.id,
+            title: desk.pc.label().into(),
+            note: note.into(),
+            state: desk.state(false),
+            hand,
+        };
+        let mut hands: Vec<(Timestamp, &Desk)> =
+            self.desks.iter().filter_map(|desk| Some((desk.hand?, desk))).collect();
+        hands.sort_by_key(|(since, _)| *since);
+        let mut lost: Vec<(Timestamp, &Desk)> = self
+            .desks
+            .iter()
+            .filter(|desk| desk.link == LinkState::Offline)
+            .filter_map(|desk| Some((desk.lost?, desk)))
+            .collect();
+        lost.sort_by_key(|(since, _)| std::cmp::Reverse(*since));
+
+        let raised = hands.into_iter().map(|(since, desk)| {
+            let waited = now.duration_since(since).as_secs();
+            let note = if waited < 60 {
+                "Hand up".to_owned()
+            } else {
+                format!("Hand up for {}", minutes(waited))
+            };
+            view(desk, note, true)
+        });
+        let gone = lost
+            .into_iter()
+            .map(|(at, desk)| view(desk, format!("Lost connection at {}", clock(at, zone)), false));
+        let outdated = self
+            .desks
+            .iter()
+            .filter(|desk| desk.link == LinkState::Incompatible)
+            .map(|desk| view(desk, "Needs a Roomwright update".to_owned(), false));
+        raised.chain(gone).chain(outdated).collect()
+    }
 }
