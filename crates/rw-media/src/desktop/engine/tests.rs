@@ -40,3 +40,46 @@ impl World {
         }
     }
 }
+
+#[derive(Clone)]
+struct FakePc(Arc<Mutex<World>>);
+
+impl FakePc {
+    fn new(monitors: &[MonitorInfo]) -> Self {
+        Self(Arc::new(Mutex::new(World {
+            now: Instant::now(),
+            protected: false,
+            monitors: monitors.to_vec(),
+            shades: monitors.iter().map(|m| (m.name.clone(), 10)).collect(),
+            events: Vec::new(),
+            opened: Vec::new(),
+            open_now: 0,
+            can_open: true,
+            can_refresh: true,
+            breaks_early: false,
+            prompt_during_copy: false,
+            calls: 0,
+        })))
+    }
+
+    fn world(&self) -> MutexGuard<'_, World> {
+        self.0.lock().unwrap()
+    }
+
+    fn after(&self, time: Duration, event: impl FnOnce(&mut World) + Send + 'static) {
+        let mut world = self.world();
+        let at = world.now + time;
+        world.events.push((at, Box::new(event)));
+    }
+
+    fn engine(&self) -> Engine<Self> {
+        Engine::new(self.clone())
+    }
+
+    /// Asks for a frame and returns it with the time that took on this PC.
+    fn ask(&self, engine: &mut Engine<Self>, choice: MonitorChoice) -> (Grab, Duration) {
+        let start = self.world().now;
+        let grab = engine.next_frame(choice, SECOND).unwrap();
+        (grab, self.world().now - start)
+    }
+}
