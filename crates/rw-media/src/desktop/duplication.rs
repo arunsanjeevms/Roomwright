@@ -46,3 +46,19 @@ enum Place {
     /// Where its top left corner is on this monitor.
     At(i32, i32),
 }
+
+pub struct Duplication {
+    monitor: MonitorInfo,
+    output: IDXGIOutputDuplication,
+    context: ID3D11DeviceContext,
+    /// The newest picture, where the CPU can read it.
+    copy: ID3D11Texture2D,
+    /// As stored, which for a monitor on its side is lying down.
+    size: (u32, u32),
+    turn: Turn,
+    has_picture: bool,
+    /// Whether Windows is still waiting to get a frame back.
+    holds_frame: bool,
+    pointer: Option<Shape>,
+    pointer_at: Place,
+}
