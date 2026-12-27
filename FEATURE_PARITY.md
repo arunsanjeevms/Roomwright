@@ -162,7 +162,7 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 
 | Feature | Why |
 |---|---|
-| Hidden installation, or hiding the tray icon | Covert monitoring is excluded by the brief |
+| Hidden installation, or hiding the tray icon | People have a right to know who can see them |
 | Keystroke logging | Captures passwords and private messages |
 | Collecting saved Wi-Fi passwords or mail profiles | Credential collection |
 | Signing in remotely with someone's user name and password | Credential handling; students sign themselves in |
