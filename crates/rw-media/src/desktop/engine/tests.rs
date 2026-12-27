@@ -308,3 +308,63 @@ fn a_capture_that_keeps_breaking_after_one_picture_slows_down_too() {
     let attempts = pc.world().opened.len();
     assert!((30..40).contains(&attempts), "{attempts} attempts");
 }
+
+#[test]
+fn a_capture_that_lasted_is_a_fresh_start() {
+    let pc = FakePc::new(&one_monitor());
+    let mut engine = pc.engine();
+    pc.world().can_open = false;
+    pc.after(3 * SECOND, |world| world.can_open = true);
+    for _ in 0..8 {
+        pc.ask(&mut engine, MonitorChoice::Primary);
+    }
+    pc.world().opened.clear();
+    pc.world().can_refresh = false;
+    pc.after(TICK, |world| world.can_refresh = true);
+    frame(pc.ask(&mut engine, MonitorChoice::Primary).0);
+    assert_eq!(pc.world().opened[0].1, 1, "earlier failures are forgotten");
+}
+
+#[test]
+fn a_capture_that_never_gives_a_picture_is_given_up() {
+    let pc = FakePc::new(&one_monitor());
+    let mut engine = pc.engine();
+    pc.world().shades.clear();
+    for _ in 0..4 {
+        pc.ask(&mut engine, MonitorChoice::Primary);
+    }
+    assert!(pc.world().opened.len() >= 3);
+}
+
+#[test]
+fn a_new_resolution_gives_a_new_size() {
+    let pc = FakePc::new(&one_monitor());
+    let mut engine = pc.engine();
+    frame(pc.ask(&mut engine, MonitorChoice::Primary).0);
+    pc.world().monitors[0].width = 5;
+    let (grab, _) = pc.ask(&mut engine, MonitorChoice::Primary);
+    assert_eq!(frame(grab).size(), (5, 6));
+    assert_eq!(pc.world().open_now, 1);
+}
+
+#[test]
+fn all_monitors_are_shown_as_they_are_arranged() {
+    let pc = FakePc::new(&two_monitors());
+    pc.world().shades.insert("B".into(), 90);
+    let (grab, _) = pc.ask(&mut pc.engine(), MonitorChoice::All);
+    let frame = frame(grab);
+    assert_eq!(frame.size(), (12, 8));
+    let (a, b) = ([10, 10, 10, 255], [90, 90, 90, 255]);
+    for (x, y, expected) in [
+        (0, 0, b),
+        (3, 5, b),
+        (4, 2, a),
+        (11, 7, a),
+        (0, 6, BLACK),
+        (5, 0, BLACK),
+        // A's pointer sticks out onto B, which is drawn after A.
+        (3, 2, [255; 4]),
+    ] {
+        assert_eq!(shade_at(&frame, x, y), expected, "at {x},{y}");
+    }
+}
