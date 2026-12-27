@@ -240,4 +240,46 @@ mod tests {
         assert!(DaySet::default().is_empty() && !days.is_empty());
         assert_eq!(Weekday::ALL.into_iter().collect::<DaySet>(), DaySet::EVERY_DAY);
     }
+
+    #[test]
+    fn a_window_includes_its_start_but_not_its_end() {
+        let lesson = schedule([window([Monday, Wednesday], at(9, 0), at(10, 0))]);
+        assert!(!lesson.is_active(Monday, at(8, 59)));
+        assert!(lesson.is_active(Monday, at(9, 0)));
+        assert!(lesson.is_active(Wednesday, at(9, 59)));
+        assert!(!lesson.is_active(Monday, at(10, 0)));
+        assert!(!lesson.is_active(Tuesday, at(9, 30)));
+    }
+
+    #[test]
+    fn a_window_past_midnight_belongs_to_the_day_it_starts_on() {
+        let night = schedule([window([Friday], at(22, 0), at(6, 0))]);
+        assert!(!night.is_active(Friday, at(5, 0)));
+        assert!(night.is_active(Friday, at(22, 0)));
+        assert!(night.is_active(Saturday, at(0, 0)) && night.is_active(Saturday, at(5, 59)));
+        assert!(!night.is_active(Saturday, at(6, 0)) && !night.is_active(Saturday, at(22, 0)));
+    }
+
+    #[test]
+    fn sunday_night_runs_into_monday_morning() {
+        let night = schedule([window([Sunday], at(23, 0), at(1, 0))]);
+        assert!(night.is_active(Sunday, at(23, 30)) && night.is_active(Monday, at(0, 59)));
+        assert!(!night.is_active(Monday, at(1, 0)));
+        assert_eq!(night.minutes_until_change(Sunday, at(23, 30)), Some(90));
+        assert_eq!(night.minutes_until_change(Monday, at(1, 0)), Some(6 * 1440 + 22 * 60));
+    }
+
+    #[test]
+    fn equal_start_and_end_last_a_whole_day() {
+        let whole_day = schedule([window([Tuesday], at(0, 0), at(0, 0))]);
+        assert!(whole_day.is_active(Tuesday, at(0, 0)));
+        assert!(whole_day.is_active(Tuesday, MinuteOfDay::MAX));
+        assert!(!whole_day.is_active(Monday, MinuteOfDay::MAX));
+        assert!(!whole_day.is_active(Wednesday, at(0, 0)));
+
+        let from_noon = schedule([window([Tuesday], at(12, 0), at(12, 0))]);
+        assert!(!from_noon.is_active(Tuesday, at(11, 59)));
+        assert!(from_noon.is_active(Wednesday, at(11, 59)));
+        assert!(!from_noon.is_active(Wednesday, at(12, 0)));
+    }
 }
