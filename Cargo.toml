@@ -79,6 +79,8 @@ debug = false
 # Pixel and crypto work is unusably slow without optimisation, even in tests.
 [profile.dev.package.rw-media]
 opt-level = 2
+[profile.dev.package.rw-ui]
+opt-level = 2
 [profile.dev.package.jpeg-encoder]
 opt-level = 3
 [profile.dev.package.zune-jpeg]
