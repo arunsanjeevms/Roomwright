@@ -1,0 +1,45 @@
+//! What the student is shown, as one value. The windows only have to draw it.
+
+use rw_proto::{Answer, Letter, MessageId, PublicKey, Role};
+use serde::{Deserialize, Serialize};
+
+/// Tells one connection apart from another, even from the same console.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SessionId(pub u64);
+
+/// A console that is connected right now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Viewer {
+    pub key: PublicKey,
+    pub name: String,
+    pub role: Role,
+}
+
+/// What the student is told about who can see their screen. The console has no
+/// way to change or hide it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Watching {
+    pub connected: Vec<String>,
+    /// Sees this screen as a small picture among the others.
+    pub on_wall: Vec<String>,
+    /// Is looking closely at this screen in particular.
+    pub close_up: Vec<String>,
+    /// Has the mouse and keyboard.
+    pub control: Option<String>,
+}
+
+/// The cover over every monitor when a teacher wants everyone to look up.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EyesUp {
+    pub from: String,
+    pub text: String,
+}
+
+/// A message or question, and who sent it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Received {
+    pub from: String,
+    pub letter: Letter,
+    /// False while the teacher wants it to stay.
+    pub can_close: bool,
+}
