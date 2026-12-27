@@ -95,3 +95,48 @@ unsafe extern "system" fn service_main(_: u32, _: *mut PWSTR) {
     }
     report(SERVICE_STOPPED, u32::from(result.is_err()));
 }
+
+fn report(state: SERVICE_STATUS_CURRENT_STATE, exit_code: u32) {
+    let accepted = if state == SERVICE_RUNNING {
+        SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | SERVICE_ACCEPT_SESSIONCHANGE
+    } else {
+        0
+    };
+    let waiting = state == SERVICE_START_PENDING || state == SERVICE_STOP_PENDING;
+    let status = SERVICE_STATUS {
+        dwServiceType: SERVICE_WIN32_OWN_PROCESS,
+        dwCurrentState: state,
+        dwControlsAccepted: accepted,
+        dwWin32ExitCode: exit_code,
+        dwServiceSpecificExitCode: 0,
+        dwCheckPoint: 0,
+        dwWaitHint: if waiting { 8000 } else { 0 },
+    };
+    let handle = SERVICE_STATUS_HANDLE(STATUS.load(Ordering::Acquire));
+    // SAFETY: Windows checks the handle, and `status` outlives the call.
+    if let Err(error) = unsafe { SetServiceStatus(handle, &status) } {
+        tracing::warn!(%error, "Windows did not take the service's state");
+    }
+}
+
+unsafe extern "system" fn on_control(
+    control: u32,
+    _: u32,
+    _: *mut c_void,
+    context: *mut c_void,
+) -> u32 {
+    // SAFETY: `context` is the sender that `service_main` left for this.
+    let events = unsafe { &*context.cast_const().cast::<mpsc::Sender<ServiceEvent>>() };
+    match control {
+        SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN => {
+            report(SERVICE_STOP_PENDING, 0);
+            let _ = events.send(ServiceEvent::Stop);
+        }
+        SERVICE_CONTROL_SESSIONCHANGE => {
+            let _ = events.send(ServiceEvent::SessionChanged);
+        }
+        SERVICE_CONTROL_INTERROGATE => {}
+        _ => return ERROR_CALL_NOT_IMPLEMENTED.0,
+    }
+    NO_ERROR.0
+}
