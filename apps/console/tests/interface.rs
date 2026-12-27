@@ -42,3 +42,15 @@ impl Student {
         self.pc.watching()
     }
 }
+
+/// A teacher sitting in front of the console.
+struct Teacher {
+    stage: Stage,
+    app: Rc<App>,
+    console: Console,
+    runtime: Runtime,
+    folder: TempDir,
+    /// Where the "save file" dialog says to save.
+    save_as: Rc<RefCell<Option<PathBuf>>>,
+    search_targets: Rc<RefCell<Vec<SocketAddr>>>,
+}
