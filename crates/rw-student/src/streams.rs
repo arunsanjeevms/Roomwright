@@ -6,9 +6,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rw_media::{Frame, Grab, MediaError, ScreenSource, delta::DeltaEncoder, jpeg, scale::Scaler};
+use rw_media::{
+    AdaptiveEncoder, Frame, Grab, H264Settings, MediaError, SETTLE_AFTER, ScreenSource, h264, jpeg,
+    scale::Scaler,
+};
 use rw_proto::{
-    MediaPacket, MediaPayload, MonitorChoice, ScreenState, StreamId, ViewOptions, WallOptions,
+    Codec, MediaPacket, MediaPayload, MonitorChoice, ScreenState, StreamId, ViewOptions,
+    WallOptions,
 };
 use tokio::{
     sync::{Notify, watch},
@@ -24,6 +28,8 @@ const SLOWEST: Duration = Duration::from_secs(60);
 const FASTEST: Duration = Duration::from_millis(33);
 /// How soon to look again when the network is behind.
 const ROOM_CHECK: Duration = Duration::from_millis(15);
+/// Bits per second for video of one screen to one console.
+const VIDEO: u32 = 6_000_000;
 
 /// The latest thing seen on screen.
 #[derive(Clone, Default)]
@@ -183,7 +189,7 @@ pub(crate) async fn wall(
 ) {
     let limits = box_for(options.max_width, options.max_height);
     let interval = Duration::from_millis(u64::from(options.interval_ms));
-    let encode = move |scaler: &mut Scaler, frame: &Frame, _full: bool| {
+    let encode = move |scaler: &mut Scaler, frame: &Frame, _: Want| {
         let small = scaler.fit(frame, limits.0, limits.1)?;
         let picture = MediaPayload::Picture(jpeg::encode(small, options.quality)?);
         Ok(Some((small.width as u16, small.height as u16, picture)))
@@ -191,7 +197,8 @@ pub(crate) async fn wall(
     stream(options.stream, interval, shots, port, refresh, Scaler::default(), encode).await;
 }
 
-/// Sends one student's full view as changes on top of the previous picture.
+/// Sends one student's full view as changes on top of the previous picture, or as
+/// video while a lot is moving.
 pub(crate) async fn view(
     options: ViewOptions,
     shots: watch::Receiver<Shot>,
@@ -200,13 +207,35 @@ pub(crate) async fn view(
 ) {
     let limits = box_for(options.max_width, options.max_height);
     let interval = Duration::from_secs(1) / u32::from(options.max_fps.max(1));
-    let tools = (Scaler::default(), DeltaEncoder::default());
-    let encode = move |(scaler, delta): &mut (Scaler, DeltaEncoder), frame: &Frame, full: bool| {
+    let mut encoder = AdaptiveEncoder::new(options.quality);
+    let settings = H264Settings { bitrate: VIDEO, frame_rate: u32::from(options.max_fps.max(1)) };
+    encoder.set_video(plays_video(options.codec).await.then_some(settings));
+    let tools = (Scaler::default(), encoder);
+    let encode = move |(scaler, encoder): &mut (Scaler, AdaptiveEncoder), frame: &Frame, want| {
         let fitted = scaler.fit(frame, limits.0, limits.1)?;
-        let payload = delta.encode(fitted, options.quality, full)?;
+        let payload = match want {
+            Want::Sharp => encoder.settle(fitted)?,
+            want => encoder.encode(fitted, Instant::now(), want == Want::Full)?,
+        };
         Ok(payload.map(|payload| (fitted.width as u16, fitted.height as u16, payload)))
     };
     stream(options.stream, interval, shots, port, refresh, tools, encode).await;
+}
+
+/// Whether this PC can send video to someone who can play it. Finding out for the
+/// first time takes a moment.
+async fn plays_video(codec: Codec) -> bool {
+    codec == Codec::H264 && spawn_blocking(|| h264::probe().encode).await.unwrap_or(false)
+}
+
+/// What a stream needs next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Want {
+    Changes,
+    /// The console has nothing to build on.
+    Full,
+    /// A video has stopped moving, so its last picture is sent once more, sharp.
+    Sharp,
 }
 
 /// A console asking for a picture of no size gets a tiny one instead of an error.
@@ -225,12 +254,13 @@ async fn stream<T: Send + 'static>(
     port: Arc<dyn ConsolePort>,
     refresh: Arc<Notify>,
     tools: T,
-    encode: impl Fn(&mut T, &Frame, bool) -> Encoded + Clone + Send + 'static,
+    encode: impl Fn(&mut T, &Frame, Want) -> Encoded + Clone + Send + 'static,
 ) {
     let mut packets = Packets::new(id);
     let mut tools = Some(tools);
     let mut sent = None;
-    let mut full = true;
+    let mut want = Want::Full;
+    let mut settle_at: Option<Instant> = None;
     // Captures come at the same pace, but never to the millisecond. A little less
     // than a whole interval keeps a picture that is slightly early from being
     // passed over.
@@ -241,7 +271,7 @@ async fn stream<T: Send + 'static>(
             () = sleep_until(next.into()) => {}
             () = refresh.notified() => {
                 sent = None;
-                full = true;
+                want = Want::Full;
             }
         }
         if !port.has_room() {
@@ -258,7 +288,7 @@ async fn stream<T: Send + 'static>(
                 // Without a capture thread this is all that can still happen.
                 () = refresh.notified() => {
                     sent = None;
-                    full = true;
+                    want = Want::Full;
                 }
             }
             continue;
@@ -270,7 +300,7 @@ async fn stream<T: Send + 'static>(
                 let Some(mut own) = tools.take() else { return };
                 let encode = encode.clone();
                 let work = spawn_blocking(move || {
-                    let result = encode(&mut own, &frame, full);
+                    let result = encode(&mut own, &frame, want);
                     (own, result)
                 });
                 let Ok((own, result)) = work.await else {
@@ -281,7 +311,8 @@ async fn stream<T: Send + 'static>(
                     Ok(encoded) => encoded.map(|(w, h, payload)| packets.next(w, h, payload)),
                     Err(error) => {
                         tracing::warn!(%error, "a picture could not be encoded");
-                        full = true;
+                        want = Want::Full;
+                        settle_at = None;
                         continue;
                     }
                 }
@@ -289,10 +320,8 @@ async fn stream<T: Send + 'static>(
         };
         sent = Some(shot.number);
         // If this packet is lost, what follows can't build on it.
-        full = packet.is_some_and(|packet| {
-            let is_state = matches!(packet.payload, MediaPayload::State(_));
-            !port.send_media(packet) || is_state
-        });
+        let is_state = matches!(packet.payload, MediaPayload::State(_));
+        want = if port.send_media(packet) && !is_state { Want::Changes } else { Want::Full };
     }
 }
 
