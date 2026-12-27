@@ -124,3 +124,24 @@ fn try_out(options: TryOptions) -> anyhow::Result<()> {
         println!("Waiting for consoles at {}", service.node().address());
     })
 }
+
+/// Runs until told to stop.
+fn run(
+    options: ServiceOptions,
+    events: &mpsc::Receiver<ServiceEvent>,
+    started: impl FnOnce(&Service),
+) -> anyhow::Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .context("starting the network threads")?;
+    let service = runtime.block_on(Service::start(options))?;
+    started(&service);
+    while let Ok(ServiceEvent::SessionChanged) = events.recv() {
+        service.session_changed();
+    }
+    runtime.block_on(service.stop());
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    Ok(())
+}
