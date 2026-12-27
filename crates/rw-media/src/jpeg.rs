@@ -189,4 +189,40 @@ mod tests {
         jpeg.splice(end..end, [0xFF, 0xDC, 0x00, 0x04, 0xFF, 0xFF]);
         assert!(matches!(decode(&jpeg, PLENTY), Err(MediaError::UnexpectedJpeg)));
     }
+
+    #[test]
+    fn only_our_own_kind_of_jpeg_is_accepted() {
+        let frame = sample(64, 64);
+        let mut progressive = Vec::new();
+        let mut encoder = Encoder::new(&mut progressive, 50);
+        encoder.set_progressive(true);
+        encoder.encode(&frame.pixels, 64, 64, ColorType::Bgra).unwrap();
+        assert!(matches!(decode(&progressive, PLENTY), Err(MediaError::UnexpectedJpeg)));
+
+        let mut grey = Vec::new();
+        Encoder::new(&mut grey, 50).encode(&[128; 64 * 64], 64, 64, ColorType::Luma).unwrap();
+        assert!(matches!(decode(&grey, PLENTY), Err(MediaError::UnexpectedJpeg)));
+    }
+
+    #[test]
+    fn a_picture_cut_short_is_an_error() {
+        let jpeg = encode(&sample(64, 64), 50).unwrap();
+        for length in 0..jpeg.len() - 2 {
+            assert!(decode(&jpeg[..length], PLENTY).is_err(), "accepted {length} bytes");
+        }
+    }
+
+    #[test]
+    fn a_picture_of_another_size_than_agreed_is_refused() {
+        let jpeg = encode(&sample(20, 10), 50).unwrap();
+        let mut pixels = Vec::new();
+        assert!(decode_sized(&jpeg, (20, 10), &mut pixels).is_ok());
+        for size in [(10, 20), (20, 11), (200, 100)] {
+            assert!(matches!(
+                decode_sized(&jpeg, size, &mut pixels),
+                Err(MediaError::WrongSize { found: (20, 10), .. })
+            ));
+        }
+        assert!(decode_sized(&jpeg, (2, 2), &mut pixels).is_err());
+    }
 }
