@@ -310,3 +310,43 @@ struct Board {
     status: watch::Sender<StudentStatus>,
     reports: mpsc::Sender<(u64, Option<FromAgent>)>,
 }
+
+impl Board {
+    async fn work(
+        mut self,
+        mut inbox: mpsc::Receiver<Order>,
+        mut agents: mpsc::Receiver<Agent>,
+        mut from_agent: mpsc::Receiver<(u64, Option<FromAgent>)>,
+    ) {
+        loop {
+            tokio::select! {
+                order = inbox.recv() => match order {
+                    Some(order) => self.pass_on(order),
+                    None => break,
+                },
+                Some(agent) = agents.recv() => self.welcome(agent),
+                Some((number, report)) = from_agent.recv() => {
+                    if number == self.number {
+                        self.hear(report);
+                    }
+                }
+            }
+        }
+    }
+
+    fn delivery(
+        &self,
+        session: SessionId,
+        port: &Arc<dyn ConsolePort>,
+    ) -> (mpsc::UnboundedSender<MediaPacket>, JoinHandle<()>) {
+        let (pictures, waiting) = mpsc::unbounded_channel();
+        let agent = self.agent.as_ref().map(|agent| agent.out.clone());
+        (pictures, tokio::spawn(deliver(session, Arc::clone(port), waiting, agent)))
+    }
+
+    fn tell(&self, message: ToAgent) {
+        if let Some(agent) = &self.agent {
+            let _ = agent.out.send(message);
+        }
+    }
+}
