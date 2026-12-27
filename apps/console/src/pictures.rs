@@ -210,4 +210,51 @@ mod tests {
             self.pictures.take()
         }
     }
+
+    fn frame(blue: u8) -> Frame {
+        Frame::filled(64, 32, [blue, 0, 0, 255]).unwrap()
+    }
+
+    fn picture(blue: u8) -> MediaPayload {
+        MediaPayload::Picture(jpeg::encode(&frame(blue), 95).unwrap())
+    }
+
+    #[test]
+    fn colours_arrive_the_right_way_round() {
+        let rig = Rig::new();
+        rig.send(WALL, 0, picture(250));
+        let shown = rig.next().remove(&(PC, WALL)).unwrap();
+        let pixel = shown.picture.unwrap().as_slice()[0];
+        assert!(pixel.b > 230 && pixel.r < 25 && pixel.a == 255, "{pixel:?}");
+        assert_eq!((shown.state, shown.count), (ScreenState::Live, 1));
+    }
+
+    #[test]
+    fn only_the_newest_picture_is_kept_and_the_window_is_told_once() {
+        let rig = Rig::new();
+        for sequence in 0..5 {
+            rig.send(WALL, sequence, picture(50 * sequence as u8));
+        }
+        let end = Instant::now() + PATIENCE;
+        let waiting = |rig: &Rig| {
+            let ready = rig.pictures.ready.lock().unwrap();
+            ready.get(&(PC, WALL)).map_or(0, |shown| shown.count)
+        };
+        while waiting(&rig) < 5 {
+            assert!(Instant::now() < end);
+            thread::sleep(Duration::from_millis(5));
+        }
+        let shown = rig.next().remove(&(PC, WALL)).unwrap();
+        assert!(shown.picture.unwrap().as_slice()[0].b > 180);
+        assert!(rig.ready.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_blocked_screen_is_reported_without_a_picture() {
+        let rig = Rig::new();
+        rig.send(WALL, 0, MediaPayload::State(ScreenState::Protected));
+        let shown = rig.next().remove(&(PC, WALL)).unwrap();
+        assert_eq!(shown.state, ScreenState::Protected);
+        assert!(shown.picture.is_none());
+    }
 }
