@@ -161,3 +161,53 @@ async fn messages_are_read_and_questions_answered() {
     assert_eq!(event, ConsoleEvent::Answered { pc: key, id: MessageId(2), answer });
     assert!(student.pc.scene().letters.is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_can_stay_until_it_is_withdrawn() {
+    let (teacher, student, key) = connected(Role::Teacher).await;
+    teacher.handle.request(&key, message(5, "Test in progress", true)).await.unwrap();
+    assert!(student.pc.is_locked() && !student.pc.scene().letters[0].can_close);
+    student.desk.student(StudentAction::Close(MessageId(5)));
+    student.desk.student(StudentAction::RaiseHand(true));
+    eventually("the hand is up", || student.pc.scene().hand_up).await;
+    assert_eq!(student.pc.scene().letters.len(), 1, "it can't be closed");
+
+    teacher.handle.request(&key, Command::Talk(TalkCommand::Withdraw(MessageId(5)))).await.unwrap();
+    assert!(!student.pc.is_locked() && student.pc.scene().letters.is_empty());
+
+    // Without its teacher, a message can't hold anyone up.
+    teacher.handle.request(&key, message(6, "Test in progress", true)).await.unwrap();
+    assert!(student.pc.is_locked());
+    drop(teacher);
+    eventually("the keyboard works again", || !student.pc.is_locked()).await;
+    assert!(student.pc.scene().letters[0].can_close);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_given_during_a_dropout_still_arrives() {
+    let (mut teacher, student, key) = connected(Role::Teacher).await;
+    teacher.handle.request(&key, question(8)).await.unwrap();
+    let mut scenes = student.pc.watch_scene();
+    teacher.handle.reconnect();
+    scenes.wait_for(|scene| scene.watching.connected.is_empty()).await.unwrap();
+    let answer = Answer { choices: vec![0], text: String::new() };
+    student.desk.student(StudentAction::Answer { id: MessageId(8), answer: answer.clone() });
+    let expected = ConsoleEvent::Answered { pc: key, id: MessageId(8), answer };
+    teacher.wait_for("the late answer", |event| *event == expected).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hands_go_up_and_down_on_both_sides() {
+    let (mut teacher, student, key) = connected(Role::Teacher).await;
+    let hand =
+        |raised| move |event: &ConsoleEvent| *event == ConsoleEvent::Hand { pc: key, raised };
+    student.desk.student(StudentAction::RaiseHand(true));
+    teacher.wait_for("the hand", hand(true)).await;
+    // The console learns of it again when it comes back.
+    teacher.handle.reconnect();
+    teacher.wait_for("the hand again", hand(true)).await;
+    eventually("it is connected", || teacher.handle.is_online(&key)).await;
+    teacher.handle.request(&key, Command::Talk(TalkCommand::LowerHand)).await.unwrap();
+    assert!(!student.pc.scene().hand_up);
+    teacher.wait_for("the hand is down", hand(false)).await;
+}
