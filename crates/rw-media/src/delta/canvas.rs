@@ -198,4 +198,48 @@ mod tests {
         assert_eq!(canvas.apply(&picture(0)).unwrap(), Applied::Updated);
         canvas
     }
+
+    fn pixel(canvas: &Canvas, x: usize, y: usize) -> u8 {
+        let frame = canvas.frame().unwrap();
+        frame.pixels[(y * frame.width as usize + x) * 4]
+    }
+
+    #[test]
+    fn a_patch_changes_only_its_own_place() {
+        let mut canvas = started();
+        let result = canvas.apply(&patches(1, vec![patch(32, 16, 8, 4)]));
+        assert_eq!(result.unwrap(), Applied::Updated);
+        for (x, y, white) in [(32, 16, true), (39, 19, true), (31, 16, false), (40, 19, false)] {
+            assert_eq!(pixel(&canvas, x, y) > 200, white, "pixel {x},{y}");
+        }
+        assert!(pixel(&canvas, 32, 15) < 200 && pixel(&canvas, 39, 20) < 200);
+    }
+
+    #[test]
+    fn patches_need_a_picture_to_go_on() {
+        let mut canvas = Canvas::new(LIMIT);
+        let early = canvas.apply(&patches(0, vec![patch(0, 0, 8, 8)])).unwrap();
+        assert_eq!(early, Applied::NeedsRefresh);
+        assert!(canvas.frame().is_none());
+    }
+
+    #[test]
+    fn after_a_gap_only_a_complete_picture_helps() {
+        let mut canvas = started();
+        for sequence in [2, 3, 4] {
+            let result = canvas.apply(&patches(sequence, vec![patch(0, 0, 8, 8)])).unwrap();
+            assert_eq!(result, Applied::NeedsRefresh);
+        }
+        assert!(pixel(&canvas, 0, 0) < 200, "a patch was drawn on a stale picture");
+        assert_eq!(canvas.apply(&picture(9)).unwrap(), Applied::Updated);
+        let result = canvas.apply(&patches(10, vec![patch(0, 0, 8, 8)])).unwrap();
+        assert_eq!(result, Applied::Updated);
+    }
+
+    #[test]
+    fn a_repeated_packet_counts_as_out_of_step() {
+        let mut canvas = started();
+        assert_eq!(canvas.apply(&patches(1, vec![])).unwrap(), Applied::Unchanged);
+        assert_eq!(canvas.apply(&patches(1, vec![])).unwrap(), Applied::NeedsRefresh);
+    }
 }
