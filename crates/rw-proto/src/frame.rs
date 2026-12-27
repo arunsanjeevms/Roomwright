@@ -143,4 +143,28 @@ mod tests {
         assert_eq!(r.push(&parts[1]).unwrap(), None);
         assert_eq!(r.push(&parts[2]).unwrap(), Some((Channel::Media, picture)));
     }
+
+    #[test]
+    fn oversized_messages_are_refused_on_both_sides() {
+        let limit = Channel::Control.max_message();
+        assert!(Outgoing::new(Channel::Control, vec![0; limit + 1]).is_err());
+
+        let mut r = Reassembler::default();
+        let mut chunk = vec![0u8; MAX_CHUNK];
+        chunk[0] = Channel::Control as u8;
+        let mut result = Ok(None);
+        for _ in 0..=limit / MAX_CHUNK_BODY {
+            result = r.push(&chunk);
+        }
+        assert!(matches!(result, Err(FrameError::TooLarge { .. })));
+    }
+
+    #[test]
+    fn malformed_chunks_are_refused() {
+        let mut r = Reassembler::default();
+        assert_eq!(r.push(&[]), Err(FrameError::BadHeader));
+        assert_eq!(r.push(&[0b0000_0011]), Err(FrameError::BadHeader));
+        assert_eq!(r.push(&[0b0100_0000]), Err(FrameError::BadHeader));
+        assert_eq!(r.push(&vec![0; MAX_CHUNK + 1]), Err(FrameError::BadHeader));
+    }
 }
