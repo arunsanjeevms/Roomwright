@@ -40,3 +40,37 @@ pub fn difference(a: &Frame, b: &Frame) -> Result<Difference, MediaError> {
     }
     Ok(Difference { mean: total as f64 / (a.area().pixels() * 3) as f64, worst_block: worst })
 }
+
+fn colour_difference(a: &[u8], b: &[u8]) -> u64 {
+    let pixels = a.chunks_exact(BYTES_PER_PIXEL).zip(b.chunks_exact(BYTES_PER_PIXEL));
+    pixels
+        .map(|(a, b)| (0..3).map(|channel| u64::from(a[channel].abs_diff(b[channel]))).sum::<u64>())
+        .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frame::Area;
+
+    #[test]
+    fn identical_pictures_do_not_differ() {
+        let frame = Frame::filled(33, 17, [1, 2, 3, 255]).unwrap();
+        assert_eq!(difference(&frame, &frame).unwrap(), Difference { mean: 0.0, worst_block: 0.0 });
+    }
+
+    #[test]
+    fn a_small_fault_shows_in_its_block_and_alpha_does_not_count() {
+        let clean = Frame::filled(64, 64, [100, 100, 100, 255]).unwrap();
+        let mut spoilt = clean.clone();
+        spoilt.paste(Area { x: 32, y: 16, width: 16, height: 16 }, &[130, 130, 130, 0].repeat(256));
+        let found = difference(&clean, &spoilt).unwrap();
+        assert_eq!(found, Difference { mean: 30.0 / 16.0, worst_block: 30.0 });
+    }
+
+    #[test]
+    fn different_sizes_cannot_be_compared() {
+        let (a, b) = (Frame::filled(2, 3, [0; 4]).unwrap(), Frame::filled(3, 2, [0; 4]).unwrap());
+        assert!(matches!(difference(&a, &b), Err(MediaError::WrongSize { .. })));
+    }
+}
