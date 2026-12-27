@@ -102,3 +102,40 @@ fn main() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Args, String> {
+        parse_args(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn accepts_the_command_line_rustc_uses() {
+        let args = parse(&[
+            "-d", "a b.def", "-D", "kernel32.dll", "-l", "out.lib", "-m", "i386:x86-64", "-f",
+            "--64", "--no-leading-underscore", "--temp-prefix", "kernel32.dll",
+        ])
+        .unwrap();
+        assert_eq!(args.dll, "kernel32.dll");
+        assert_eq!(args.def, PathBuf::from("a b.def"));
+        assert_eq!(args.machine, MachineType::AMD64);
+    }
+
+    #[test]
+    fn refuses_what_it_does_not_understand() {
+        assert!(parse(&["--kill-at"]).is_err());
+        assert!(parse(&["-d", "x.def"]).is_err());
+        assert!(parse(&["-m", "i386"]).is_err());
+        assert!(parse(&["-d"]).is_err());
+    }
+
+    #[test]
+    fn ids_depend_on_both_the_dll_and_its_exports() {
+        let id = content_id([b"a.dll", b"f"]);
+        assert_eq!(id, content_id([b"a.dll", b"f"]));
+        assert_ne!(id, content_id([b"b.dll", b"f"]));
+        assert_ne!(id, content_id([b"a.dllf", b""]));
+    }
+}
