@@ -172,4 +172,34 @@ mod tests {
             assert_eq!(fs::read(loaded.damaged.unwrap()).unwrap(), damage);
         }
     }
+
+    #[test]
+    fn stopping_at_any_point_during_a_save_loses_nothing_older() {
+        let (_folder, settings) = file();
+        settings.save(&sample("Lab 1")).unwrap();
+
+        // Stopped while writing the new file.
+        fs::write(settings.sibling("new"), b"room = \"half").unwrap();
+        assert_eq!(settings.load().unwrap().value, sample("Lab 1"));
+
+        // Stopped between the two renames.
+        fs::rename(settings.path(), settings.sibling("bak")).unwrap();
+        let loaded = settings.load().unwrap();
+        assert_eq!((loaded.value, loaded.origin), (sample("Lab 1"), Origin::Backup));
+
+        settings.save(&sample("Lab 2")).unwrap();
+        assert_eq!(settings.load().unwrap().value, sample("Lab 2"));
+    }
+
+    #[test]
+    fn two_damaged_files_still_start_the_app() {
+        let (_folder, settings) = file();
+        settings.save(&sample("Lab 1")).unwrap();
+        settings.save(&sample("Lab 2")).unwrap();
+        fs::write(settings.path(), b"?").unwrap();
+        fs::write(settings.sibling("bak"), b"?").unwrap();
+        let loaded = settings.load().unwrap();
+        assert_eq!(loaded.origin, Origin::Default);
+        assert!(loaded.damaged.is_some());
+    }
 }
