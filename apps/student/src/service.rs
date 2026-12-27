@@ -236,3 +236,17 @@ pub fn installed_folder() -> anyhow::Result<PathBuf> {
     folders::keep_private(&folder)?;
     Ok(folder)
 }
+
+/// Lets a console see this PC, as its enrolment file allows. Returns the
+/// console's name. A running service has to be restarted to notice.
+pub fn enrol(folder: &Path, file: &Path) -> anyhow::Result<String> {
+    let text = std::fs::read_to_string(file)
+        .with_context(|| format!("{} could not be read", file.display()))?;
+    let enrolment = EnrolmentFile::from_text(&text, jiff::Timestamp::now())?;
+    let name = enrolment.console_name.clone();
+    let settings_file = SettingsFile::new(folder.join("student.toml"));
+    let mut settings: StudentSettings = settings_file.load()?.value;
+    settings.enrol(enrolment.into());
+    settings_file.save(&settings)?;
+    Ok(name)
+}
