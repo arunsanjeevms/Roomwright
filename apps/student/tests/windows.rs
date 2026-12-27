@@ -180,3 +180,51 @@ fn a_question_is_answered_by_choosing_and_writing() {
     let answer = Answer { choices: vec![1], text: "and dust".into() };
     assert_eq!(*pupil.done.borrow(), [StudentAction::Answer { id: MessageId(9), answer }]);
 }
+
+#[test]
+fn several_choices_can_be_ticked_and_unticked() {
+    let pupil = Pupil::new();
+    let window = pupil.windows.letter();
+    pupil.sees(|scene| scene.letters = vec![letter(1, question(true, false))]);
+    pupil.stage.show(window, 480.0, 420.0, 1.0).unwrap();
+    for name in ["Evaporation", "Magic", "Condensation", "Magic"] {
+        pupil.click(window, name);
+    }
+    pupil.click(window, "Send answer");
+    let answer = Answer { choices: vec![0, 1], text: String::new() };
+    assert_eq!(*pupil.done.borrow(), [StudentAction::Answer { id: MessageId(1), answer }]);
+}
+
+#[test]
+fn the_panel_lists_viewers_and_raises_a_hand() {
+    let pupil = Pupil::new();
+    let panel = pupil.windows.panel();
+    pupil.sees(|scene| {
+        scene.watching.connected = vec!["Mr Lind".into(), "Ms Okonkwo".into()];
+        scene.watching.on_wall = vec!["Ms Okonkwo".into()];
+    });
+    pupil.stage.show(panel, 400.0, 440.0, 1.0).unwrap();
+    assert_eq!(panel.get_viewers().row_count(), 2);
+    pupil.click(panel, "Put my hand up");
+    pupil.sees(|scene| scene.hand_up = true);
+    pupil.click(panel, "Take my hand down");
+    let expected = [StudentAction::RaiseHand(true), StudentAction::RaiseHand(false)];
+    assert_eq!(*pupil.done.borrow(), expected);
+}
+
+#[test]
+fn the_banner_stays_above_the_covers() {
+    let pupil = Pupil::new();
+    pupil.sees(|scene| {
+        scene.eyes_up = Some(EyesUp { from: "Ms Okonkwo".into(), text: String::new() });
+        scene.watching.control = Some("Ms Okonkwo".into());
+    });
+    assert_eq!(*pupil.placed.borrow(), ["cover 0", "cover 1", "banner"]);
+    pupil.placed.borrow_mut().clear();
+    pupil.windows.keep_in_place();
+    assert_eq!(*pupil.placed.borrow(), ["cover 0", "cover 1", "banner"]);
+    pupil.sees(|_| ());
+    pupil.placed.borrow_mut().clear();
+    pupil.windows.keep_in_place();
+    assert!(pupil.placed.borrow().is_empty());
+}
