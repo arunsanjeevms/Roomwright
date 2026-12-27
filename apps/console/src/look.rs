@@ -72,4 +72,45 @@ impl Look {
         look.window.show()?;
         Ok(look)
     }
+
+    pub fn window(&self) -> LookWindow {
+        self.window.clone_strong()
+    }
+
+    pub fn pc(&self) -> PublicKey {
+        self.pc.get()
+    }
+
+    /// Shows another student in the same window.
+    pub fn go_to(&self, app: &App, pc: PublicKey) {
+        let was_open = self.is_open.replace(true);
+        if was_open && pc == self.pc.get() {
+            return;
+        }
+        if was_open {
+            self.stop(app);
+        }
+        self.pc.set(pc);
+        self.start(app);
+        if let Err(error) = self.window.show() {
+            tracing::error!(%error, "the close-up window could not be shown");
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.is_open.get()
+    }
+
+    fn close(&self, app: &App) {
+        self.stop(app);
+        self.forget_picture();
+        self.is_open.set(false);
+    }
+
+    fn start(&self, app: &App) {
+        self.forget_picture();
+        self.window.set_monitor(0);
+        self.describe(app);
+        self.ask(app);
+    }
 }
