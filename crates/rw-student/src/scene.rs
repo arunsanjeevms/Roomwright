@@ -43,3 +43,22 @@ pub struct Received {
     /// False while the teacher wants it to stay.
     pub can_close: bool,
 }
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Scene {
+    pub watching: Watching,
+    /// Whose wish it is that this keyboard and mouse rest.
+    pub locked_by: Option<String>,
+    pub eyes_up: Option<EyesUp>,
+    /// Oldest first.
+    pub letters: Vec<Received>,
+    pub hand_up: bool,
+}
+
+/// What a student does in Roomwright's own windows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StudentAction {
+    RaiseHand(bool),
+    Close(MessageId),
+    Answer { id: MessageId, answer: Answer },
+}
