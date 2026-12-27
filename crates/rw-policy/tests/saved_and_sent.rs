@@ -181,3 +181,55 @@ proptest! {
         let _ = toml::from_str::<RuleSet>(&text);
     }
 }
+
+#[test]
+fn the_highest_id_survives() {
+    check_both_formats(RuleSet { id: u64::MAX, ..RuleSet::default() }).unwrap();
+}
+
+#[test]
+fn a_saved_file_reads_well_and_may_leave_things_out() {
+    let text = r#"
+        name = "Maths test"
+        [apps]
+        mode = "only-listed"
+        patterns = ["calc.exe", 'C:\Maths\*']
+        [sites]
+        mode = "block-all"
+        on-block = "ignored, because the field is called on_block"
+        on_block = "close-tab"
+        [sound]
+        volume_percent = 40
+        [[schedule.windows]]
+        days = ["monday", "friday"]
+        start = 540
+        end = 600
+    "#;
+    let rules: RuleSet = toml::from_str(text).unwrap();
+    assert_eq!(rules.apps.patterns.len(), 2);
+    assert_eq!(rules.sites.on_block, OnBlock::CloseTab);
+    let window = &rules.schedule.as_ref().unwrap().windows[0];
+    assert_eq!(window.days, DaySet::from(vec![Weekday::Friday, Weekday::Monday]));
+    assert_eq!(rules.limit, None);
+    assert_eq!(toml::from_str::<RuleSet>("").unwrap(), RuleSet::default());
+}
+
+#[test]
+fn values_that_could_never_be_made_are_refused() {
+    fn read<T: DeserializeOwned>(value: &str) -> Result<T, String> {
+        let text = format!("value = {value}");
+        toml::from_str(&text).map(|holder: Holder<T>| holder.value).map_err(|e| e.to_string())
+    }
+    assert!(read::<MinuteOfDay>("1439").is_ok());
+    assert!(read::<MinuteOfDay>("1440").unwrap_err().contains("the most allowed is 1439"));
+    assert!(read::<Percent>("100").is_ok());
+    assert!(read::<Percent>("101").unwrap_err().contains("the most allowed is 100"));
+    assert!(read::<AppPattern>("'*.exe'").unwrap_err().contains("matches every program"));
+    assert!(read::<SitePattern>("'com'").unwrap_err().contains("every website"));
+    assert!(read::<Weekday>("'someday'").is_err());
+
+    assert!(postcard::from_bytes::<MinuteOfDay>(&postcard::to_stdvec(&1440u16).unwrap()).is_err());
+    assert!(postcard::from_bytes::<Percent>(&postcard::to_stdvec(&101u8).unwrap()).is_err());
+    assert!(postcard::from_bytes::<AppPattern>(&postcard::to_stdvec("*").unwrap()).is_err());
+    assert!(postcard::from_bytes::<SitePattern>(&postcard::to_stdvec("com").unwrap()).is_err());
+}
