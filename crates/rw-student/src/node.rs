@@ -106,3 +106,10 @@ impl Shared {
         self.active().get(key).map(|(_, sender)| sender.clone())
     }
 }
+
+/// This PC's presence on the network.
+pub struct Node {
+    shared: Arc<Shared>,
+    address: SocketAddr,
+    tasks: JoinSet<()>,
+}
