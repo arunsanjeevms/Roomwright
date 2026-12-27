@@ -167,4 +167,49 @@ mod tests {
         assert_eq!(r.push(&[0b0100_0000]), Err(FrameError::BadHeader));
         assert_eq!(r.push(&vec![0; MAX_CHUNK + 1]), Err(FrameError::BadHeader));
     }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        /// However chunks from different channels interleave, every message
+        /// comes out whole.
+        #[test]
+        fn interleaved_messages_survive(
+            sizes in prop::array::uniform3(0usize..60_000),
+            order in prop::collection::vec(0usize..3, 1..40),
+        ) {
+            let messages: Vec<Vec<u8>> = sizes
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (0..*n).map(|b| (b * (i + 3)) as u8).collect())
+                .collect();
+            let mut queues: Vec<_> = Channel::ALL
+                .into_iter()
+                .zip(&messages)
+                .map(|(c, m)| chunks(c, m).into_iter())
+                .collect();
+            let mut r = Reassembler::default();
+            let mut done = Vec::new();
+            for i in order.into_iter().chain((0..3).cycle().take(3 * 8)) {
+                if let Some(chunk) = queues[i].next() {
+                    done.extend(r.push(&chunk).unwrap());
+                }
+            }
+            prop_assert_eq!(done.len(), 3);
+            for (channel, bytes) in done {
+                prop_assert_eq!(&bytes, &messages[channel as usize]);
+            }
+        }
+
+        /// Hostile bytes may be refused, but must never panic.
+        #[test]
+        fn arbitrary_chunks_never_panic(
+            input in prop::collection::vec(prop::collection::vec(any::<u8>(), 0..64), 0..32),
+        ) {
+            let mut r = Reassembler::default();
+            for chunk in &input {
+                let _ = r.push(chunk);
+            }
+        }
+    }
 }
