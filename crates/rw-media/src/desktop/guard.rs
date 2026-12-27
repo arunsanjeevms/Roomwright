@@ -89,3 +89,46 @@ fn desktop_name(desktop: HDESK) -> Result<String> {
     describe_desktop(desktop, UOI_NAME, &mut name)?;
     Ok(super::text(&name))
 }
+
+fn describe_desktop<T: Copy>(
+    desktop: HDESK,
+    what: USER_OBJECT_INFORMATION_INDEX,
+    answer: &mut [T],
+) -> Result<()> {
+    let size = size_of_val(answer) as u32;
+    let answer = Some(answer.as_mut_ptr().cast());
+    // SAFETY: `answer` points to `size` writable bytes. Both kinds of answer used
+    // here are plain numbers, for which any bytes are valid.
+    unsafe { GetUserObjectInformationW(HANDLE(desktop.0), what, answer, size, None) }
+}
+
+/// The picture and clock of the lock screen can be on the ordinary desktop, so
+/// only the session tells that it is locked.
+fn is_session_locked() -> bool {
+    session_flags() != Some(WTS_SESSIONSTATE_UNLOCK)
+}
+
+fn session_flags() -> Option<u32> {
+    let mut answer = PWSTR::null();
+    let mut size = 0;
+    // SAFETY: both pointers are valid. On success, `answer` points to `size` bytes
+    // that have to be freed.
+    unsafe {
+        WTSQuerySessionInformationW(
+            None,
+            WTS_CURRENT_SESSION,
+            WTSSessionInfoEx,
+            &mut answer,
+            &mut size,
+        )
+        .ok()?;
+    }
+    let is_complete = size as usize >= size_of::<WTSINFOEXW>();
+    // SAFETY: the answer to this question has this type, and is long enough.
+    let info = is_complete.then(|| unsafe { answer.0.cast::<WTSINFOEXW>().read_unaligned() });
+    // SAFETY: the memory came from the call above and isn't used again.
+    unsafe { WTSFreeMemory(answer.0.cast()) };
+    let info = info.filter(|info| info.Level == 1)?;
+    // SAFETY: level 1 is the only kind of data, and the level says it is there.
+    Some(unsafe { info.Data.WTSInfoExLevel1.SessionFlags } as u32)
+}
