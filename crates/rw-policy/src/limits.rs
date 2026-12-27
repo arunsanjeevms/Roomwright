@@ -193,3 +193,59 @@ enum Phase {
         away: bool,
     },
 }
+
+impl LimitTimer {
+    /// Call this after each [`UsageClock::record`], with the same `now_ms`.
+    ///
+    /// Once started, the countdown runs on even if the student stops doing
+    /// anything. Only sleep and other gaps in the samples pause it.
+    pub fn step(&mut self, limit: &DailyLimit, clock: &UsageClock, now_ms: u64) -> LimitStep {
+        let elapsed = self.last_ms.replace(now_ms).and_then(|last| time_between(last, now_ms));
+        let remaining = limit.remaining(clock.used());
+        if remaining.is_zero() {
+            self.step_without_time(limit, clock.is_active(), elapsed)
+        } else {
+            self.phase = Phase::InTime;
+            self.step_in_time(limit, remaining)
+        }
+    }
+
+    fn step_in_time(&mut self, limit: &DailyLimit, remaining: Duration) -> LimitStep {
+        // More time than before means a new day or a kinder limit, so the
+        // warning is due once more.
+        let has_warned = self.warned_at.is_some_and(|at| remaining <= at);
+        if has_warned || remaining > WARNING_LEAD || !limit.has_warning() {
+            return LimitStep::Fine { remaining };
+        }
+        self.warned_at = Some(remaining);
+        LimitStep::Warn
+    }
+
+    fn step_without_time(
+        &mut self,
+        limit: &DailyLimit,
+        is_active: bool,
+        elapsed: Option<u64>,
+    ) -> LimitStep {
+        let countdown_ms = u64::from(limit.countdown_secs) * 1000;
+        let left_ms = match self.phase {
+            Phase::InTime => countdown_ms,
+            Phase::CountingDown { left_ms } => left_ms.saturating_sub(elapsed.unwrap_or(0)),
+            Phase::Acted { away } => {
+                let was_away = away || elapsed.is_none();
+                if !(was_away && is_active) {
+                    self.phase = Phase::Acted { away: was_away || !is_active };
+                    return LimitStep::Countdown { seconds_left: 0 };
+                }
+                countdown_ms.min(RETURN_COUNTDOWN_MS)
+            }
+        };
+        if left_ms == 0 {
+            self.phase = Phase::Acted { away: false };
+            return LimitStep::ActNow(limit.action);
+        }
+        self.phase = Phase::CountingDown { left_ms };
+        let seconds_left = u32::try_from(left_ms.div_ceil(1000)).unwrap_or(u32::MAX);
+        LimitStep::Countdown { seconds_left }
+    }
+}
