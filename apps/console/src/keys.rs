@@ -159,55 +159,70 @@ pub fn typed(text: &str, down: bool, shortcut: bool) -> Vec<InputEvent> {
     }
 }
 
-/// Slint sends keys that type nothing as characters of its own.
+/// Slint sends keys that type nothing as characters of its own. Each is here with
+/// the number Windows gives it.
+const SPECIAL: [(Key, u16); 39] = [
+    (Key::Backspace, 0x08),
+    (Key::Tab, 0x09),
+    // Shift is on its way already.
+    (Key::Backtab, 0x09),
+    (Key::Return, 0x0D),
+    (Key::Escape, 0x1B),
+    (Key::Delete, 0x2E),
+    (Key::Insert, 0x2D),
+    (Key::Home, 0x24),
+    (Key::End, 0x23),
+    (Key::PageUp, 0x21),
+    (Key::PageDown, 0x22),
+    (Key::UpArrow, 0x26),
+    (Key::DownArrow, 0x28),
+    (Key::LeftArrow, 0x25),
+    (Key::RightArrow, 0x27),
+    (Key::Shift, 0xA0),
+    (Key::ShiftR, 0xA1),
+    (Key::Control, 0xA2),
+    (Key::ControlR, 0xA3),
+    (Key::Alt, 0xA4),
+    (Key::AltGr, 0xA5),
+    (Key::Meta, 0x5B),
+    (Key::MetaR, 0x5C),
+    (Key::CapsLock, 0x14),
+    (Key::Menu, 0x5D),
+    (Key::Pause, 0x13),
+    (Key::ScrollLock, 0x91),
+    (Key::F1, 0x70),
+    (Key::F2, 0x71),
+    (Key::F3, 0x72),
+    (Key::F4, 0x73),
+    (Key::F5, 0x74),
+    (Key::F6, 0x75),
+    (Key::F7, 0x76),
+    (Key::F8, 0x77),
+    (Key::F9, 0x78),
+    (Key::F10, 0x79),
+    (Key::F11, 0x7A),
+    (Key::F12, 0x7B),
+];
+
 fn special(letter: char) -> Option<u16> {
-    let known = [
-        (Key::Backspace, 0x08),
-        (Key::Tab, 0x09),
-        // Shift is on its way already.
-        (Key::Backtab, 0x09),
-        (Key::Return, 0x0D),
-        (Key::Escape, 0x1B),
-        (Key::Delete, 0x2E),
-        (Key::Insert, 0x2D),
-        (Key::Home, 0x24),
-        (Key::End, 0x23),
-        (Key::PageUp, 0x21),
-        (Key::PageDown, 0x22),
-        (Key::UpArrow, 0x26),
-        (Key::DownArrow, 0x28),
-        (Key::LeftArrow, 0x25),
-        (Key::RightArrow, 0x27),
-        (Key::Shift, 0xA0),
-        (Key::ShiftR, 0xA1),
-        (Key::Control, 0xA2),
-        (Key::ControlR, 0xA3),
-        (Key::Alt, 0xA4),
-        (Key::AltGr, 0xA5),
-        (Key::Meta, 0x5B),
-        (Key::MetaR, 0x5C),
-        (Key::CapsLock, 0x14),
-        (Key::Menu, 0x5D),
-        (Key::Pause, 0x13),
-        (Key::ScrollLock, 0x91),
-    ];
-    let functions = [
-        Key::F1,
-        Key::F2,
-        Key::F3,
-        Key::F4,
-        Key::F5,
-        Key::F6,
-        Key::F7,
-        Key::F8,
-        Key::F9,
-        Key::F10,
-        Key::F11,
-        Key::F12,
-    ];
-    let functions = functions.into_iter().zip(0x70..);
-    let mut all = known.into_iter().chain(functions);
-    all.find(|(key, _)| char::from(*key) == letter).map(|(_, number)| number)
+    let found = SPECIAL.into_iter().find(|(key, _)| char::from(*key) == letter);
+    found.map(|(_, number)| number)
+}
+
+/// The other way round: how a made-up PC hears about a key.
+pub(crate) fn heard(number: u16) -> Option<char> {
+    if let Some((key, _)) = SPECIAL.into_iter().find(|(_, own)| *own == number) {
+        return Some(key.into());
+    }
+    match (number, u8::try_from(number).ok()?) {
+        (_, letter @ (b'A'..=b'Z' | b'0'..=b'9')) => Some(letter.to_ascii_lowercase().into()),
+        (0x20, _) => Some(' '),
+        (0xBB, _) => Some('+'),
+        (0xBD, _) => Some('-'),
+        (0xBC, _) => Some(','),
+        (0xBE, _) => Some('.'),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
