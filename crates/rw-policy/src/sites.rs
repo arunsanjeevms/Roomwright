@@ -348,3 +348,39 @@ pub struct BrowserLists {
     /// How many patterns, counted from the end of the list, didn't fit.
     pub dropped: usize,
 }
+
+/// A list read from text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Import {
+    pub patterns: Vec<SitePattern>,
+    /// The lines that couldn't be read, by number, starting from 1.
+    pub errors: Vec<(usize, SitePatternError)>,
+}
+
+/// Reads a list with one pattern on each line. Empty lines are skipped, and so
+/// is anything after a `#` at the start of a line or after a space.
+pub fn import(text: &str) -> Import {
+    let mut import = Import::default();
+    // Windows programs often save an invisible mark at the start of a file.
+    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
+    for (index, line) in text.lines().enumerate() {
+        match SitePattern::parse(without_comment(line)) {
+            Ok(pattern) => import.patterns.push(pattern),
+            Err(SitePatternError::Empty) => {}
+            Err(error) => import.errors.push((index + 1, error)),
+        }
+    }
+    import
+}
+
+fn without_comment(line: &str) -> &str {
+    let starts_comment =
+        |at: &usize| line[..*at].chars().next_back().is_none_or(char::is_whitespace);
+    let comment = line.match_indices('#').map(|(at, _)| at).find(starts_comment);
+    comment.map_or(line, |at| &line[..at])
+}
+
+/// Writes a list that [`import`] reads back.
+pub fn export(patterns: &[SitePattern]) -> String {
+    patterns.iter().map(|pattern| format!("{pattern}\n")).collect()
+}
