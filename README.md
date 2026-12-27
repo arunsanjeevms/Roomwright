@@ -1,12 +1,32 @@
-# Roomwright
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo.svg" width="340" alt="Roomwright">
+  </picture>
+</h1>
 
-**Run a computer lab from one screen.** Roomwright shows a teacher every student
-PC in the room, laid out like the room itself, and lets them help, talk to the
-class and get everyone's attention. It runs on your own network, without an
-account or a cloud service, and it is free and open source.
+<p align="center">
+  <b>Run a computer lab from one screen.</b><br>
+  Free, open source, and every program in it is written in Rust.
+</p>
 
-[**Download for Windows**](https://github.com/arunsanjeevms/Roomwright/releases/latest/download/RoomwrightSetup.exe)
-· [Website](https://roomwright.arunsanjeev.dev) · [All releases](https://github.com/arunsanjeevms/Roomwright/releases)
+<p align="center">
+  <a href="https://github.com/arunsanjeevms/Roomwright/releases/latest/download/RoomwrightSetup.exe"><b>Download for Windows</b></a>
+  · <a href="https://roomwright.arunsanjeev.dev">Website</a>
+  · <a href="https://github.com/arunsanjeevms/Roomwright/releases">All releases</a>
+  · <a href="FEATURE_PARITY.md">Feature list</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/room-dark.svg">
+    <img src="docs/images/room.svg" width="860" alt="A drawing of a classroom with twelve student screens. A student raises a hand. Then every screen asks for attention, the keyboards are locked, and the class answers a question.">
+  </picture>
+</p>
+
+Roomwright shows a teacher every student PC in the room, laid out like the room
+itself, and lets them help, talk to the class and get everyone's attention. It runs
+on your own network, without an account or a cloud service.
 
 > **Status: in development.** You can install the teacher console and try it with a
 > practice class. The student program isn't in the installer yet, because it still
