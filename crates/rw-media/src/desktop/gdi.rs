@@ -108,3 +108,18 @@ impl Capture for GdiCapture {
 /// The whole screen, as something to copy from. The thread that got it has to
 /// give it back.
 struct ScreenDc(HDC);
+
+impl ScreenDc {
+    fn get() -> Result<Self> {
+        // SAFETY: the call has no preconditions.
+        let context = unsafe { GetDC(None) };
+        if context.is_invalid() { Err(E_FAIL.into()) } else { Ok(Self(context)) }
+    }
+}
+
+impl Drop for ScreenDc {
+    fn drop(&mut self) {
+        // SAFETY: the context came from `GetDC` and isn't used again.
+        unsafe { ReleaseDC(None, self.0) };
+    }
+}
