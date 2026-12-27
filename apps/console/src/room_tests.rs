@@ -52,11 +52,12 @@ fn at(text: &str) -> Timestamp {
     text.parse().unwrap()
 }
 
+fn link(id: u8, state: LinkState) -> ConsoleEvent {
+    ConsoleEvent::Link { pc: key(id), state, connection: 1 }
+}
+
 fn go_online(room: &mut Room, id: u8) {
-    room.apply(
-        &ConsoleEvent::Link { pc: key(id), state: LinkState::Online },
-        at("2026-12-27T10:00:00Z"),
-    );
+    room.apply(&link(id, LinkState::Online), at("2026-12-27T10:00:00Z"));
 }
 
 fn report(room: &mut Room, id: u8, status: StudentStatus) {
@@ -136,7 +137,7 @@ fn filters_combine_and_a_group_includes_the_groups_inside_it() {
     assert_eq!(names(&room), ["LAB-2"]);
 
     // Someone who drops out leaves an "only connected" view at once.
-    let event = ConsoleEvent::Link { pc: key(2), state: LinkState::Offline };
+    let event = link(2, LinkState::Offline);
     assert!(room.apply(&event, at("2026-12-27T10:05:00Z")));
     assert!(names(&room).is_empty());
 }
@@ -284,7 +285,7 @@ fn every_state_is_told_apart() {
     room.set_paused(true);
     assert_eq!(state(&room, 1), DeskState::Paused);
     let now = at("2026-12-27T10:42:00Z");
-    room.apply(&ConsoleEvent::Link { pc: key(1), state: LinkState::Incompatible }, now);
+    room.apply(&link(1, LinkState::Incompatible), now);
     assert_eq!(state(&room, 1), DeskState::Outdated);
 }
 
@@ -301,7 +302,7 @@ fn notes_say_what_matters_most() {
     assert_eq!(views(&room)[0].note, "Writer");
     report(&mut room, 1, using(390));
     assert_eq!(views(&room)[0].note, "Idle for 6 minutes");
-    let gone = ConsoleEvent::Link { pc: key(1), state: LinkState::Offline };
+    let gone = link(1, LinkState::Offline);
     room.apply(&gone, at("2026-12-27T10:42:30Z"));
     assert_eq!(views(&room)[0].note, "Off since 10:42");
     assert_eq!(views(&room)[1].note, "", "a PC that was never here isn't “off since” anything");
@@ -318,10 +319,7 @@ fn needs_list_puts_the_longest_wait_first() {
     room.apply(&hand(1, true), at("2026-12-27T10:11:30Z"));
     // Reporting the same hand again must not restart the wait.
     room.apply(&hand(3, true), at("2026-12-27T10:11:50Z"));
-    room.apply(
-        &ConsoleEvent::Link { pc: key(2), state: LinkState::Offline },
-        at("2026-12-27T10:09:00Z"),
-    );
+    room.apply(&link(2, LinkState::Offline), at("2026-12-27T10:09:00Z"));
 
     let needs = room.needs(at("2026-12-27T10:12:00Z"), &TimeZone::UTC);
     let lines: Vec<String> = needs.iter().map(|n| format!("{}: {}", n.title, n.note)).collect();
