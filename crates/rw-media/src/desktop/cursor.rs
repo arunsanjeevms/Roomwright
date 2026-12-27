@@ -113,3 +113,50 @@ fn size_of_bitmap(bitmap: HBITMAP) -> Result<(u32, u32)> {
     }
     Ok((found.bmWidth.unsigned_abs(), found.bmHeight.unsigned_abs()))
 }
+
+#[cfg(test)]
+mod tests {
+    use windows::{
+        Win32::UI::WindowsAndMessaging::{IDC_ARROW, IDC_IBEAM, LoadCursorW},
+        core::PCWSTR,
+    };
+
+    use super::*;
+
+    const GREY: [u8; 4] = [100, 150, 200, 255];
+
+    fn cursor(name: PCWSTR, tip: (i32, i32)) -> Cursor {
+        // SAFETY: the name is one of the constants for pointers built into Windows.
+        Cursor::at(unsafe { LoadCursorW(None, name) }.unwrap(), tip).unwrap()
+    }
+
+    fn changed(frame: &Frame) -> Vec<(i32, i32)> {
+        assert!(frame.pixels.chunks_exact(4).all(|pixel| pixel[3] == 255));
+        let pixels = frame.pixels.chunks_exact(4).enumerate();
+        let changed = pixels.filter(|(_, pixel)| *pixel != GREY);
+        let width = frame.width as usize;
+        changed.map(|(at, _)| ((at % width) as i32, (at / width) as i32)).collect()
+    }
+
+    #[test]
+    fn a_resting_pointer_is_drawn_around_its_tip() {
+        for name in [IDC_ARROW, IDC_IBEAM] {
+            let mut frame = Frame::filled(300, 300, GREY).unwrap();
+            // The frame shows the desktop from -500, 40 on.
+            let cursor = cursor(name, (-350, 190));
+            cursor.draw_into(&mut frame, (-500, 40)).unwrap();
+            let changed = changed(&frame);
+            let (width, height) = (cursor.width, cursor.height);
+            assert!(
+                changed.len() > 10,
+                "{} pixels changed by a pointer of {width} x {height}",
+                changed.len()
+            );
+            let (left, top) = (cursor.corner.0 + 500, cursor.corner.1 - 40);
+            for (x, y) in changed {
+                assert!((left..left + cursor.width as i32).contains(&x), "{x},{y}");
+                assert!((top..top + cursor.height as i32).contains(&y), "{x},{y}");
+            }
+        }
+    }
+}
