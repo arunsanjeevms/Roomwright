@@ -251,4 +251,53 @@ impl Desk {
             tracing::warn!(problem, "the keyboard and mouse could not be switched");
         }
     }
+
+    fn run(&mut self, session: SessionId, command: Command, reply: Answering) {
+        let platform = Arc::clone(&self.platform);
+        let result = match command {
+            Command::Look(LookCommand::Snapshot(monitor)) => {
+                aside(reply, move || take_snapshot(&*platform, monitor));
+                return;
+            }
+            Command::Help(HelpCommand::PressKeys(steps)) => {
+                aside(reply, move || {
+                    if steps.len() > MOST_KEY_STEPS {
+                        return Err(Refusal::Unsupported);
+                    }
+                    platform.press_keys(&steps).map(|()| Reply::Done).map_err(Refusal::Failed)
+                });
+                return;
+            }
+            Command::Help(HelpCommand::GetClipboard) => {
+                aside(reply, move || {
+                    let text = platform.clipboard().map_err(Refusal::Failed)?;
+                    if text.len() > LONGEST_CLIPBOARD {
+                        return Err(Refusal::Failed("the copied text is too long".into()));
+                    }
+                    Ok(Reply::Clipboard(text))
+                });
+                return;
+            }
+            Command::Help(HelpCommand::SetClipboard(text)) => {
+                aside(reply, move || {
+                    if text.len() > LONGEST_CLIPBOARD {
+                        return Err(Refusal::Failed("the copied text is too long".into()));
+                    }
+                    platform.set_clipboard(&text).map(|()| Reply::Done).map_err(Refusal::Failed)
+                });
+                return;
+            }
+            Command::Look(look) => self.look(session, look),
+            Command::Help(HelpCommand::TakeControl(monitor)) => self.take_control(session, monitor),
+            Command::Help(HelpCommand::EndControl) => {
+                self.end_control(session);
+                Ok(Reply::Done)
+            }
+            Command::Help(HelpCommand::Hold(hold)) => self.hold(session, hold),
+            Command::Talk(talk) => self.talk(session, talk),
+        };
+        // The answer says how it went, so what follows from the command comes first.
+        let settled = self.settle().map_err(Refusal::Failed);
+        let _ = reply.send(result.and_then(|done| settled.map(|()| done)));
+    }
 }
