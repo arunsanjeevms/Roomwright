@@ -172,3 +172,51 @@ impl Capture for FakeCapture {
         CapturePath::Duplication
     }
 }
+
+fn monitor(name: &str, (left, top): (i32, i32), (width, height): (u32, u32)) -> MonitorInfo {
+    MonitorInfo { name: name.into(), left, top, width, height, primary: (left, top) == (0, 0) }
+}
+
+fn one_monitor() -> [MonitorInfo; 1] {
+    [monitor("A", (0, 0), (8, 6))]
+}
+
+/// B stands to the left of the primary monitor and a little higher.
+fn two_monitors() -> [MonitorInfo; 2] {
+    [monitor("A", (0, 0), (8, 6)), monitor("B", (-4, -2), (4, 6))]
+}
+
+fn shade_at(frame: &Frame, x: u32, y: u32) -> [u8; 4] {
+    let at = (y * frame.width + x) as usize * 4;
+    frame.pixels[at..at + 4].try_into().unwrap()
+}
+
+#[track_caller]
+fn frame(grab: Grab) -> Frame {
+    let Grab::Frame(frame) = grab else { panic!("expected a frame, not {grab:?}") };
+    frame
+}
+
+#[test]
+fn a_frame_comes_at_once_and_then_only_after_a_change() {
+    let pc = FakePc::new(&one_monitor());
+    let mut engine = pc.engine();
+    let (first, took) = pc.ask(&mut engine, MonitorChoice::Primary);
+    assert_eq!((shade_at(&frame(first), 3, 3), took), ([10, 10, 10, 255], Duration::ZERO));
+    assert_eq!(pc.ask(&mut engine, MonitorChoice::Primary), (Grab::Unchanged, SECOND));
+
+    pc.after(SECOND * 3 / 5, |world| _ = world.shades.insert("A".into(), 20));
+    let (next, took) = pc.ask(&mut engine, MonitorChoice::Primary);
+    assert_eq!((shade_at(&frame(next), 3, 3), took), ([20, 20, 20, 255], SECOND * 3 / 5));
+    assert_eq!(pc.world().opened.len(), 1);
+}
+
+#[test]
+fn no_time_at_all_still_gives_what_is_ready() {
+    let pc = FakePc::new(&one_monitor());
+    let mut engine = pc.engine();
+    frame(engine.next_frame(MonitorChoice::Primary, Duration::ZERO).unwrap());
+    let start = pc.world().now;
+    let again = engine.next_frame(MonitorChoice::Primary, Duration::ZERO).unwrap();
+    assert_eq!((again, pc.world().now), (Grab::Unchanged, start));
+}
