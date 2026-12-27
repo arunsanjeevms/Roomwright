@@ -118,3 +118,38 @@ fn fill(window: &MainWindow, desks: Vec<DeskView>) {
         all_monitors: false,
     });
 }
+
+fn select(window: &MainWindow, mut desks: Vec<DeskView>, chosen: &[i32]) {
+    for desk in &mut desks {
+        desk.selected = chosen.contains(&desk.id);
+    }
+    let first = desks.iter().find(|desk| desk.selected).cloned();
+    window.set_desks(list(desks));
+    let Some(first) = first else { return };
+    window.set_chosen_name(first.name.clone());
+    window.set_chosen_pc_name("LAB-04".into());
+    let fact = |label: &str, value: &str| FactView { label: label.into(), value: value.into() };
+    window.set_selection(if chosen.len() == 1 {
+        SelectionView {
+            count: 1,
+            online: 1,
+            title: first.name,
+            subtitle: "Live".into(),
+            facts: list(vec![
+                fact("PC", "LAB-04"),
+                fact("Signed in", "d.patel"),
+                fact("Using", "Tables"),
+                fact("Group", "Year 8 / Set 1"),
+                fact("Screens", "1920 × 1080, 1280 × 1024"),
+            ]),
+        }
+    } else {
+        SelectionView {
+            count: chosen.len() as i32,
+            online: chosen.len() as i32,
+            title: format!("{} students", chosen.len()).into(),
+            subtitle: "All connected".into(),
+            facts: list(vec![]),
+        }
+    });
+}
