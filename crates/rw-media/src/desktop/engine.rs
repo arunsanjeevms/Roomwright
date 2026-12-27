@@ -340,4 +340,40 @@ impl<P: Platform> Engine<P> {
         screens.iter().all(|screen| changed(screen) > 0)
             && screens.iter().any(|screen| changed(screen) > seen)
     }
+
+    /// Puts the chosen screens together the way they are arranged on the desktop.
+    fn compose(&mut self, chosen: Range<usize>) -> WindowsResult<Frame> {
+        let screens = &self.screens[chosen];
+        let (left, top, width, height) = bounds(screens.iter().map(|screen| &screen.info));
+        let mut frame = blank(width, height, screens.len() > 1).ok_or(E_OUTOFMEMORY)?;
+        let at = |info: &MonitorInfo| (info.left.abs_diff(left), info.top.abs_diff(top));
+        let open = || screens.iter().filter_map(|s| Some((at(&s.info), &s.open.as_ref()?.capture)));
+        for (at, capture) in open() {
+            capture.draw_picture(&mut frame, at)?;
+        }
+        // Pointers go last, because one can stick out onto the next monitor.
+        for (at, capture) in open() {
+            capture.draw_pointer(&mut frame, at);
+        }
+        self.path = open().map(|(_, capture)| capture.path()).max();
+        Ok(frame)
+    }
+
+    /// The first loss is put right at once. After that the pauses grow, so that a
+    /// screen that can't be captured doesn't keep the PC busy.
+    fn lose(&mut self, error: &Error) {
+        let now = self.platform.now();
+        self.failures = self.failures.saturating_add(1);
+        self.failing_since.get_or_insert(now);
+        self.retry_at = now + back_off(self.failures);
+        self.close();
+        tracing::debug!(%error, failures = self.failures, "capture was lost");
+    }
+
+    fn close(&mut self) {
+        for screen in &mut self.screens {
+            screen.open = None;
+        }
+        self.seen.clear();
+    }
 }
