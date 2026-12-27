@@ -98,4 +98,46 @@ impl Session {
         let answer = self.dispatch(id, command);
         Submitted { action: command.audit_name(), logged, id, answer }
     }
+
+    /// Sent in order with everything else, and never answered.
+    pub(crate) fn input(&self, event: InputEvent) {
+        if let Ok(bytes) = encode(&ToStudent::Input(event)) {
+            let _ = self.outbox.send(bytes);
+        }
+    }
+
+    fn dispatch(
+        &self,
+        id: RequestId,
+        command: &Command,
+    ) -> Result<oneshot::Receiver<Result<Reply, Refusal>>, RequestError> {
+        let failed =
+            |e: &dyn std::fmt::Display| RequestError::Refused(Refusal::Failed(e.to_string()));
+        let command = SealedCommand::new(command).map_err(|e| failed(&e))?;
+        let bytes = encode(&ToStudent::Request { id, command }).map_err(|e| failed(&e))?;
+        let (reply, answer) = oneshot::channel();
+        self.pending().insert(id, reply);
+        if self.outbox.send(bytes).is_err() {
+            self.pending().remove(&id);
+            return Err(RequestError::Offline);
+        }
+        Ok(answer)
+    }
+
+    /// Waits for the answer to a submitted command and logs how it went.
+    pub(crate) async fn finish(
+        &self,
+        shared: &Shared,
+        submitted: Submitted,
+    ) -> Result<Reply, RequestError> {
+        let Submitted { action, logged, id, answer } = submitted;
+        let result = match answer {
+            Ok(answer) => self.wait(id, answer).await,
+            Err(error) => Err(error),
+        };
+        if logged {
+            self.record(shared, action, &result);
+        }
+        result
+    }
 }
