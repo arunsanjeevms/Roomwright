@@ -266,4 +266,47 @@ impl Room {
         self.current = self.current.filter(|key| visible.contains(key));
         self.anchor = self.anchor.filter(|key| visible.contains(key));
     }
+
+    fn shown(&self) -> impl Iterator<Item = &Desk> {
+        self.shown.iter().map(|&index| &self.desks[index])
+    }
+
+    fn position(&self, key: &PublicKey) -> Option<usize> {
+        self.shown().position(|desk| desk.pc.key == *key)
+    }
+
+    pub fn key_of(&self, id: i32) -> Option<PublicKey> {
+        self.desks.iter().find(|desk| desk.id == id).map(|desk| desk.pc.key)
+    }
+
+    /// The chosen PCs, in the order they are shown.
+    pub fn chosen(&self) -> Vec<PublicKey> {
+        self.shown().map(|desk| desk.pc.key).filter(|key| self.chosen.contains(key)).collect()
+    }
+
+    pub fn chosen_online(&self) -> Vec<PublicKey> {
+        self.shown()
+            .filter(|desk| desk.link == LinkState::Online && self.chosen.contains(&desk.pc.key))
+            .map(|desk| desk.pc.key)
+            .collect()
+    }
+
+    /// Everyone who is shown and connected, in order.
+    pub fn online(&self) -> Vec<PublicKey> {
+        self.shown().filter(|d| d.link == LinkState::Online).map(|d| d.pc.key).collect()
+    }
+
+    pub fn label(&self, key: &PublicKey) -> String {
+        let desk = self.desks.iter().find(|desk| desk.pc.key == *key);
+        desk.map(|desk| desk.pc.label().to_owned()).unwrap_or_default()
+    }
+
+    pub fn status(&self, key: &PublicKey) -> Option<&StudentStatus> {
+        self.desks.iter().find(|desk| desk.pc.key == *key)?.status.as_ref()
+    }
+
+    pub fn state(&self, key: &PublicKey) -> DeskState {
+        let desk = self.desks.iter().find(|desk| desk.pc.key == *key);
+        desk.map_or(DeskState::Offline, |desk| desk.state(false))
+    }
 }
