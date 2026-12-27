@@ -39,3 +39,50 @@ const STEADY: Duration = Duration::from_secs(2);
 const TOLERANCE: Duration = Duration::from_secs(1);
 /// Captures nobody has asked for in this time are closed.
 const IDLE: Duration = Duration::from_secs(10);
+
+const BLACK: [u8; 4] = [0, 0, 0, 255];
+
+/// What the engine needs from Windows.
+pub trait Platform: Send {
+    /// Whether a sign-in or administrator prompt may be on screen.
+    fn is_protected(&mut self) -> bool;
+
+    fn monitors(&mut self) -> WindowsResult<Vec<MonitorInfo>>;
+
+    /// Starts capturing a monitor. `failures` counts the attempts in a row that
+    /// didn't last.
+    fn open(&mut self, monitor: &MonitorInfo, failures: u32) -> WindowsResult<Box<dyn Capture>>;
+
+    fn now(&self) -> Instant;
+
+    fn sleep(&mut self, time: Duration);
+}
+
+/// One monitor being captured. After any error, it has to be opened again.
+pub trait Capture: Send {
+    /// Waits for the picture or the pointer to change, and keeps a copy. Returns
+    /// whether it did. There is a complete picture from the first `true` on.
+    fn refresh(&mut self, wait: Duration) -> WindowsResult<bool>;
+
+    /// Draws the picture with its top left corner at `at`. It fits.
+    fn draw_picture(&self, target: &mut Frame, at: (u32, u32)) -> WindowsResult<()>;
+
+    /// Draws the pointer, if it is on this monitor, whose corner is at `at`.
+    fn draw_pointer(&self, target: &mut Frame, at: (u32, u32));
+
+    fn path(&self) -> CapturePath;
+}
+
+struct Screen {
+    info: MonitorInfo,
+    open: Option<Open>,
+}
+
+struct Open {
+    capture: Box<dyn Capture>,
+    since: Instant,
+    used: Instant,
+    /// The value of `Engine::changes` when the picture last changed, or 0 before
+    /// the first one.
+    changed: u64,
+}
