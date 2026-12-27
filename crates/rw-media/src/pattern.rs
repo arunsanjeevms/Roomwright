@@ -126,4 +126,50 @@ impl TestPattern {
             painter.rect(left + width / 12, y, length, (title / 2).max(1), [92, 84, 80, 255]);
         }
     }
+
+    fn draw_seed(&self, frame: &mut Frame) {
+        let value = u64::from(self.seed);
+        let (columns, rows) = number_size(value);
+        let scale = (self.width * 3 / 5 / columns).min(self.height * 2 / 5 / rows).max(1);
+        let left = self.width.saturating_sub(columns * scale) / 2;
+        let top = self.height.saturating_sub(rows * scale) / 2;
+        let shadow = (scale / 4).max(1);
+        let mut painter = Painter(frame);
+        painter.number(value, left + shadow, top + shadow, scale, [24, 24, 24, 255]);
+        painter.number(value, left, top, scale, [255, 255, 255, 255]);
+    }
+
+    /// The step number sits where a clock would, so a live picture looks live.
+    fn draw_taskbar(&self, frame: &mut Frame, step: u64) {
+        let height = (self.height / 18).max(1);
+        let top = self.height - height;
+        let (columns, rows) = number_size(step);
+        let scale = (height * 3 / 5 / rows).max(1);
+        let left = self.width.saturating_sub(columns * scale + height / 2);
+        let mut painter = Painter(frame);
+        painter.rect(0, top, self.width, height, [48, 40, 36, 255]);
+        painter.rect(
+            height / 4,
+            top + height / 4,
+            height / 2,
+            height / 2,
+            hsv(self.hue(), 0.8, 1.0),
+        );
+        painter.number(step, left, top + height / 5, scale, [230, 230, 230, 255]);
+    }
+
+    fn is_protected(&self, step: u64) -> bool {
+        self.protected.iter().any(|steps| steps.contains(&step))
+    }
+
+    fn monitor(&self) -> MonitorInfo {
+        MonitorInfo {
+            name: format!("Test pattern {}", self.seed),
+            left: 0,
+            top: 0,
+            width: self.width,
+            height: self.height,
+            primary: true,
+        }
+    }
 }
