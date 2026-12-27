@@ -510,4 +510,36 @@ mod tests {
         assert!(is_one("game.exe") && is_one("game") && is_one(r"C:\Games\chess.exe"));
         assert!(!is_one("game*") && !is_one(r"C:\Games"));
     }
+
+    proptest! {
+        #[test]
+        fn any_text_parses_or_is_refused(text in any::<String>(), name in any::<String>()) {
+            if let Ok(pattern) = AppPattern::parse(&text) {
+                pattern.matches_file(&name, Some(&name));
+                pattern.matches_product(&name);
+            }
+        }
+
+        /// Text made of the characters that mean something reaches further into
+        /// the parser than random text does.
+        #[test]
+        fn accepted_patterns_keep_their_meaning(text in r#"[aeEx.*?:\\/" %~]{0,14}"#) {
+            if let Ok(pattern) = AppPattern::parse(&text) {
+                prop_assert_eq!(AppPattern::parse(&pattern.to_string()), Ok(pattern.clone()));
+                // `?` can match an unrelated name that happens to be as long.
+                let unrelated = pattern.matches_file("zzz.exe", Some(r"Q:\qqqq\zzz.exe"));
+                prop_assert!(!unrelated || text.contains('?'));
+            }
+        }
+
+        #[test]
+        fn essential_programs_survive_any_list(
+            mode in prop::sample::select(ALL_MODES.to_vec()),
+            texts in prop::collection::vec(r"[a-z*?.]{1,12}|C:\\[A-Za-z*?\\]{0,12}", 0..6),
+        ) {
+            let patterns = texts.iter().filter_map(|text| AppPattern::parse(text).ok()).collect();
+            let policy = AppPolicy { mode, patterns };
+            prop_assert!(check(&policy, r"C:\Windows\explorer.exe").is_allowed());
+        }
+    }
 }
