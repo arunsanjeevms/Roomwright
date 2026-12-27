@@ -143,3 +143,50 @@ fn publish_new(publish: &watch::Sender<Shot>, content: Content) {
         shot.content = content;
     });
 }
+
+fn publish_state(publish: &watch::Sender<Shot>, state: ScreenState) {
+    let known = {
+        let shot = publish.borrow();
+        shot.number > 0 && matches!(shot.content, Content::State(current) if current == state)
+    };
+    if !known {
+        publish_new(publish, Content::State(state));
+    }
+}
+
+/// Numbers one stream's packets, so the receiver notices when one is missing.
+struct Packets {
+    stream: StreamId,
+    sequence: u32,
+}
+
+impl Packets {
+    fn new(stream: StreamId) -> Self {
+        Self { stream, sequence: 0 }
+    }
+
+    fn next(&mut self, width: u16, height: u16, payload: MediaPayload) -> MediaPacket {
+        let sequence = self.sequence;
+        self.sequence = sequence.wrapping_add(1);
+        MediaPacket { stream: self.stream, sequence, width, height, payload }
+    }
+}
+
+/// Sends the small pictures for the seating plan.
+///
+/// Every one is complete, so it never matters if some are skipped.
+pub(crate) async fn wall(
+    options: WallOptions,
+    shots: watch::Receiver<Shot>,
+    port: Arc<dyn ConsolePort>,
+    refresh: Arc<Notify>,
+) {
+    let limits = box_for(options.max_width, options.max_height);
+    let interval = Duration::from_millis(u64::from(options.interval_ms));
+    let encode = move |scaler: &mut Scaler, frame: &Frame, _full: bool| {
+        let small = scaler.fit(frame, limits.0, limits.1)?;
+        let picture = MediaPayload::Picture(jpeg::encode(small, options.quality)?);
+        Ok(Some((small.width as u16, small.height as u16, picture)))
+    };
+    stream(options.stream, interval, shots, port, refresh, Scaler::default(), encode).await;
+}
