@@ -44,3 +44,45 @@ pub struct Enrolment {
     pub token: Token,
     pub expires: Timestamp,
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Colours {
+    /// Whatever Windows uses.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// How this teacher likes the console to look.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ViewSettings {
+    pub colours: Colours,
+    pub picture_seconds: u32,
+    /// JPEG quality of the small pictures, from 1 to 100.
+    pub quality: u8,
+    pub all_monitors: bool,
+    pub grid: bool,
+    /// Width of a desk on the board, in logical pixels.
+    pub tile: f32,
+    pub side_panel: bool,
+    /// Where saved pictures go. `None` means the Pictures folder.
+    pub picture_folder: Option<PathBuf>,
+}
+
+impl Default for ViewSettings {
+    fn default() -> Self {
+        Self {
+            colours: Colours::System,
+            picture_seconds: 1,
+            quality: 70,
+            all_monitors: false,
+            grid: false,
+            tile: 208.0,
+            side_panel: true,
+            picture_folder: None,
+        }
+    }
+}
