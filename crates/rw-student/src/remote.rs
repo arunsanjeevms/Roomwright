@@ -315,12 +315,19 @@ fn nobody() -> StudentStatus {
     StudentStatus { screen: ScreenState::NoUser, ..StudentStatus::default() }
 }
 
+/// A command that the agent hasn't answered yet.
+struct Waiting {
+    reply: Answering,
+    /// Whose shared screen it is about, if it is.
+    shows: Option<SessionId>,
+}
+
 struct Board {
     sessions: HashMap<SessionId, Known>,
     agent: Option<Connected>,
     /// Tells a report by the current agent from a late one by its predecessor.
     number: u64,
-    waiting: HashMap<u32, Answering>,
+    waiting: HashMap<u32, Waiting>,
     next: u32,
     status: watch::Sender<StudentStatus>,
     reports: mpsc::Sender<(u64, Option<FromAgent>)>,
@@ -404,6 +411,7 @@ impl Board {
 
     fn run(&mut self, session: SessionId, command: Command, reply: Answering) {
         let lasting = self.remember(session, &command);
+        let shows = matches!(command, Command::Share(_)).then_some(session);
         if self.agent.is_none() {
             // It happens as soon as someone signs in.
             let _ = reply.send(if lasting { Ok(Reply::Done) } else { Err(Refusal::NoUser) });
@@ -413,7 +421,7 @@ impl Board {
             Ok(command) => {
                 let id = self.next;
                 self.next = self.next.wrapping_add(1);
-                self.waiting.insert(id, reply);
+                self.waiting.insert(id, Waiting { reply, shows });
                 self.tell(ToAgent::Run { id, session, command });
             }
             Err(error) => {
@@ -532,8 +540,8 @@ impl Board {
 
     fn farewell(&mut self) {
         if self.agent.take().is_some() {
-            for (_, reply) in self.waiting.drain() {
-                let _ = reply.send(Err(Refusal::NoUser));
+            for (_, waiting) in self.waiting.drain() {
+                let _ = waiting.reply.send(Err(Refusal::NoUser));
             }
             self.status.send_replace(nobody());
         }
@@ -546,9 +554,13 @@ impl Board {
                 self.status.send_replace(status);
             }
             Some(FromAgent::Reply { id, result }) => {
-                if let Some(reply) = self.waiting.remove(&id) {
-                    let _ = reply.send(result);
+                let Some(waiting) = self.waiting.remove(&id) else { return };
+                if result.is_err()
+                    && let Some(session) = waiting.shows
+                {
+                    self.forget_share(session);
                 }
+                let _ = waiting.reply.send(result);
             }
             Some(FromAgent::Media { session, packet }) => {
                 if let Some(known) = self.sessions.get(&session) {
@@ -556,10 +568,20 @@ impl Board {
                 }
             }
             Some(FromAgent::Event { session, event }) => {
+                if event == StudentEvent::Share(ShareEvent::Closed) {
+                    self.forget_share(session);
+                }
                 if let Some(known) = self.sessions.get(&session) {
                     known.port.send_event(event);
                 }
             }
+        }
+    }
+
+    /// The next agent must not open what the student has closed.
+    fn forget_share(&mut self, session: SessionId) {
+        if let Some(known) = self.sessions.get_mut(&session) {
+            known.share = None;
         }
     }
 }
