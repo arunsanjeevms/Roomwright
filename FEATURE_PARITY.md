@@ -55,3 +55,13 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | TLK-06 | Teacher's voice to the class | 8 | Planned | |
 | TLK-07 | Voice with one student | 8 | Planned | Differs: The student must accept, and a banner stays up while it is live |
 | TLK-08 | Record a voice conversation | 8 | Planned | Differs: Only while a call the student accepted is live |
+
+## Share
+
+| ID | Feature | Milestone | Status | Evidence and notes |
+|---|---|---|---|---|
+| SHR-01 | Show the teacher's screen to all or some students | 4 | Planned | |
+| SHR-02 | Show one student's screen to the others | 4 | Planned | |
+| SHR-03 | Full screen or window, closable or not | 4 | Planned | |
+| SHR-04 | Lock input during a share | 4 | Planned | |
+| SHR-05 | Let a student save a picture of the share, or take control | 4 | Planned | |
