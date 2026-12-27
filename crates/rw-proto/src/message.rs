@@ -105,6 +105,7 @@ impl Command {
             Command::Look(look) => match look {
                 LookCommand::WatchWall(_) => "look.wall.start",
                 LookCommand::StopWall => "look.wall.stop",
+                LookCommand::OpenView(view) if view.for_class => "share.student-screen",
                 LookCommand::OpenView(_) => "look.view.open",
                 LookCommand::CloseView(_) => "look.view.close",
                 LookCommand::Refresh(_) => "look.refresh",
@@ -129,6 +130,10 @@ impl Command {
                 },
                 TalkCommand::Withdraw(_) => "talk.withdraw",
                 TalkCommand::LowerHand => "talk.lower-hand",
+            },
+            Command::Share(share) => match share {
+                ShareCommand::Show(_) => "share.show",
+                ShareCommand::Stop => "share.stop",
             },
         }
     }
