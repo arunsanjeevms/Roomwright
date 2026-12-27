@@ -436,3 +436,46 @@ export component ActionLogSheet inherits Sheet {
         }
     }
 }
+
+export component AboutSheet inherits Sheet {
+    in property <string> version;
+    in property <string> fingerprint;
+    title: @tr("About Roomwright");
+    sheet-width: 460px;
+
+    HorizontalLayout {
+        spacing: 16px;
+        cross-axis-alignment: center;
+
+        Rectangle {
+            width: 56px;
+            height: 56px;
+            border-radius: 12px;
+            background: Theme.blue;
+            Glyph { source: Icons.mark; size: 34px; colorize: Theme.on-marker; }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Heading { text: "Roomwright"; font-size: Theme.title; }
+            Fine { text: @tr("Version {}", root.version); font-size: Theme.body; }
+        }
+    }
+
+    Field {
+        title: @tr("This console's fingerprint");
+        note: @tr("A student PC shows the same code if it trusts this console.");
+        Words { text: root.fingerprint; wrap: word-wrap; }
+    }
+
+    Fine {
+        text: @tr("The lettering is Atkinson Hyperlegible Next, used under the SIL Open Font License.");
+        wrap: word-wrap;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        AboutSlint { }
+    }
+}
