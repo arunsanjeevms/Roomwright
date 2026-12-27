@@ -1,0 +1,10 @@
+// The board: desks where they stand in the room, or in a plain grid.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Fine, IconButton, Rule } from "@rw/controls.slint";
+import { DeskView } from "types.slint";
+import { DeskTile } from "desk.slint";
+
+export enum Direction { left, right, up, down, first, last }
