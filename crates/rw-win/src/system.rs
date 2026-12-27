@@ -136,3 +136,68 @@ fn process_path(process: u32) -> Option<String> {
     read.ok()?;
     Some(String::from_utf16_lossy(&buffer[..length as usize]))
 }
+
+/// The name a program gives itself, such as "Notepad" for notepad.exe.
+fn description(path: &str) -> Option<String> {
+    let file = wide(path);
+    // SAFETY: `file` ends in a zero. The block is exactly as large as Windows
+    // asked for, and every pointer into it is used while it is alive.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(PCWSTR(file.as_ptr()), None);
+        if size == 0 {
+            return None;
+        }
+        let mut block = vec![0u8; size as usize];
+        GetFileVersionInfoW(PCWSTR(file.as_ptr()), None, size, block.as_mut_ptr().cast()).ok()?;
+
+        let find = |what: &str| -> Option<(*const c_void, u32)> {
+            let what = wide(what);
+            let (mut value, mut length) = (std::ptr::null_mut(), 0);
+            VerQueryValueW(block.as_ptr().cast(), PCWSTR(what.as_ptr()), &mut value, &mut length)
+                .as_bool()
+                .then_some((value.cast_const(), length))
+                .filter(|(value, length)| !value.is_null() && *length > 0)
+        };
+        let (languages, length) = find("\\VarFileInfo\\Translation")?;
+        if length < 4 {
+            return None;
+        }
+        let [language, page] = languages.cast::<[u16; 2]>().read_unaligned();
+        let (text, length) =
+            find(&format!("\\StringFileInfo\\{language:04x}{page:04x}\\FileDescription"))?;
+        let text = std::slice::from_raw_parts(text.cast::<u16>(), length as usize);
+        let text = String::from_utf16_lossy(text);
+        let text = text.trim_end_matches('\0').trim();
+        (!text.is_empty()).then(|| text.to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn this_pc_and_user_have_names() {
+        assert!(!computer_name().unwrap().is_empty());
+        let user = user_name().unwrap();
+        assert!(!user.is_empty() && !user.contains('\0'));
+        assert!(idle_time() < Duration::from_secs(50 * 24 * 3600));
+    }
+
+    #[test]
+    fn programs_are_known_by_their_own_name() {
+        let windows = std::env::var("SystemRoot").unwrap();
+        let name = description(&format!("{windows}\\System32\\cmd.exe")).unwrap();
+        assert!(name.to_lowercase().contains("command"), "{name}");
+        assert_eq!(description("C:\\nothing\\here.exe"), None);
+        assert_eq!(description(&format!("{windows}\\win.ini")), None);
+    }
+
+    #[test]
+    fn a_process_can_be_traced_to_its_program() {
+        let path = process_path(std::process::id()).unwrap();
+        let own = std::env::current_exe().unwrap();
+        assert_eq!(path.to_lowercase(), own.to_string_lossy().to_lowercase());
+        assert_eq!(process_path(0), None);
+    }
+}
