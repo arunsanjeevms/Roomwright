@@ -104,3 +104,49 @@ pub struct EnrolmentFile {
     pub console_addresses: Vec<String>,
     pub expires: Timestamp,
 }
+
+impl EnrolmentFile {
+    pub fn new(
+        school: impl Into<String>,
+        console_name: impl Into<String>,
+        console_key: PublicKey,
+        role: Role,
+        expires: Timestamp,
+    ) -> Result<Self, LinkError> {
+        Ok(Self {
+            format: FORMAT,
+            school: school.into(),
+            console_name: console_name.into(),
+            console_key,
+            role,
+            token: Token::generate()?,
+            console_addresses: Vec::new(),
+            expires,
+        })
+    }
+
+    pub fn to_text(&self) -> Result<String, EnrolmentError> {
+        Ok(format!(
+            "# Roomwright enrolment file. Keep it private until it expires: anyone who\n\
+             # has it can add a PC to this console.\n\n{}",
+            toml::to_string(self)?
+        ))
+    }
+
+    /// Reads a file and checks that it can still be used at `now`.
+    pub fn from_text(text: &str, now: Timestamp) -> Result<Self, EnrolmentError> {
+        #[derive(Deserialize)]
+        struct FormatOnly {
+            format: u32,
+        }
+        // Read the version first: a newer file may not parse as this one at all.
+        if toml::from_str::<FormatOnly>(text)?.format > FORMAT {
+            return Err(EnrolmentError::TooNew);
+        }
+        let file: Self = toml::from_str(text)?;
+        if file.expires <= now {
+            return Err(EnrolmentError::Expired(file.expires));
+        }
+        Ok(file)
+    }
+}
