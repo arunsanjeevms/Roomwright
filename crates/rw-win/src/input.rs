@@ -242,3 +242,64 @@ pub struct InputLock {
     thread: u32,
     task: Option<JoinHandle<()>>,
 }
+
+impl InputLock {
+    pub fn engage() -> Result<Self, WinError> {
+        let (report, outcome) = mpsc::channel();
+        let task = std::thread::Builder::new()
+            .name("rw-lock".into())
+            .spawn(move || hold(&report))
+            .map_err(|error| WinError {
+                doing: "starting the keyboard lock",
+                source: error.into(),
+            })?;
+        match outcome.recv() {
+            Ok(Ok(thread)) => Ok(Self { thread, task: Some(task) }),
+            Ok(Err(error)) => Err(error),
+            Err(_) => Err(windows::core::Error::from_thread()).doing("locking the keyboard"),
+        }
+    }
+}
+
+impl Drop for InputLock {
+    fn drop(&mut self) {
+        // SAFETY: only posts a message to our own thread.
+        let _ = unsafe { PostThreadMessageW(self.thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
+        if let Some(task) = self.task.take() {
+            let _ = task.join();
+        }
+    }
+}
+
+/// Windows calls hooks on the thread that set them, so that thread has to keep
+/// reading messages.
+fn hold(report: &mpsc::Sender<Result<u32, WinError>>) {
+    // SAFETY: both functions are valid for as long as the program runs, and both
+    // hooks are removed before this function returns.
+    let hooks = unsafe {
+        SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), None, 0).and_then(|keyboard| {
+            SetWindowsHookExW(WH_MOUSE_LL, Some(on_mouse), None, 0)
+                .inspect_err(|_| {
+                    let _ = UnhookWindowsHookEx(keyboard);
+                })
+                .map(|mouse| [keyboard, mouse])
+        })
+    };
+    let hooks = match hooks.doing("locking the keyboard and mouse") {
+        Ok(hooks) => hooks,
+        Err(error) => {
+            let _ = report.send(Err(error));
+            return;
+        }
+    };
+    let mut message = MSG::default();
+    // SAFETY: `message` outlives each call. Reporting happens after the hooks are
+    // in place, so the lock is real when `engage` returns.
+    unsafe {
+        let _ = report.send(Ok(GetCurrentThreadId()));
+        while GetMessageW(&mut message, None, 0, 0).as_bool() {}
+        for hook in hooks {
+            let _ = UnhookWindowsHookEx(hook);
+        }
+    }
+}
