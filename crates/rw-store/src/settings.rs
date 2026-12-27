@@ -120,3 +120,56 @@ fn write_through(path: &Path, bytes: &[u8]) -> io::Result<()> {
 fn failed(path: &Path, source: io::Error) -> StoreError {
     StoreError::File { path: path.to_owned(), source }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde::Deserialize;
+
+    use super::*;
+
+    #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    struct Sample {
+        room: String,
+        desks: Vec<u16>,
+    }
+
+    fn sample(room: &str) -> Sample {
+        Sample { room: room.into(), desks: vec![1, 2, 3] }
+    }
+
+    fn file() -> (tempfile::TempDir, SettingsFile<Sample>) {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = SettingsFile::new(folder.path().join("inner").join("console.toml"));
+        (folder, settings)
+    }
+
+    #[test]
+    fn first_run_gives_defaults() {
+        let (_folder, settings) = file();
+        let loaded = settings.load().unwrap();
+        assert_eq!((loaded.value, loaded.origin), (Sample::default(), Origin::Default));
+        assert_eq!(loaded.damaged, None);
+    }
+
+    #[test]
+    fn saved_settings_come_back() {
+        let (_folder, settings) = file();
+        settings.save(&sample("Lab 1")).unwrap();
+        settings.save(&sample("Lab 2")).unwrap();
+        let loaded = settings.load().unwrap();
+        assert_eq!((loaded.value, loaded.origin), (sample("Lab 2"), Origin::File));
+    }
+
+    #[test]
+    fn a_damaged_file_falls_back_to_the_backup_and_is_kept() {
+        let (_folder, settings) = file();
+        settings.save(&sample("Lab 1")).unwrap();
+        settings.save(&sample("Lab 2")).unwrap();
+        for damage in [&b"room = \"Lab"[..], &[0xFF, 0x00, 0xFE], b""] {
+            fs::write(settings.path(), damage).unwrap();
+            let loaded = settings.load().unwrap();
+            assert_eq!((loaded.value, loaded.origin), (sample("Lab 1"), Origin::Backup));
+            assert_eq!(fs::read(loaded.damaged.unwrap()).unwrap(), damage);
+        }
+    }
+}
