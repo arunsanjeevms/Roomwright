@@ -18,9 +18,9 @@ tested on a second PC or by a real class yet.**
 | Settings and the action log (`rw-store`) | 10 |
 | What is asked of Windows (`rw-win`) | 29, and 2 ignored |
 | The student's side without windows (`rw-student`) | 5 |
-| The console's side without windows (`rw-console`) | 25, most of them with a console and students connected to each other |
-| The student's program and windows (`roomwright-student`) | 12 |
-| The console and its windows (`roomwright-console`) | 46, and 1 ignored |
+| The console's side without windows (`rw-console`) | 29, most of them with a console and students connected to each other |
+| The student's program and windows (`roomwright-student`) | 13 |
+| The console and its windows (`roomwright-console`) | 77, and 1 ignored |
 | The installer (`roomwright-setup`) | 4 |
 
 Three tests are ignored unless you ask for them:
