@@ -113,4 +113,45 @@ impl Duplication {
         self.holds_frame = true;
         Ok(Some((info, picture)))
     }
+
+    fn copy_picture(&self, picture: Option<IDXGIResource>) -> Result<()> {
+        let picture: ID3D11Texture2D = picture.ok_or(DXGI_ERROR_ACCESS_LOST)?.cast()?;
+        let mut found = D3D11_TEXTURE2D_DESC::default();
+        // SAFETY: `found` is writable.
+        unsafe { picture.GetDesc(&mut found) };
+        if (found.Width, found.Height) != self.size || found.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
+            // The resolution has just changed. Starting over will find the new one.
+            return Err(DXGI_ERROR_ACCESS_LOST.into());
+        }
+        // SAFETY: both textures are on the same device, and have one size and format.
+        unsafe { self.context.CopyResource(&self.copy, &picture) };
+        Ok(())
+    }
+
+    /// Returns whether the pointer looks any different.
+    fn update_pointer(&mut self, info: &DXGI_OUTDUPL_FRAME_INFO) -> Result<bool> {
+        if info.LastMouseUpdateTime == 0 {
+            return Ok(false);
+        }
+        let POINT { x, y } = info.PointerPosition.Position;
+        let is_here = info.PointerPosition.Visible.as_bool();
+        let at = if is_here { Place::At(x, y) } else { Place::Elsewhere };
+        let has_moved = std::mem::replace(&mut self.pointer_at, at) != at;
+        let has_new_shape = info.PointerShapeBufferSize > 0;
+        if has_new_shape {
+            self.pointer = self.read_shape(info.PointerShapeBufferSize)?;
+        }
+        Ok(has_moved || (has_new_shape && is_here))
+    }
+
+    /// Draws the pointer the way GDI knows it, if it is on this monitor.
+    fn draw_resting_pointer(&self, target: &mut Frame, at: (u32, u32)) -> Result<()> {
+        match Cursor::now()? {
+            Some(cursor) if cursor.is_on(&self.monitor) => {
+                let corner = (self.monitor.left - at.0 as i32, self.monitor.top - at.1 as i32);
+                cursor.draw_into(target, corner)
+            }
+            _ => Ok(()),
+        }
+    }
 }
