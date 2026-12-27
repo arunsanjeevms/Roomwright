@@ -257,3 +257,51 @@ fn find_output(name: &str) -> Result<(IDXGIAdapter1, IDXGIOutput1)> {
     }
     Err(DXGI_ERROR_NOT_FOUND.into())
 }
+
+fn adapters(factory: &IDXGIFactory1) -> impl Iterator<Item = IDXGIAdapter1> {
+    // SAFETY: any number may be asked for. The first that doesn't exist is an error.
+    (0..).map_while(|index| unsafe { factory.EnumAdapters1(index) }.ok())
+}
+
+fn outputs(adapter: &IDXGIAdapter1) -> impl Iterator<Item = IDXGIOutput> {
+    // SAFETY: as above.
+    (0..).map_while(|index| unsafe { adapter.EnumOutputs(index) }.ok())
+}
+
+fn create_device(adapter: &IDXGIAdapter1) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
+    let (mut device, mut context) = (None, None);
+    // SAFETY: a given adapter needs the unknown driver type and no software module.
+    // Both results are writable.
+    unsafe {
+        D3D11CreateDevice(
+            adapter,
+            D3D_DRIVER_TYPE_UNKNOWN,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&mut device),
+            None,
+            Some(&mut context),
+        )?;
+    }
+    device.zip(context).ok_or_else(|| E_FAIL.into())
+}
+
+fn create_copy(device: &ID3D11Device, (width, height): (u32, u32)) -> Result<ID3D11Texture2D> {
+    let description = D3D11_TEXTURE2D_DESC {
+        Width: width,
+        Height: height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Usage: D3D11_USAGE_STAGING,
+        CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+        ..Default::default()
+    };
+    let mut texture = None;
+    // SAFETY: the description is complete, and `texture` is writable.
+    unsafe { device.CreateTexture2D(&description, None, Some(&mut texture))? };
+    texture.ok_or_else(|| E_FAIL.into())
+}
