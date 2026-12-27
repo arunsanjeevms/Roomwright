@@ -113,4 +113,51 @@ export component AddPcsSheet inherits Sheet {
             text: @tr("Saved to {}", root.saved-to);
         }
     }
+
+    Step {
+        number: "2";
+        title: @tr("Run the Roomwright installer on each student PC");
+
+        Words {
+            text: @tr("Choose “Student PC”, then pick the file from step 1. It needs an administrator. The PC appears here when it connects.");
+            wrap: word-wrap;
+        }
+    }
+
+    Step {
+        number: "3";
+        title: @tr("If a PC doesn't appear, add it yourself");
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            address := TextField {
+                horizontal-stretch: 1;
+                label: @tr("PC name or address");
+                placeholder: @tr("PC name or address, such as LAB-07 or 10.0.4.17");
+                accepted(text) => { root.add-address(text); }
+            }
+
+            PushButton {
+                text: @tr("Add");
+                enabled: address.text != "";
+                clicked => { root.add-address(address.text); }
+            }
+
+            PushButton {
+                text: root.searching ? @tr("Searching…") : @tr("Search the network");
+                icon: Icons.search;
+                enabled: !root.searching;
+                clicked => { root.search(); }
+            }
+        }
+
+        for pc in root.found: HorizontalLayout {
+            spacing: 10px;
+            cross-axis-alignment: center;
+            Words { horizontal-stretch: 1; text: pc.name; font-weight: 500; overflow: elide; }
+            Fine { text: pc.address; }
+            PushButton { text: @tr("Add"); clicked => { root.add-address(pc.address); } }
+        }
+    }
 }
