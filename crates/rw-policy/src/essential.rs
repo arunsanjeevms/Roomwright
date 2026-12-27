@@ -139,3 +139,12 @@ fn is_touch_keyboard(path: &str, windows: &str) -> bool {
     let (drive, _) = windows.split_once('\\').unwrap_or((windows, ""));
     paths::below(path, drive).is_some_and(|place| place.eq_ignore_ascii_case(TOUCH_KEYBOARD))
 }
+
+fn is_ours(path: &str, roomwright: &str) -> bool {
+    paths::below(path, roomwright)
+        .is_some_and(|place| wildcard::matches(OUR_PROGRAMS, split_name(place).1))
+}
+
+fn split_name(path: &str) -> (&str, &str) {
+    path.rsplit_once('\\').unwrap_or(("", path))
+}
