@@ -29,7 +29,8 @@ pub enum Pressed {
 pub struct SimulatedPc {
     seed: u32,
     size: (u32, u32),
-    pace: Duration,
+    /// `None` if nothing ever moves on its screen.
+    pace: Option<Duration>,
     status: Mutex<StudentStatus>,
     scene: Mutex<Scene>,
     /// What it has shown, oldest first.
@@ -53,7 +54,7 @@ impl SimulatedPc {
         Self {
             seed,
             size: (1280, 720),
-            pace: Duration::from_millis(50),
+            pace: Some(Duration::from_millis(50)),
             status: Mutex::new(StudentStatus {
                 user: Some(format!("student{seed}")),
                 ..StudentStatus::default()
@@ -67,6 +68,11 @@ impl SimulatedPc {
             shared: Arc::default(),
             played_video: AtomicBool::default(),
         }
+    }
+
+    /// A PC on whose screen nothing moves.
+    pub fn still(seed: u32) -> Self {
+        Self { pace: None, ..Self::new(seed) }
     }
 
     pub fn change_status(&self, change: impl FnOnce(&mut StudentStatus)) {
@@ -120,7 +126,11 @@ impl SimulatedPc {
 impl Platform for SimulatedPc {
     fn open_screen(&self) -> Result<Box<dyn ScreenSource>, CaptureError> {
         let (width, height) = self.size;
-        Ok(Box::new(TestPattern::new(self.seed, width, height).with_interval(self.pace)))
+        let screen = TestPattern::new(self.seed, width, height);
+        Ok(Box::new(match self.pace {
+            Some(pace) => screen.with_interval(pace),
+            None => screen.paused(),
+        }))
     }
 
     fn status(&self) -> StudentStatus {
