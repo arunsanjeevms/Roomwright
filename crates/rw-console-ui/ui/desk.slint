@@ -214,9 +214,16 @@ export component DeskTile inherits Rectangle {
         cross-axis-alignment: center;
 
         Glyph {
-            source: root.desk.hand ? Icons.hand : States.icon(root.desk.state);
+            source: root.desk.hand ? Icons.hand
+                : root.desk.eyes-up ? Icons.eyes-up
+                : root.desk.locked ? Icons.keyboard-locked
+                : root.desk.controlled ? Icons.pointer
+                : States.icon(root.desk.state);
             size: 16px;
-            colorize: root.desk.hand ? Theme.orange : States.marker(root.desk.state);
+            colorize: root.desk.hand ? Theme.orange
+                : root.desk.eyes-up || root.desk.locked ? Theme.red
+                : root.desk.controlled ? Theme.blue
+                : States.marker(root.desk.state);
         }
 
         Words {
