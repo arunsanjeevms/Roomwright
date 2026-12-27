@@ -212,4 +212,43 @@ impl Desk {
         self.letters.clear();
         let _ = self.settle();
     }
+
+    fn carry_out(&mut self, order: Order) {
+        match order {
+            Order::Attach { session, viewer, port } => {
+                if self.hand_up {
+                    port.send_event(StudentEvent::HandRaised(true));
+                }
+                self.unheard.retain(|(owner, event)| {
+                    let is_theirs = *owner == viewer.key;
+                    if is_theirs {
+                        port.send_event(event.clone());
+                    }
+                    !is_theirs
+                });
+                let (streams, hold) = (HashMap::new(), Hold::default());
+                self.attached.insert(session, Attached { viewer, port, streams, hold });
+            }
+            Order::Detach(session) => {
+                self.attached.remove(&session);
+                self.end_control(session);
+            }
+            Order::Run { session, command, reply } => {
+                self.run(session, command, reply);
+                return;
+            }
+            Order::Input { session, event } => {
+                if let Some((holder, monitor)) = self.control
+                    && holder == session
+                {
+                    self.platform.input(event, monitor);
+                }
+                return;
+            }
+            Order::Student(action) => self.student(action),
+        }
+        if let Err(problem) = self.settle() {
+            tracing::warn!(problem, "the keyboard and mouse could not be switched");
+        }
+    }
 }
