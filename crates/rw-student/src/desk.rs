@@ -158,3 +158,19 @@ struct Kept {
     from: String,
     letter: Letter,
 }
+
+/// Owns everything that happens in one student's session.
+pub struct Desk {
+    platform: Arc<dyn Platform>,
+    attached: HashMap<SessionId, Attached>,
+    hubs: HashMap<MonitorChoice, Hub>,
+    /// Who has the mouse and keyboard, and for which monitor.
+    control: Option<(SessionId, MonitorChoice)>,
+    letters: Vec<Kept>,
+    /// What a console that is away has yet to hear.
+    unheard: Vec<(PublicKey, StudentEvent)>,
+    hand_up: bool,
+    locked: bool,
+    shown: Scene,
+    status: watch::Sender<StudentStatus>,
+}
