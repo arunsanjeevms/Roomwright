@@ -38,3 +38,53 @@ impl<S> std::fmt::Debug for Secured<S> {
         f.debug_struct("Secured").field("peer", &self.peer).finish_non_exhaustive()
     }
 }
+
+impl<S> Secured<S> {
+    pub fn peer(&self) -> PublicKey {
+        self.peer
+    }
+
+    /// A value unique to this connection and equal on both ends.
+    pub fn binding(&self) -> &[u8; 32] {
+        &self.binding
+    }
+}
+
+/// Runs the handshake on a connection this device opened.
+///
+/// With `expected` set, any other device is refused before it learns who we are.
+pub async fn connect<S>(
+    mut stream: S,
+    me: &Identity,
+    expected: Option<&PublicKey>,
+) -> Result<Secured<S>, LinkError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    within_time(async {
+        let mut noise = builder(me)?.build_initiator()?;
+        send(&mut stream, &mut noise).await?;
+        receive(&mut stream, &mut noise).await?;
+        if expected.is_some_and(|key| Some(*key) != peer_key(&noise)) {
+            return Err(LinkError::WrongPeer);
+        }
+        send(&mut stream, &mut noise).await?;
+        finish(stream, noise)
+    })
+    .await
+}
+
+/// Runs the handshake on a connection the other device opened.
+pub async fn accept<S>(mut stream: S, me: &Identity) -> Result<Secured<S>, LinkError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    within_time(async {
+        let mut noise = builder(me)?.build_responder()?;
+        receive(&mut stream, &mut noise).await?;
+        send(&mut stream, &mut noise).await?;
+        receive(&mut stream, &mut noise).await?;
+        finish(stream, noise)
+    })
+    .await
+}
