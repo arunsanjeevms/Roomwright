@@ -97,3 +97,52 @@ impl Injector {
         }
     }
 }
+
+/// Plays a saved key sequence. It takes as long as its pauses.
+pub fn press_keys(steps: &[KeyStep]) -> Result<(), WinError> {
+    for step in steps {
+        match step {
+            KeyStep::Press { modifiers, key } => send(&with_modifiers(*modifiers, *key))?,
+            KeyStep::Text(text) => {
+                for letter in text.chars() {
+                    send(&type_letter(letter))?;
+                    std::thread::sleep(KEY_GAP);
+                }
+            }
+            KeyStep::Pause { milliseconds } => {
+                std::thread::sleep(Duration::from_millis(u64::from(*milliseconds)));
+            }
+        }
+        std::thread::sleep(KEY_GAP);
+    }
+    Ok(())
+}
+
+fn send(inputs: &[INPUT]) -> Result<(), WinError> {
+    if inputs.is_empty() {
+        return Ok(());
+    }
+    // SAFETY: the size given is that of the elements in the slice.
+    let sent = unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
+    if sent as usize == inputs.len() {
+        return Ok(());
+    }
+    // Windows refuses while a sign-in screen or a program with more rights is in
+    // front.
+    Err(windows::core::Error::from_thread()).doing("passing on a key or mouse click")
+}
+
+fn with_modifiers(modifiers: Modifiers, key: u16) -> Vec<INPUT> {
+    let held: Vec<u16> = [
+        (modifiers.control, CONTROL),
+        (modifiers.alt, ALT),
+        (modifiers.shift, SHIFT),
+        (modifiers.windows, WINDOWS),
+    ]
+    .into_iter()
+    .filter_map(|(wanted, key)| wanted.then_some(key))
+    .collect();
+    let down = held.iter().chain([&key]).map(|key| press_key(*key, true));
+    let up = [&key].into_iter().chain(held.iter().rev()).map(|key| press_key(*key, false));
+    down.chain(up).collect()
+}
