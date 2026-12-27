@@ -1,14 +1,15 @@
 //! Renders real windows without a screen.
 //!
 //! Tests use it to click through the interface, and the guide's pictures come
-//! from it. Nothing appears on the desktop, so it is safe to run anywhere.
+//! from it. So do the made-up PCs of the practice class. Nothing appears on the
+//! desktop, so it is safe to run anywhere.
 
 use std::{
     cell::RefCell,
     fs::File,
     io::{self, BufWriter},
     path::Path,
-    rc::Rc,
+    rc::{Rc, Weak},
     time::Duration,
 };
 
@@ -16,48 +17,85 @@ use slint::{
     ComponentHandle, LogicalPosition, LogicalSize, PhysicalSize, PlatformError, Rgba8Pixel,
     SharedPixelBuffer, SharedString,
     platform::{
-        Key, Platform, PointerEventButton, WindowAdapter, WindowEvent,
-        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+        Clipboard, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent,
+        software_renderer::{
+            MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType, TargetPixel,
+        },
     },
 };
 
-struct Offscreen {
-    clock: Rc<RefCell<Duration>>,
+const BEGINNING: Duration = Duration::from_secs(1);
+
+#[derive(Default)]
+struct Props {
+    clock: RefCell<Duration>,
+    clipboard: RefCell<String>,
+    windows: RefCell<Vec<Weak<MinimalSoftwareWindow>>>,
 }
+
+struct Offscreen(Rc<Props>);
 
 impl Platform for Offscreen {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let mut windows = self.0.windows.borrow_mut();
+        windows.retain(|window| window.strong_count() > 0);
+        windows.push(Rc::downgrade(&window));
+        Ok(window)
     }
 
     fn duration_since_start(&self) -> Duration {
-        *self.clock.borrow()
+        *self.0.clock.borrow()
+    }
+
+    fn set_clipboard_text(&self, text: &str, clipboard: Clipboard) {
+        if clipboard == Clipboard::DefaultClipboard {
+            text.clone_into(&mut self.0.clipboard.borrow_mut());
+        }
+    }
+
+    fn clipboard_text(&self, clipboard: Clipboard) -> Option<String> {
+        (clipboard == Clipboard::DefaultClipboard).then(|| self.0.clipboard.borrow().clone())
     }
 }
 
-/// The clock every off-screen window on this thread runs on. Time only passes
-/// when a test says so, which makes animations and timers repeatable.
+/// The clock and clipboard of every off-screen window on this thread. Time only
+/// passes when someone says so, which makes animations and timers repeatable.
 #[derive(Clone)]
-pub struct Stage {
-    clock: Rc<RefCell<Duration>>,
-}
+pub struct Stage(Rc<Props>);
 
 impl Stage {
     /// Makes this thread draw off-screen. Call it once, before any window.
     pub fn set_up() -> Result<Self, PlatformError> {
-        let clock = Rc::new(RefCell::new(Duration::from_secs(1)));
-        slint::platform::set_platform(Box::new(Offscreen { clock: Rc::clone(&clock) }))
+        let props = Rc::<Props>::default();
+        *props.clock.borrow_mut() = BEGINNING;
+        slint::platform::set_platform(Box::new(Offscreen(Rc::clone(&props))))
             .map_err(|error| PlatformError::Other(error.to_string()))?;
-        Ok(Self { clock })
+        Ok(Self(props))
+    }
+
+    /// What the windows here copy to and paste from.
+    pub fn clipboard(&self) -> &RefCell<String> {
+        &self.0.clipboard
+    }
+
+    /// Moves the clock to this long after the beginning, for windows that live
+    /// in real time. It never goes back.
+    pub fn catch_up(&self, time: Duration) {
+        let mut clock = self.0.clock.borrow_mut();
+        *clock = (*clock).max(BEGINNING + time);
+        drop(clock);
+        slint::platform::update_timers_and_animations();
     }
 
     /// Lets time pass in small steps, as it would on screen.
     pub fn wait(&self, time: Duration) {
         const STEP: Duration = Duration::from_millis(16);
-        let end = *self.clock.borrow() + time;
-        while *self.clock.borrow() < end {
-            let next = (*self.clock.borrow() + STEP).min(end);
-            *self.clock.borrow_mut() = next;
+        let now = || *self.0.clock.borrow();
+        let end = now() + time;
+        while now() < end {
+            let next = (now() + STEP).min(end);
+            *self.0.clock.borrow_mut() = next;
             slint::platform::update_timers_and_animations();
         }
     }
@@ -70,6 +108,22 @@ impl Stage {
         height: f32,
         scale: f32,
     ) -> Result<Actor<'a, W>, PlatformError> {
+        self.place(window, width, height, scale)?;
+        window.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+        let actor = self.on(window);
+        // The first pass lays things out, which can change what comes next.
+        actor.picture()?;
+        self.wait(Duration::from_millis(50));
+        Ok(actor)
+    }
+
+    fn place(
+        &self,
+        window: &impl ComponentHandle,
+        width: f32,
+        height: f32,
+        scale: f32,
+    ) -> Result<(), PlatformError> {
         window.window().dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
         window.window().set_size(PhysicalSize::new(
             (width * scale).round() as u32,
@@ -79,12 +133,18 @@ impl Stage {
         window
             .window()
             .dispatch_event(WindowEvent::Resized { size: LogicalSize::new(width, height) });
-        window.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
-        let actor = self.on(window);
-        // The first pass lays things out, which can change what comes next.
-        actor.picture()?;
-        self.wait(Duration::from_millis(50));
-        Ok(actor)
+        Ok(())
+    }
+
+    fn adapter(&self, window: &slint::Window) -> Option<Rc<MinimalSoftwareWindow>> {
+        let windows = self.0.windows.borrow();
+        windows.iter().filter_map(Weak::upgrade).find(|own| std::ptr::eq(own.window(), window))
+    }
+
+    /// Whether a window would look different from the last time it was drawn or
+    /// asked about.
+    pub fn has_changed(&self, window: &impl ComponentHandle) -> bool {
+        self.adapter(window.window()).is_some_and(|adapter| adapter.draw_if_needed(|_| ()))
     }
 
     /// Uses a window that is on the stage already.
