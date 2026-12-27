@@ -134,3 +134,44 @@ pub struct App {
     toast_timer: Timer,
     clock_timer: Timer,
 }
+
+impl App {
+    /// Fills the main window and starts reacting. It isn't shown yet.
+    pub fn start(
+        console: ConsoleHandle,
+        mut events: UnboundedReceiver<ConsoleEvent>,
+        pictures: Pictures,
+        mailbox: Mailbox,
+        around: Surroundings,
+        runtime: Handle,
+    ) -> Result<Rc<Self>, slint::PlatformError> {
+        let forward = mailbox.clone();
+        runtime.spawn(async move {
+            while let Some(event) = events.recv().await {
+                forward.post(move |app| app.event(&event));
+            }
+        });
+        let app = Rc::new(Self {
+            window: MainWindow::new()?,
+            console,
+            mailbox,
+            room: RefCell::default(),
+            look: RefCell::default(),
+            pictures,
+            around,
+            runtime,
+            images: RefCell::default(),
+            walls: RefCell::default(),
+            known: RefCell::default(),
+            group_choices: RefCell::default(),
+            desks: Rc::default(),
+            needs: Rc::default(),
+            was_minimized: Cell::new(false),
+            view_timer: Timer::default(),
+            toast_timer: Timer::default(),
+            clock_timer: Timer::default(),
+        });
+        app.set_up();
+        Ok(app)
+    }
+}
