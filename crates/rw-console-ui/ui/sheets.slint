@@ -236,3 +236,36 @@ export component RegroupSheet inherits Sheet {
 
     init => { name.focus(); }
 }
+
+export component RemoveSheet inherits Sheet {
+    in property <int> count;
+    in property <string> pc-name;
+    callback confirm;
+    title: root.count == 1 ? @tr("Remove {}?", root.pc-name) : @tr("Remove {} PCs?", root.count);
+    sheet-width: 440px;
+
+    Words {
+        text: @tr("This console forgets them and can't see them any more. To bring one back, install a new enrolment file on it.");
+        wrap: word-wrap;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        keep := PushButton { text: @tr("Keep"); clicked => { root.closed(); } }
+        PushButton { text: @tr("Remove"); tone: Tone.danger; clicked => { root.confirm(); } }
+    }
+
+    init => { keep.focus(); }
+}
+
+export struct SettingsView {
+    display-name: string,
+    school: string,
+    listen: bool,
+    port: string,
+    theme: int,
+    picture-seconds: int,
+    quality: int,
+    all-monitors: bool,
+}
