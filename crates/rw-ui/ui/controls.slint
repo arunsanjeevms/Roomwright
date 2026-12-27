@@ -379,6 +379,11 @@ export component TextArea {
     callback edited(text: string);
     forward-focus: input;
 
+    // For a text that is usually replaced as a whole.
+    public function select-all() {
+        input.select-all();
+    }
+
     min-height: 84px;
     min-width: 160px;
     accessible-role: text-input;
