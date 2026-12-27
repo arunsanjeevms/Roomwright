@@ -98,3 +98,44 @@ pub struct Actor<'a, W> {
     stage: &'a Stage,
     window: &'a W,
 }
+
+impl<W: ComponentHandle> Actor<'_, W> {
+    fn send(&self, event: WindowEvent) {
+        self.window.window().dispatch_event(event);
+        self.stage.wait(Duration::from_millis(16));
+    }
+
+    pub fn move_to(&self, x: f32, y: f32) {
+        self.send(WindowEvent::PointerMoved { position: LogicalPosition::new(x, y) });
+    }
+
+    pub fn press(&self, x: f32, y: f32, button: PointerEventButton) {
+        self.move_to(x, y);
+        self.send(WindowEvent::PointerPressed { position: LogicalPosition::new(x, y), button });
+    }
+
+    pub fn release(&self, x: f32, y: f32, button: PointerEventButton) {
+        self.send(WindowEvent::PointerReleased { position: LogicalPosition::new(x, y), button });
+    }
+
+    pub fn click(&self, x: f32, y: f32) {
+        self.press(x, y, PointerEventButton::Left);
+        self.release(x, y, PointerEventButton::Left);
+        // Longer than a double click, so clicks in a row stay separate.
+        self.stage.wait(Duration::from_millis(600));
+    }
+
+    pub fn right_click(&self, x: f32, y: f32) {
+        self.press(x, y, PointerEventButton::Right);
+        self.release(x, y, PointerEventButton::Right);
+        self.stage.wait(Duration::from_millis(100));
+    }
+
+    pub fn double_click(&self, x: f32, y: f32) {
+        for _ in 0..2 {
+            self.press(x, y, PointerEventButton::Left);
+            self.release(x, y, PointerEventButton::Left);
+        }
+        self.stage.wait(Duration::from_millis(600));
+    }
+}
