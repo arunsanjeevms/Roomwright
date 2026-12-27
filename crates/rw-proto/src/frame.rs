@@ -38,3 +38,45 @@ impl Channel {
         Self::ALL.into_iter().find(|c| *c as u8 == bits)
     }
 }
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum FrameError {
+    #[error("a {channel:?} message of {size} bytes is over the limit")]
+    TooLarge { channel: Channel, size: usize },
+    #[error("chunk header is not valid")]
+    BadHeader,
+}
+
+/// A message on its way out, handed over one chunk at a time.
+#[derive(Debug)]
+pub struct Outgoing {
+    channel: Channel,
+    remaining: Bytes,
+}
+
+impl Outgoing {
+    pub fn new(channel: Channel, message: impl Into<Bytes>) -> Result<Self, FrameError> {
+        let remaining = message.into();
+        if remaining.len() > channel.max_message() {
+            return Err(FrameError::TooLarge { channel, size: remaining.len() });
+        }
+        Ok(Self { channel, remaining })
+    }
+
+    /// Replaces `out` with the next chunk. Returns `true` once the message is
+    /// finished, after which it must not be called again.
+    pub fn next_chunk(&mut self, out: &mut Vec<u8>) -> bool {
+        let body = self.remaining.split_to(self.remaining.len().min(MAX_CHUNK_BODY));
+        let last = self.remaining.is_empty();
+        out.clear();
+        out.push(self.channel as u8 | if last { LAST } else { 0 });
+        out.extend_from_slice(&body);
+        last
+    }
+}
+
+/// Rebuilds messages from chunks, keeping each channel separate.
+#[derive(Debug, Default)]
+pub struct Reassembler {
+    partial: [Vec<u8>; 3],
+}
