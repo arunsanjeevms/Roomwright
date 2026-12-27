@@ -533,3 +533,38 @@ fn trouble_shows_up_beside_the_board() {
     assert_eq!(window.get_connected(), "1 of 2 connected");
     teacher.close();
 }
+
+#[test]
+fn the_action_log_says_what_was_done() {
+    let (teacher, students) = Teacher::with_class(1);
+    teacher.click("LAB-01");
+    teacher.main().holding(Key::Control, |actor| actor.key("s"));
+    let window = teacher.app.window();
+    teacher.until("the picture is saved", || window.get_toast().starts_with("Saved 1 picture in"));
+    window.invoke_open(SheetKind::ActionLog);
+    let rows: Vec<_> = window.get_action_log().iter().collect();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].action, "Saved a picture of the screen");
+    assert_eq!((rows[0].pc.as_str(), rows[0].outcome.as_str()), ("LAB-01", "Done"));
+    assert_eq!(rows[1].action, "Showed the screen on the board");
+    drop(students);
+    teacher.close();
+}
+
+#[test]
+fn a_pc_enrolled_elsewhere_stays_out() {
+    let teacher = Teacher::new();
+    let stranger = {
+        let other = Identity::generate().unwrap();
+        let mut file = teacher.handle().create_enrolment(Role::Teacher, 1, vec![]).unwrap();
+        file.console_key = other.public();
+        teacher.start_student(9, file)
+    };
+    let address = stranger.node.address().to_string();
+    let result = teacher.runtime.block_on(teacher.handle().add_by_address(address));
+    assert!(result.is_err());
+    teacher.breathe();
+    assert!(teacher.names().is_empty());
+    assert!(stranger.watching().connected.is_empty());
+    teacher.close();
+}
