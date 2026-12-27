@@ -14,4 +14,6 @@ pub use console::{
     MediaHandler, RequestError,
 };
 pub use rw_store::{ActionRecord, LoggedAction, Outcome};
-pub use settings::{Colours, ConsoleSettings, Enrolment, KnownPc, Place, ViewSettings};
+pub use settings::{
+    Colours, ConsoleSettings, Enrolment, KnownPc, Place, ViewSettings, WindowPlace,
+};

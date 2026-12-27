@@ -55,6 +55,17 @@ pub enum Colours {
     Dark,
 }
 
+/// Where the console's window was, in pixels, and its size without the frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WindowPlace {
+    pub left: i32,
+    pub top: i32,
+    pub width: u32,
+    pub height: u32,
+    pub maximised: bool,
+}
+
 /// How this teacher likes the console to look.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -70,6 +81,7 @@ pub struct ViewSettings {
     pub side_panel: bool,
     /// Where saved pictures go. `None` means the Pictures folder.
     pub picture_folder: Option<PathBuf>,
+    pub window: Option<WindowPlace>,
 }
 
 impl Default for ViewSettings {
@@ -83,6 +95,7 @@ impl Default for ViewSettings {
             tile: 208.0,
             side_panel: true,
             picture_folder: None,
+            window: None,
         }
     }
 }
