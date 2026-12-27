@@ -533,4 +533,52 @@ mod tests {
             assert!(covers("127.0.0.1", url), "{url}");
         }
     }
+
+    #[test]
+    fn a_path_stops_at_whole_steps() {
+        for url in [
+            "https://example.com/games",
+            "https://example.com/games/",
+            "https://example.com/games/chess",
+            "https://www.example.com/Games?x#y",
+            "https://example.com//games",
+            "https://example.com/%67ames",
+            "https://example.com/x/../games",
+            "https://example.com/games%2Fchess",
+        ] {
+            assert!(covers("example.com/games", url), "{url}");
+        }
+        for url in [
+            "https://example.com/",
+            "https://example.com/gamesworld",
+            "https://example.com/x/games",
+            "https://example.com/games/../x",
+            "https://example.com/?/games",
+        ] {
+            assert!(!covers("example.com/games", url), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_port_limits_a_pattern() {
+        assert!(covers("example.com:8080", "http://example.com:8080/x"));
+        assert!(!covers("example.com:8080", "http://example.com/x"));
+        assert!(covers("example.com:443", "https://example.com/"));
+        assert!(!covers("example.com:443", "http://example.com/"));
+    }
+
+    #[test]
+    fn strict_modes_leave_only_empty_tabs() {
+        for mode in [ListMode::OnlyListed, ListMode::BlockAll] {
+            let policy = policy(mode, &[]);
+            for url in ["", "about:blank", "chrome://newtab/", "edge://newtab"] {
+                assert!(policy.check_url(url).is_allowed(), "{url:?}");
+            }
+            for url in ["file:///E:/game.html", "chrome://dino", "data:text/html,x", "not a url"] {
+                assert!(!policy.check_url(url).is_allowed(), "{url:?}");
+            }
+        }
+        let block = policy(ListMode::BlockListed, &["example.com"]);
+        assert!(block.check_url("file:///C:/worksheet.pdf").is_allowed());
+    }
 }
