@@ -127,3 +127,19 @@ impl Desk {
         }
     }
 }
+
+/// Every desk, who is chosen, and which ones are shown.
+#[derive(Default)]
+pub struct Room {
+    desks: Vec<Desk>,
+    ids: HashMap<PublicKey, i32>,
+    shown: Vec<usize>,
+    chosen: HashSet<PublicKey>,
+    /// Where the keyboard is.
+    current: Option<PublicKey>,
+    /// Where a range started.
+    anchor: Option<PublicKey>,
+    filter: Filter,
+    grid: bool,
+    paused: bool,
+}
