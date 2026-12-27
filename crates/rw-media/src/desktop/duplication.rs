@@ -1,0 +1,48 @@
+//! Captures a monitor with DXGI Desktop Duplication.
+
+use std::time::Duration;
+
+use rw_proto::MonitorInfo;
+use windows::{
+    Win32::{
+        Foundation::{E_FAIL, HMODULE, POINT},
+        Graphics::{
+            Direct3D::D3D_DRIVER_TYPE_UNKNOWN,
+            Direct3D11::{
+                D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_READ,
+                D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
+                D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
+                ID3D11Texture2D,
+            },
+            Dxgi::{
+                Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC},
+                CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_NOT_FOUND,
+                DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, DXGI_OUTDUPL_POINTER_SHAPE_INFO,
+                IDXGIAdapter1, IDXGIFactory1, IDXGIOutput, IDXGIOutput1, IDXGIOutputDuplication,
+                IDXGIResource,
+            },
+        },
+    },
+    core::{Interface, Result},
+};
+
+use super::{
+    CapturePath,
+    cursor::Cursor,
+    engine::Capture,
+    image::{Image, Turn},
+    monitors::device_name,
+    pointer::Shape,
+};
+use crate::{BYTES_PER_PIXEL, Frame};
+
+/// What Windows has said about the pointer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// Nothing yet, which stays so until it moves.
+    Unknown,
+    /// It is hidden, or on another monitor.
+    Elsewhere,
+    /// Where its top left corner is on this monitor.
+    At(i32, i32),
+}
