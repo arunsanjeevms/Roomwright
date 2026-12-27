@@ -40,3 +40,59 @@ pub fn decode(bytes: &[u8], max_pixels: u32) -> Result<Frame, MediaError> {
     picture.read(&mut pixels)?;
     Frame::new(width, height, pixels)
 }
+
+/// Decodes a picture whose size is already known, reusing `pixels`.
+pub(crate) fn decode_sized(
+    bytes: &[u8],
+    (width, height): (u32, u32),
+    pixels: &mut Vec<u8>,
+) -> Result<(), MediaError> {
+    let picture = Picture::open(bytes, width.saturating_mul(height))?;
+    let found = (picture.width, picture.height);
+    if found != (width, height) {
+        return Err(MediaError::WrongSize { expected: (width, height), found });
+    }
+    picture.read(pixels)
+}
+
+/// A JPEG whose headers have been read and accepted, but no pixels yet.
+struct Picture<'a> {
+    decoder: JpegDecoder<ZCursor<&'a [u8]>>,
+    width: u32,
+    height: u32,
+}
+
+impl<'a> Picture<'a> {
+    fn open(bytes: &'a [u8], max_pixels: u32) -> Result<Self, MediaError> {
+        let options = DecoderOptions::default()
+            .set_strict_mode(true)
+            .set_max_width(usize::from(u16::MAX))
+            .set_max_height(usize::from(u16::MAX))
+            .jpeg_set_max_scans(1)
+            .jpeg_set_max_metadata_size(0)
+            .jpeg_set_out_colorspace(ColorSpace::BGRA);
+        let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+        decoder.decode_headers()?;
+
+        let info = decoder.info().ok_or(MediaError::UnexpectedJpeg)?;
+        let (width, height) = (u32::from(info.width), u32::from(info.height));
+        // Only what `encode` produces is accepted, which leaves hostile input far
+        // less code to reach. A height of zero is legal in a JPEG and means the
+        // real one follows the pixels, too late to be checked here.
+        let ours = info.sof.is_sequential_dct() && info.components == 3 && height > 0;
+        if !ours {
+            return Err(MediaError::UnexpectedJpeg);
+        }
+        if u64::from(width) * u64::from(height) > u64::from(max_pixels) {
+            return Err(MediaError::TooLarge { width, height });
+        }
+        Ok(Self { decoder, width, height })
+    }
+
+    fn read(mut self, pixels: &mut Vec<u8>) -> Result<(), MediaError> {
+        let (width, height) = (self.width, self.height);
+        let bytes = byte_len(width, height).ok_or(MediaError::TooLarge { width, height })?;
+        pixels.resize(bytes, 0);
+        Ok(self.decoder.decode_into(pixels)?)
+    }
+}
