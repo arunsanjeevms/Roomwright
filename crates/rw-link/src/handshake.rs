@@ -134,3 +134,62 @@ async fn receive<S: AsyncRead + Unpin>(
     noise.read_message(message, &mut [0u8; MAX_MESSAGE])?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::duplex;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn both_sides_learn_who_the_other_is() {
+        let (teacher, student) = (Identity::generate().unwrap(), Identity::generate().unwrap());
+        let (a, b) = duplex(1024);
+        let (dialled, answered) = tokio::join!(connect(a, &teacher, None), accept(b, &student));
+        let (dialled, answered) = (dialled.unwrap(), answered.unwrap());
+        assert_eq!(dialled.peer(), student.public());
+        assert_eq!(answered.peer(), teacher.public());
+        assert_eq!(dialled.binding(), answered.binding());
+    }
+
+    #[tokio::test]
+    async fn every_connection_has_its_own_binding() {
+        let (teacher, student) = (Identity::generate().unwrap(), Identity::generate().unwrap());
+        let mut bindings = Vec::new();
+        for _ in 0..2 {
+            let (a, b) = duplex(1024);
+            let (dialled, _) = tokio::join!(connect(a, &teacher, None), accept(b, &student));
+            bindings.push(*dialled.unwrap().binding());
+        }
+        assert_ne!(bindings[0], bindings[1]);
+    }
+
+    #[tokio::test]
+    async fn an_impostor_is_refused_and_never_learns_who_called() {
+        let me = Identity::generate().unwrap();
+        let impostor = Identity::generate().unwrap();
+        let real = Identity::generate().unwrap().public();
+        let (a, b) = duplex(1024);
+        let (dialled, answered) = tokio::join!(connect(a, &me, Some(&real)), accept(b, &impostor));
+        assert!(matches!(dialled, Err(LinkError::WrongPeer)));
+        assert!(matches!(answered, Err(LinkError::Io(_))), "{answered:?}");
+    }
+
+    #[tokio::test]
+    async fn garbage_and_oversized_messages_are_refused() {
+        let me = Identity::generate().unwrap();
+        for bytes in [&[0u8, 32][..], &[0xFF, 0xFF], b"GET / HTTP/1.1\r\n\r\n"] {
+            let (mut a, b) = duplex(1024);
+            a.write_all(bytes).await.unwrap();
+            drop(a);
+            assert!(accept(b, &me).await.is_err());
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_caller_is_dropped() {
+        let me = Identity::generate().unwrap();
+        let (_held_open, b) = duplex(1024);
+        assert!(matches!(accept(b, &me).await, Err(LinkError::TimedOut)));
+    }
+}
