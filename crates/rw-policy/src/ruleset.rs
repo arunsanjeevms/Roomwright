@@ -162,3 +162,28 @@ fn sound_line(sound: SoundRule) -> Option<String> {
         None => None,
     }
 }
+
+fn limit_line(limit: &DailyLimit) -> String {
+    if limit.minutes == 0 {
+        return "You can't use this PC today".to_owned();
+    }
+    let what_happens = match limit.action {
+        LimitAction::SignOut => "you are signed out",
+        LimitAction::Lock => "it locks",
+        LimitAction::ShutDown => "it shuts down",
+        LimitAction::Restart => "it restarts",
+        LimitAction::Sleep | LimitAction::Hibernate => "it goes to sleep",
+    };
+    format!("You can use this PC for {} a day, then {what_happens}", time_in_words(limit.minutes))
+}
+
+/// Such as "45 minutes" or "1 hour 30 minutes".
+fn time_in_words(minutes: u32) -> String {
+    let part = |count: u32, unit: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {unit}")),
+        _ => Some(format!("{count} {unit}s")),
+    };
+    let parts = [part(minutes / 60, "hour"), part(minutes % 60, "minute")];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
+}
