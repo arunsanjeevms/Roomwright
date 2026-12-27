@@ -87,3 +87,22 @@ impl Runtime {
         }
     }
 }
+
+fn find(library: HMODULE, name: PCSTR) -> Result<Function> {
+    // SAFETY: the library is loaded and the name is a constant.
+    unsafe { GetProcAddress(library, name) }.ok_or_else(Error::from_thread)
+}
+
+/// Takes ownership of what a function creates.
+///
+/// # Safety
+/// On success, `create` must store a new object of type `T`.
+unsafe fn created<T: Interface>(create: impl FnOnce(*mut *mut c_void) -> HRESULT) -> Result<T> {
+    let mut object = std::ptr::null_mut();
+    create(&mut object).ok()?;
+    if object.is_null() {
+        return Err(E_NOINTERFACE.into());
+    }
+    // SAFETY: the caller vouches for the type, and nobody else has the reference.
+    Ok(unsafe { T::from_raw(object) })
+}
