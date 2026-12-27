@@ -186,6 +186,13 @@ struct Attached {
     port: Arc<dyn ConsolePort>,
     streams: HashMap<StreamId, Stream>,
     hold: Hold,
+    share: Option<ShareOptions>,
+}
+
+impl Attached {
+    fn locks_input(&self) -> bool {
+        self.hold.lock_input || self.share.as_ref().is_some_and(|share| share.lock_input)
+    }
 }
 
 /// A message or question from one console. It outlives the connection, so a short
@@ -213,6 +220,7 @@ pub struct Desk {
     locked: bool,
     shown: Scene,
     status: watch::Sender<StudentStatus>,
+    again: AskAgain,
 }
 
 impl Desk {
@@ -231,6 +239,8 @@ impl Desk {
             locked: false,
             shown: Scene::default(),
             status: publish,
+            // Weak, so that the desk itself doesn't keep the desk going.
+            again: AskAgain(orders.downgrade()),
         };
         tokio::spawn(desk.work(inbox));
         DeskHandle { orders, status }
@@ -267,7 +277,8 @@ impl Desk {
                     !is_theirs
                 });
                 let (streams, hold) = (HashMap::new(), Hold::default());
-                self.attached.insert(session, Attached { viewer, port, streams, hold });
+                let console = Attached { viewer, port, streams, hold, share: None };
+                self.attached.insert(session, console);
             }
             Order::Detach(session) => {
                 self.attached.remove(&session);
@@ -349,6 +360,7 @@ impl Desk {
             }
             Command::Help(HelpCommand::Hold(hold)) => self.hold(session, hold),
             Command::Talk(talk) => self.talk(session, talk),
+            Command::Share(share) => self.share(session, share),
         };
         // The answer says how it went, so what follows from the command comes first.
         let settled = self.settle().map_err(Refusal::Failed);
@@ -385,6 +397,51 @@ impl Desk {
         }
         self.attached(session)?.hold = hold;
         Ok(Reply::Done)
+    }
+
+    fn share(&mut self, session: SessionId, command: ShareCommand) -> Result<Reply, Refusal> {
+        let key = self.attached(session)?.viewer.key;
+        let share = match command {
+            ShareCommand::Show(options) => Some(options),
+            ShareCommand::Stop => None,
+        };
+        if share.is_some() {
+            for (_, other) in self.attached.iter_mut().filter(|(id, _)| **id != session) {
+                // An older connection of the same console may not have ended yet.
+                if other.viewer.key == key {
+                    other.share = None;
+                } else if other.share.is_some() {
+                    let name = &other.viewer.name;
+                    let reason = format!("{name} is already showing a screen on this PC");
+                    return Err(Refusal::Failed(reason));
+                }
+            }
+        }
+        let stream = |share: &Option<ShareOptions>| share.as_ref().map(|share| share.stream);
+        let console = self.attached(session)?;
+        let is_new = share.is_some() && stream(&share) != stream(&console.share);
+        console.share = share;
+        if is_new {
+            // After users have switched, the console doesn't know that this desk has
+            // seen nothing yet. If nothing moves there, no gap would ever show it.
+            console.port.send_event(StudentEvent::Share(ShareEvent::Refresh));
+        }
+        Ok(Reply::Done)
+    }
+
+    /// Whose screen is on show here. There is never more than one.
+    fn sharer(&self) -> Option<(SessionId, &Attached, &ShareOptions)> {
+        self.attached
+            .iter()
+            .find_map(|(session, console)| Some((*session, console, console.share.as_ref()?)))
+    }
+
+    fn tell_sharer(&self, event: impl Fn(&ShareOptions) -> Option<ShareEvent>) {
+        if let Some((_, console, share)) = self.sharer()
+            && let Some(event) = event(share)
+        {
+            console.port.send_event(StudentEvent::Share(event));
+        }
     }
 
     fn talk(&mut self, session: SessionId, command: TalkCommand) -> Result<Reply, Refusal> {
@@ -597,6 +654,10 @@ impl Desk {
             eyes_up: consoles.iter().find_map(|(_, console)| {
                 let text = console.hold.eyes_up.clone()?;
                 Some(EyesUp { from: console.viewer.name.clone(), text })
+            }),
+            shared: self.sharer().map(|(_, console, share)| SharedScreen {
+                from: console.viewer.name.clone(),
+                options: share.clone(),
             }),
             letters: self.received(),
             hand_up: self.hand_up,
