@@ -3,16 +3,18 @@
 
 use std::{
     sync::{
-        Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, OnceLock, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
 
-use rw_media::{CaptureError, ScreenSource, TestPattern};
-use rw_proto::{InputEvent, KeyStep, MonitorChoice, StudentStatus};
+use rw_media::{CaptureError, Frame, ScreenSource, TestPattern};
+use rw_proto::{
+    InputEvent, KeyStep, MediaPacket, MediaPayload, MonitorChoice, StreamId, StudentStatus,
+};
 
-use crate::{Platform, Scene, Watching};
+use crate::{AskAgain, Platform, Player, Scene, Showing, Watching};
 
 /// How many of the last scenes it remembers.
 const MEMORY: usize = 50;
@@ -35,6 +37,10 @@ pub struct SimulatedPc {
     locked: AtomicBool,
     pressed: Mutex<Vec<Pressed>>,
     clipboard: Mutex<String>,
+    /// Starts with the first shared screen.
+    player: OnceLock<Option<Player>>,
+    shared: Arc<Mutex<Option<(StreamId, Frame)>>>,
+    played_video: AtomicBool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -57,6 +63,9 @@ impl SimulatedPc {
             locked: AtomicBool::default(),
             pressed: Mutex::default(),
             clipboard: Mutex::default(),
+            player: OnceLock::new(),
+            shared: Arc::default(),
+            played_video: AtomicBool::default(),
         }
     }
 
@@ -83,6 +92,19 @@ impl SimulatedPc {
 
     pub fn forget_shown(&self) {
         lock(&self.shown).clear();
+    }
+
+    /// The picture of a shared screen that the student sees. `None` before the
+    /// first one, and while that screen can't be shown.
+    pub fn shared_picture(&self) -> Option<Frame> {
+        let wanted = lock(&self.scene).shared.as_ref()?.options.stream;
+        // One that comes out of the player late belongs to an earlier share.
+        lock(&self.shared).clone().filter(|(stream, _)| *stream == wanted).map(|(_, frame)| frame)
+    }
+
+    /// Whether part of a shared screen came as video.
+    pub fn has_played_video(&self) -> bool {
+        self.played_video.load(Ordering::Relaxed)
     }
 
     pub fn is_locked(&self) -> bool {
@@ -112,6 +134,25 @@ impl Platform for SimulatedPc {
             shown.remove(0);
         }
         shown.push(scene.clone());
+    }
+
+    fn show_shared(&self, packet: MediaPacket, again: &AskAgain) {
+        let player = self.player.get_or_init(|| {
+            let shared = Arc::clone(&self.shared);
+            let show = move |stream, showing: Showing<'_>| {
+                *lock(&shared) = match showing {
+                    Showing::Picture(frame) => Some((stream, frame.clone())),
+                    Showing::Paused(_) => None,
+                };
+            };
+            Player::start(show).ok()
+        });
+        if matches!(packet.payload, MediaPayload::H264 { .. }) {
+            self.played_video.store(true, Ordering::Relaxed);
+        }
+        if let Some(player) = player {
+            player.play(packet, again.clone());
+        }
     }
 
     fn lock_input(&self, locked: bool) -> Result<(), String> {
