@@ -98,3 +98,49 @@ impl Reassembler {
         Ok((header & LAST != 0).then(|| (channel, std::mem::take(partial))))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    fn chunks(channel: Channel, message: &[u8]) -> Vec<Vec<u8>> {
+        let mut outgoing = Outgoing::new(channel, message.to_vec()).unwrap();
+        let mut all = Vec::new();
+        loop {
+            let mut chunk = Vec::new();
+            let last = outgoing.next_chunk(&mut chunk);
+            all.push(chunk);
+            if last {
+                return all;
+            }
+        }
+    }
+
+    #[test]
+    fn empty_message_is_one_chunk() {
+        let parts = chunks(Channel::Control, b"");
+        assert_eq!(parts.len(), 1);
+        let done = Reassembler::default().push(&parts[0]).unwrap();
+        assert_eq!(done, Some((Channel::Control, vec![])));
+    }
+
+    #[test]
+    fn a_full_chunk_does_not_leave_an_empty_one_behind() {
+        assert_eq!(chunks(Channel::Media, &vec![1; MAX_CHUNK_BODY]).len(), 1);
+        assert_eq!(chunks(Channel::Media, &vec![1; MAX_CHUNK_BODY + 1]).len(), 2);
+    }
+
+    #[test]
+    fn control_overtakes_a_picture_in_progress() {
+        let picture = vec![9u8; MAX_CHUNK_BODY * 3];
+        let parts = chunks(Channel::Media, &picture);
+        let control = chunks(Channel::Control, b"stop");
+        let mut r = Reassembler::default();
+        assert_eq!(r.push(&parts[0]).unwrap(), None);
+        assert_eq!(r.push(&control[0]).unwrap(), Some((Channel::Control, b"stop".to_vec())));
+        assert_eq!(r.push(&parts[1]).unwrap(), None);
+        assert_eq!(r.push(&parts[2]).unwrap(), Some((Channel::Media, picture)));
+    }
+}
