@@ -488,4 +488,49 @@ mod tests {
         assert_eq!(SitePattern::parse(&format!("{}.com", "a".repeat(64))), Err(NotASite));
         assert_eq!(SitePattern::parse(&format!("{}com", "a.".repeat(130))), Err(NotASite));
     }
+
+    #[test]
+    fn a_site_covers_its_subdomains_only() {
+        for url in [
+            "https://example.com",
+            "http://example.com/any/page?q=1",
+            "https://www.example.com/",
+            "https://a.b.example.com/",
+            "https://EXAMPLE.COM./",
+            "https://example.com:8443/",
+            "example.com/without/a/scheme",
+        ] {
+            assert!(covers("example.com", url), "{url}");
+        }
+        for url in [
+            "https://notexample.com/",
+            "https://example.com.evil.test/",
+            "https://evil.test/example.com",
+            "https://evil.test/?u=https://example.com",
+            "https://example.org/",
+            "http://example.com@evil.test/",
+            r"https://evil.test\.example.com/",
+        ] {
+            assert!(!covers("example.com", url), "{url}");
+        }
+        assert!(!covers("www.example.com", "https://example.com/"));
+    }
+
+    #[test]
+    fn a_disguised_address_is_still_blocked() {
+        for url in [
+            "http://example.com@evil.test/",
+            r"http://evil.test\@example.com/",
+            "https://ev%69l.test/",
+            "https://evil。test/",
+            "https://evil.test./",
+            "view-source:https://evil.test/",
+            "blob:https://evil.test/42",
+        ] {
+            assert!(covers("evil.test", url), "{url}");
+        }
+        for url in ["http://2130706433/", "http://0177.0.0.1/", "http://[::ffff:7f00:1]/"] {
+            assert!(covers("127.0.0.1", url), "{url}");
+        }
+    }
 }
