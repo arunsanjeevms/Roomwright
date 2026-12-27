@@ -1,0 +1,54 @@
+// The teacher's main window.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Fine, Heading, Glyph, Rule, PushButton, IconButton, Tone, TextField, Segmented, Select } from "@rw/controls.slint";
+import { DeskView, NeedView, SelectionView } from "types.slint";
+import { Board, Direction } from "board.slint";
+import { SidePanel } from "side.slint";
+import {
+    SheetKind, FoundPc, LogRow, SettingsView, AddPcsSheet, RenameSheet, RegroupSheet, RemoveSheet,
+    SettingsSheet, ActionLogSheet, AboutSheet, MessageSheet
+} from "sheets.slint";
+
+export component MainWindow inherits Window {
+    // The room
+    in property <[DeskView]> desks;
+    in property <[NeedView]> needs;
+    in property <SelectionView> selection;
+    in property <int> known-pcs;
+    in property <string> class-title;
+    in property <string> class-subtitle;
+    in property <float> plan-width: 1;
+    in property <float> plan-height: 1;
+    in property <[string]> group-filters;
+    in-out property <int> group-filter;
+    in property <string> clock;
+    in property <string> pace;
+    in property <string> connected;
+    in property <bool> practice;
+
+    // What the teacher is doing
+    in-out property <bool> grid;
+    in-out property <bool> arranging;
+    in-out property <bool> paused;
+    in-out property <bool> only-connected;
+    in-out property <bool> side-panel: true;
+    in-out property <string> search;
+    in-out property <SheetKind> sheet;
+
+    // Dialog contents
+    in property <[FoundPc]> found;
+    in property <bool> searching;
+    in property <string> saved-to;
+    in property <string> problem;
+    in property <[string]> groups;
+    in property <string> chosen-pc-name;
+    in property <string> chosen-name;
+    in property <SettingsView> settings;
+    in property <[LogRow]> action-log;
+    in property <string> version;
+    in property <string> fingerprint;
+    in property <string> message-title;
+    in property <string> message;
+}
