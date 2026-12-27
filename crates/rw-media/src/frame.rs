@@ -139,3 +139,67 @@ pub(crate) fn fill(pixels: &mut [u8], bgra: [u8; 4]) {
         done += next;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn size_and_pixels_must_agree() {
+        assert!(Frame::new(2, 3, vec![0; 24]).is_ok());
+        assert!(Frame::new(2, 3, vec![0; 23]).is_err());
+        assert!(Frame::new(2, 3, vec![0; 25]).is_err());
+        assert!(Frame::new(0, 3, vec![]).is_err());
+        assert!(Frame::new(3, 0, vec![]).is_err());
+        assert!(Frame::new(u32::MAX, u32::MAX, vec![]).is_err());
+    }
+
+    #[test]
+    fn impossible_sizes_fail_before_allocating() {
+        assert!(matches!(
+            Frame::filled(u32::MAX, u32::MAX, [0; 4]),
+            Err(MediaError::TooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn debug_output_never_contains_pixels() {
+        let frame = Frame::filled(2, 1, [201, 202, 203, 255]).unwrap();
+        assert_eq!(format!("{frame:?}"), "Frame(2x1)");
+    }
+
+    #[test]
+    fn fill_repeats_the_whole_pixel() {
+        for count in [1, 2, 3, 5, 64, 100] {
+            let frame = Frame::filled(count, 1, [1, 2, 3, 4]).unwrap();
+            assert!(frame.pixels.chunks_exact(4).all(|p| p == [1, 2, 3, 4]));
+        }
+        fill(&mut [], [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_part_can_be_copied_out_and_pasted_back() {
+        let pixels: Vec<u8> = (0..4 * 3 * 4).collect();
+        let source = Frame::new(4, 3, pixels).unwrap();
+        let area = Area { x: 1, y: 1, width: 2, height: 2 };
+        let mut part = Vec::new();
+        source.copy_out(area, &mut part);
+        assert_eq!(part, [20, 21, 22, 23, 24, 25, 26, 27, 36, 37, 38, 39, 40, 41, 42, 43]);
+
+        let mut target = Frame::filled(4, 3, [0; 4]).unwrap();
+        target.paste(area, &part);
+        assert_eq!(target.pixels[20..28], source.pixels[20..28]);
+        assert_eq!(target.pixels[36..44], source.pixels[36..44]);
+        assert_eq!(target.pixels.iter().filter(|b| **b != 0).count(), 16);
+    }
+
+    #[test]
+    fn areas_know_whether_they_fit() {
+        let area = |x, y, width, height| Area { x, y, width, height };
+        assert!(area(0, 0, 10, 10).is_inside(10, 10));
+        assert!(area(9, 9, 1, 1).is_inside(10, 10));
+        assert!(!area(1, 0, 10, 10).is_inside(10, 10));
+        assert!(!area(0, 0, 0, 10).is_inside(10, 10));
+        assert!(!area(u32::MAX, 0, 2, 1).is_inside(10, 10));
+    }
+}
