@@ -506,3 +506,48 @@ export component CheckRow {
         }
     }
 }
+
+// A setting that takes effect at once.
+export component ToggleSwitch {
+    in property <string> label;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(checked: bool);
+    forward-focus: press;
+
+    width: 40px;
+    height: 22px;
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { press.clicked(); }
+
+    Rectangle {
+        border-radius: self.height / 2;
+        border-width: root.checked ? 0px : 1.5px;
+        border-color: Theme.edge;
+        background: root.checked ? (root.enabled ? Theme.blue : Theme.edge) : Theme.panel;
+        animate background { duration: Theme.quick; }
+
+        Rectangle {
+            x: root.checked ? parent.width - self.width - 4px : 4px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: root.checked ? Theme.on-marker : Theme.edge;
+            animate x { duration: Theme.quick; easing: ease-out; }
+        }
+    }
+
+    press := Pressable {
+        enabled: root.enabled;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+
+    if press.focused: FocusRing { radius: root.height / 2; }
+}
