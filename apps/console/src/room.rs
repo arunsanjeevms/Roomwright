@@ -171,4 +171,49 @@ impl Room {
         }
         self.refilter();
     }
+
+    /// Takes in something that happened. Returns whether the board changed.
+    pub fn apply(&mut self, event: &ConsoleEvent, now: Timestamp) -> bool {
+        let (ConsoleEvent::Link { pc, .. }
+        | ConsoleEvent::Status { pc, .. }
+        | ConsoleEvent::Hand { pc, .. }) = event
+        else {
+            return false;
+        };
+        let Some(desk) = self.desks.iter_mut().find(|desk| desk.pc.key == *pc) else {
+            return false;
+        };
+        match event {
+            ConsoleEvent::Link { state, .. } => {
+                if desk.link == LinkState::Online && *state == LinkState::Offline {
+                    desk.lost = Some(now);
+                }
+                if *state != LinkState::Online {
+                    desk.status = None;
+                    desk.hand = None;
+                    desk.has_picture = false;
+                }
+                desk.link = *state;
+            }
+            ConsoleEvent::Status { status, .. } => desk.status = Some(status.clone()),
+            ConsoleEvent::Hand { raised, .. } => {
+                desk.hand = if *raised { desk.hand.or(Some(now)) } else { None };
+            }
+            ConsoleEvent::PcChanged(_)
+            | ConsoleEvent::Closed { .. }
+            | ConsoleEvent::Answered { .. }
+            | ConsoleEvent::Refused { .. }
+            | ConsoleEvent::NotListening { .. } => return false,
+        }
+        if self.filter.only_connected {
+            self.refilter();
+        }
+        true
+    }
+
+    pub fn set_has_picture(&mut self, key: &PublicKey, has_picture: bool) {
+        if let Some(desk) = self.desks.iter_mut().find(|desk| desk.pc.key == *key) {
+            desk.has_picture = has_picture;
+        }
+    }
 }
