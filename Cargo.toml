@@ -56,7 +56,7 @@ zune-jpeg = "0.5"
 i-slint-backend-testing = "=1.19.1"
 slint = { version = "1.19", default-features = false, features = [
     "compat-1-2", "std", "backend-winit", "renderer-femtovg", "renderer-software",
-    "accessibility", "system-tray", "image-default-formats",
+    "accessibility", "system-tray",
 ] }
 slint-build = "1.19"
 
