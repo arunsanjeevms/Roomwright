@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     Answer, CodecError, HelpCommand, InputEvent, LetterKind, MIN_PROTOCOL_VERSION, MediaPacket,
     MessageId, MonitorChoice, MonitorInfo, PROTOCOL_VERSION, RequestId, Role, ScreenState,
-    StreamId, TalkCommand, ViewOptions, WallOptions,
+    ShareCommand, ShareEvent, StreamId, TalkCommand, ViewOptions, WallOptions,
 };
 
 /// What this device can do, so the other side only offers what will work.
@@ -64,6 +64,7 @@ pub enum Command {
     Look(LookCommand),
     Help(HelpCommand),
     Talk(TalkCommand),
+    Share(ShareCommand),
 }
 
 impl Command {
@@ -72,7 +73,7 @@ impl Command {
     pub fn required_role(&self) -> Role {
         match self {
             Command::Look(_) => Role::Viewer,
-            Command::Help(_) | Command::Talk(_) => Role::Teacher,
+            Command::Help(_) | Command::Talk(_) | Command::Share(_) => Role::Teacher,
         }
     }
 
