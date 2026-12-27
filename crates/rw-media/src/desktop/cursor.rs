@@ -159,4 +159,38 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_pointer_at_the_edge_is_cut_off_there() {
+        let whole = {
+            let mut frame = Frame::filled(300, 300, GREY).unwrap();
+            cursor(IDC_ARROW, (100, 100)).draw_into(&mut frame, (0, 0)).unwrap();
+            changed(&frame)
+        };
+        for (x, y) in [(-3, 5), (295, 5), (5, -3), (5, 295), (-3, -3), (900, 5), (i32::MIN / 2, 0)]
+        {
+            let mut frame = Frame::filled(300, 300, GREY).unwrap();
+            cursor(IDC_ARROW, (x, y)).draw_into(&mut frame, (0, 0)).unwrap();
+            let moved = whole.iter().map(|(at_x, at_y)| (at_x - 100 + x, at_y - 100 + y));
+            let visible = |at: &(i32, i32)| (0..300).contains(&at.0) && (0..300).contains(&at.1);
+            assert_eq!(changed(&frame), moved.filter(visible).collect::<Vec<_>>(), "at {x},{y}");
+        }
+    }
+
+    #[test]
+    fn a_pointer_is_on_one_monitor_only() {
+        let monitor = |left: i32| MonitorInfo {
+            name: String::new(),
+            left,
+            top: 0,
+            width: 100,
+            height: 100,
+            primary: left == 0,
+        };
+        for (x, expected) in [(-1, [true, false]), (0, [false, true]), (99, [false, true])] {
+            let cursor = cursor(IDC_ARROW, (x, 50));
+            assert_eq!([-100, 0].map(|left| cursor.is_on(&monitor(left))), expected, "at {x}");
+        }
+        assert!(!cursor(IDC_ARROW, (50, 100)).is_on(&monitor(0)));
+    }
 }
