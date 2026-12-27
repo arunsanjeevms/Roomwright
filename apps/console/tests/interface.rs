@@ -591,8 +591,8 @@ fn an_empty_room_offers_a_practice_class() {
     assert_eq!(teacher.practice_opened.get(), 1);
 }
 
-/// Opens a room of 40 desks, which is too many for the usual size of a desk.
-fn everyone_is_in_view_at_the_start(practice: bool) -> bool {
+/// A room of 40 desks, which is too many for the usual size of a desk.
+fn large_room() -> Vec<KnownPc> {
     let pc = |index: u8| KnownPc {
         key: PublicKey([index + 1; 32]),
         name: format!("LAB-{index:02}"),
@@ -601,23 +601,50 @@ fn everyone_is_in_view_at_the_start(practice: bool) -> bool {
         group: Vec::new(),
         place: Some(Place { x: f32::from(index % 8), y: f32::from(index / 8) }),
     };
-    let teacher = Teacher::open((0..40).map(pc).collect(), practice);
-    for _ in 0..5 {
-        teacher.breathe();
+    (0..40).map(pc).collect()
+}
+
+impl Teacher {
+    /// Gives the window another size, and says how wide the desks are then.
+    fn resize(&self, width: f32, height: f32) -> f32 {
+        self.stage.show(self.app.window(), width, height, 1.0).unwrap();
+        for _ in 0..5 {
+            self.breathe();
+        }
+        self.app.window().get_tile()
     }
-    let window = teacher.app.window();
-    let bottom = window.get_plan_height() * window.get_step_y() + window.get_board_head();
-    let fits = bottom < window.get_visible_height();
-    teacher.close();
-    fits
+
+    fn everyone_is_in_view(&self) -> bool {
+        let window = self.app.window();
+        let bottom = window.get_plan_height() * window.get_step_y() + window.get_board_head();
+        bottom < window.get_visible_height()
+    }
 }
 
 #[test]
 fn the_practice_class_starts_with_everyone_in_view() {
-    assert!(everyone_is_in_view_at_the_start(true));
+    let teacher = Teacher::open(large_room(), true);
+    // Windows opens a window small and gives it its size a moment later.
+    let small = teacher.resize(640.0, 480.0);
+    let usual = teacher.resize(WIDTH, HEIGHT);
+    assert!(small < usual && teacher.everyone_is_in_view());
+    let large = teacher.resize(1900.0, 1000.0);
+    assert!(usual < large && teacher.everyone_is_in_view());
+
+    // From here on the size is the teacher's choice.
+    teacher.click("Larger pictures");
+    let chosen = teacher.app.window().get_tile();
+    assert_eq!(teacher.resize(WIDTH, HEIGHT), chosen);
+    teacher.click("Fit everyone in the window");
+    assert_eq!(teacher.app.window().get_tile(), usual);
+    teacher.close();
 }
 
 #[test]
 fn a_real_room_keeps_the_size_the_teacher_chose() {
-    assert!(!everyone_is_in_view_at_the_start(false));
+    let teacher = Teacher::open(large_room(), false);
+    let before = teacher.app.window().get_tile();
+    assert_eq!(teacher.resize(1900.0, 1000.0), before);
+    assert!(!teacher.everyone_is_in_view());
+    teacher.close();
 }
