@@ -62,3 +62,55 @@ pub struct Duplication {
     pointer: Option<Shape>,
     pointer_at: Place,
 }
+
+impl Duplication {
+    pub fn open(monitor: &MonitorInfo) -> Result<Self> {
+        let (adapter, output) = find_output(&monitor.name)?;
+        let (device, context) = create_device(&adapter)?;
+        // SAFETY: the device is on the graphics card that the monitor belongs to.
+        let output = unsafe { output.DuplicateOutput(&device)? };
+        // SAFETY: the call has no preconditions.
+        let turn = Turn::from(unsafe { output.GetDesc() }.Rotation);
+        let size = turn.swap_sides((monitor.width, monitor.height));
+        Ok(Self {
+            monitor: monitor.clone(),
+            output,
+            context,
+            copy: create_copy(&device, size)?,
+            size,
+            turn,
+            has_picture: false,
+            holds_frame: false,
+            pointer: None,
+            pointer_at: Place::Unknown,
+        })
+    }
+
+    /// Hands the last frame back. Windows recommends to do this only just before
+    /// asking for the next, which saves it from updating a picture nobody needs.
+    fn release(&mut self) -> Result<()> {
+        if std::mem::take(&mut self.holds_frame) {
+            // SAFETY: there is a frame to hand back.
+            unsafe { self.output.ReleaseFrame()? };
+        }
+        Ok(())
+    }
+
+    fn acquire(
+        &mut self,
+        wait: Duration,
+    ) -> Result<Option<(DXGI_OUTDUPL_FRAME_INFO, Option<IDXGIResource>)>> {
+        self.release()?;
+        // Rounding down would turn the last moment of a wait into a busy loop.
+        let wait = u32::try_from(wait.as_micros().div_ceil(1000)).unwrap_or(u32::MAX);
+        let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+        let mut picture = None;
+        // SAFETY: both pointers are valid, and no frame is being held.
+        match unsafe { self.output.AcquireNextFrame(wait, &mut info, &mut picture) } {
+            Err(error) if error.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
+            result => result?,
+        }
+        self.holds_frame = true;
+        Ok(Some((info, picture)))
+    }
+}
