@@ -91,3 +91,64 @@ impl H264Encoder {
             .then(|| MediaPayload::H264 { key: has_key_frame(&data), data: Bytes::from(data) }))
     }
 }
+
+impl Open {
+    fn new(size: (u32, u32), settings: H264Settings) -> Result<Self, MediaError> {
+        let mut transform = Transform::new(&CLSID_MSH264EncoderMFT)?;
+        configure(&mut transform, size, settings).during("setting up the encoder")?;
+        Ok(Self { transform, size, frames: 0 })
+    }
+
+    fn encode(
+        &mut self,
+        frame: &Frame,
+        force_key: bool,
+        settings: H264Settings,
+    ) -> Result<Vec<u8>, MediaError> {
+        if force_key {
+            let request = self.transform.set(&CODECAPI_AVEncVideoForceKeyFrame, 1u32);
+            request.during("asking for a key frame")?;
+        }
+        let duration = SECOND / i64::from(settings.frame_rate.max(1));
+        let size = coded_size(self.size);
+        let fill = |out: &mut [u8]| nv12::from_frame(frame, size, out);
+        let time = self.frames * duration;
+        self.transform.push(nv12::size_of(size), fill, time, duration).during("encoding")?;
+        self.frames += 1;
+
+        let mut data = Vec::new();
+        while let Output::Data(more) = self.transform.pull().during("encoding")? {
+            data.extend(more);
+        }
+        Ok(data)
+    }
+}
+
+fn configure(
+    transform: &mut Transform,
+    size: (u32, u32),
+    settings: H264Settings,
+) -> WindowsResult<()> {
+    let frame_rate = settings.frame_rate.max(1);
+    let mode = eAVEncCommonRateControlMode_UnconstrainedVBR.0 as u32;
+    transform.set(&CODECAPI_AVLowLatencyMode, true)?;
+    transform.set(&CODECAPI_AVEncCommonRateControlMode, mode)?;
+    transform.set(&CODECAPI_AVEncCommonMeanBitRate, settings.bitrate.max(1))?;
+    transform.set(&CODECAPI_AVEncMPVGOPSize, frame_rate.saturating_mul(KEY_FRAME_INTERVAL))?;
+    transform.set(&CODECAPI_AVEncMPVDefaultBPictureCount, 0u32)?;
+    transform.set(&CODECAPI_AVEncCommonQualityVsSpeed, 0u32)?;
+
+    // The encoder wants to know what comes out before what goes in.
+    let output = transform.video_type(&MFVideoFormat_H264)?;
+    describe(&output, size, frame_rate)?;
+    // SAFETY: all pointers are valid during the calls.
+    unsafe {
+        output.SetUINT32(&MF_MT_AVG_BITRATE, settings.bitrate.max(1))?;
+        output.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main.0 as u32)?;
+    }
+    transform.set_output(&output)?;
+    let input = transform.video_type(&MFVideoFormat_NV12)?;
+    describe(&input, size, frame_rate)?;
+    transform.set_input(&input)?;
+    transform.start()
+}
