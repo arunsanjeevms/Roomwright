@@ -88,3 +88,17 @@ pub fn to_frame(
     }
     Some(Frame { width, height, pixels })
 }
+
+fn frame_row(brightness: &[u8], colour: &[u8], out: &mut [u8]) {
+    let (brightness, _) = brightness.as_chunks::<2>();
+    let (colour, _) = colour.as_chunks::<2>();
+    for ((brightness, colour), out) in brightness.iter().zip(colour).zip(out.chunks_mut(8)) {
+        let [cb, cr] = colour.map(|value| i32::from(value) - 128);
+        let shift = [541 * cb, -55 * cb - 136 * cr, 459 * cr];
+        for (brightness, out) in brightness.iter().zip(out.chunks_exact_mut(4)) {
+            let base = 298 * (i32::from(*brightness) - 16) + 128;
+            let [b, g, r] = shift.map(|shift| ((base + shift) >> 8).clamp(0, 255) as u8);
+            out.copy_from_slice(&[b, g, r, 255]);
+        }
+    }
+}
