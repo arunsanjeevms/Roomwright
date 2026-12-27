@@ -121,3 +121,38 @@ pub enum ConsoleEvent {
 /// Receives every picture packet. It is called from network tasks, so it must
 /// hand the work on instead of doing it there.
 pub type MediaHandler = Arc<dyn Fn(PublicKey, MediaPacket) + Send + Sync>;
+
+pub struct ConsoleConfig {
+    pub folder: PathBuf,
+    /// Overrides the address in the settings. Port 0 picks a free one.
+    pub listen: Option<SocketAddr>,
+}
+
+pub(crate) struct Shared {
+    pub(crate) identity: Identity,
+    pub(crate) events: mpsc::UnboundedSender<ConsoleEvent>,
+    pub(crate) media: MediaHandler,
+    pub(crate) log: ActionWriter,
+    file: SettingsFile<ConsoleSettings>,
+    settings: Mutex<ConsoleSettings>,
+    sessions: Mutex<HashMap<PublicKey, Session>>,
+    /// The wall picture wanted from each PC. It is asked for again whenever the
+    /// PC reconnects.
+    walls: Mutex<HashMap<PublicKey, WallOptions>>,
+    /// What this console keeps in place. A PC lets go when the connection ends,
+    /// so it is asked for again as well.
+    holds: Mutex<HashMap<PublicKey, Hold>>,
+    dialling: Mutex<HashMap<PublicKey, AbortHandle>>,
+    listening: Mutex<Option<(SocketAddr, AbortHandle)>>,
+    /// Set before the lists above are emptied, and checked while they are locked.
+    /// Nothing can then slip in and keep a closed console running.
+    closing: AtomicBool,
+    runtime: Handle,
+    /// Dropped after everything above, so once it is gone the action log is on
+    /// disk and closed. The core's own count falls to zero before that.
+    whole: Arc<()>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
