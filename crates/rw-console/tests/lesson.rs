@@ -262,3 +262,53 @@ async fn a_forgotten_pc_needs_a_new_enrolment() {
     teacher.wait_for("the refusal", |event| matches!(event, ConsoleEvent::Refused { .. })).await;
     assert!(teacher.handle.settings().pcs.is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_last_wish_for_a_wall_picture_wins() {
+    let mut teacher = Teacher::start(None).await;
+    let student = Student::start(9, vec![teacher.enrolment(Role::Teacher).into()]).await;
+    let key = student.node.public_key();
+    teacher.handle.add_by_address(student.address()).await.unwrap();
+    teacher.wait_for_link(key, LinkState::Online).await;
+
+    // As when the teacher scrolls back and forth quickly.
+    for _ in 0..20 {
+        teacher.handle.set_wall(&key, Some(WALL));
+        teacher.handle.set_wall(&key, None);
+    }
+    teacher.handle.set_wall(&key, Some(WALL));
+    student.sees("they are on the wall", |w| !w.on_wall.is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!student.pc.watching().on_wall.is_empty(), "a late stop must not win");
+
+    teacher.handle.set_wall(&key, None);
+    student.sees("nobody is watching", |w| w.on_wall.is_empty()).await;
+    let started = |logged: &rw_console::LoggedAction| logged.record.action == "look.wall.start";
+    let all = teacher.handle.actions(jiff::Timestamp::MIN, jiff::Timestamp::MAX, 100).unwrap();
+    assert_eq!(all.iter().filter(|logged| started(logged)).count(), 1, "scrolling isn't logged");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn listening_can_be_switched_on_and_off() {
+    let mut teacher = Teacher::start(None).await;
+    assert_eq!(teacher.handle.listening(), None);
+    teacher.handle.listen_on(Some(SocketAddr::from(([127, 0, 0, 1], 0)))).unwrap();
+    let address = teacher.handle.listening().unwrap();
+
+    // A port someone else uses leaves the working one alone.
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut other = Teacher::start(Some(taken.local_addr().unwrap())).await;
+    let failed = |event: &ConsoleEvent| matches!(event, ConsoleEvent::NotListening { .. });
+    other.wait_for("the reason why it isn't listening", failed).await;
+    assert!(teacher.handle.listen_on(Some(taken.local_addr().unwrap())).is_err());
+    assert_eq!(teacher.handle.listening(), Some(address));
+
+    let mut console: EnrolledConsole = teacher.enrolment(Role::Teacher).into();
+    console.addresses = vec![address.to_string()];
+    let student = Student::start(2, vec![console]).await;
+    teacher.wait_for_link(student.node.public_key(), LinkState::Online).await;
+
+    teacher.handle.listen_on(None).unwrap();
+    assert_eq!(teacher.handle.listening(), None);
+    eventually("the port is closed", || std::net::TcpStream::connect(address).is_err()).await;
+}
