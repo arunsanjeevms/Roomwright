@@ -13,8 +13,8 @@ use std::{
 use jiff::{Timestamp, ToSpan};
 use rw_link::{Backoff, EnrolmentFile, Identity, LinkError};
 use rw_proto::{
-    Answer, Command, HelpCommand, Hold, InputEvent, LookCommand, MediaPacket, MessageId, PublicKey,
-    Refusal, Reply, Role, StudentStatus, WallOptions,
+    Answer, Command, HelpCommand, Hold, InputEvent, Letter, LookCommand, MediaPacket, MessageId,
+    PublicKey, Refusal, Reply, Role, StudentStatus, TalkCommand, WallOptions,
 };
 use rw_store::{ActionWriter, LoggedAction, SettingsFile, StoreError};
 use tokio::{
@@ -107,6 +107,13 @@ pub enum ConsoleEvent {
         pc: PublicKey,
         id: MessageId,
         answer: Answer,
+    },
+    /// A PC didn't do what it was asked, and nobody waited for its answer. The
+    /// action has its name from the log.
+    Failed {
+        pc: PublicKey,
+        action: &'static str,
+        reason: String,
     },
     /// A PC tried to connect but isn't enrolled with this console.
     Refused {
@@ -205,6 +212,25 @@ impl Shared {
                 Err(error) => tracing::warn!(?pc, %error, name, "a request failed"),
             }
         });
+    }
+
+    fn answered(&self, pc: &PublicKey, command: &Command, result: &Result<Reply, RequestError>) {
+        // Whatever has to last is asked for again once the PC is back.
+        if let Err(RequestError::Offline) = result {
+            return;
+        }
+        if let Command::Talk(TalkCommand::Withdraw(id)) = command
+            && let Some(theirs) = lock(&self.letters).get_mut(pc)
+        {
+            theirs.withdrawn.retain(|other| other != id);
+        }
+        let Err(error) = result else { return };
+        let action = command.audit_name();
+        tracing::warn!(?pc, %error, action, "a request failed");
+        // A teacher who looks can tell without a word that there is no picture.
+        if !matches!(command, Command::Look(_)) {
+            self.emit(ConsoleEvent::Failed { pc: *pc, action, reason: error.to_string() });
+        }
     }
 
     pub(crate) fn emit(&self, event: ConsoleEvent) {
