@@ -87,3 +87,47 @@ fn question(several: bool, own_words: bool) -> LetterKind {
     let choices = ["Evaporation", "Condensation", "Magic"].map(String::from).to_vec();
     LetterKind::Question { choices, several, own_words }
 }
+
+#[test]
+fn the_banner_shows_while_someone_looks_closely() {
+    let pupil = Pupil::new();
+    let banner = pupil.windows.banner();
+    assert!(!banner.window().is_visible());
+    pupil.sees(|scene| scene.watching.close_up = vec!["Ms Okonkwo".into()]);
+    assert!(banner.window().is_visible());
+    assert_eq!(banner.get_text(), "Ms Okonkwo is looking at your screen");
+    assert_eq!(banner.get_kind(), BannerKind::Looking);
+
+    // Alt+F4 doesn't get rid of it.
+    banner.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+    assert!(banner.window().is_visible());
+    pupil.sees(|_| ());
+    assert!(!banner.window().is_visible());
+}
+
+#[test]
+fn eyes_up_covers_every_monitor() {
+    let pupil = Pupil::new();
+    let eyes_up = |text: &str| Some(EyesUp { from: "Ms Okonkwo".into(), text: text.into() });
+    pupil.sees(|scene| scene.eyes_up = eyes_up(""));
+    let covers = pupil.windows.covers();
+    assert_eq!(covers.len(), 2);
+    assert!(covers.iter().all(|cover| cover.get_text() == "Eyes up, please"));
+    pupil.sees(|scene| scene.eyes_up = eyes_up("Look at the globe"));
+    assert!(covers.iter().all(|cover| cover.get_text() == "Look at the globe"));
+
+    // A projector is plugged in, and then two are unplugged.
+    pupil.monitors.set(3);
+    pupil.windows.keep_in_place();
+    let covers = pupil.windows.covers();
+    assert_eq!(covers.len(), 3);
+    assert!(covers.iter().all(|cover| cover.window().is_visible()));
+    assert_eq!(covers[2].get_text(), "Look at the globe");
+    pupil.monitors.set(1);
+    pupil.windows.keep_in_place();
+    assert_eq!(pupil.windows.covers().len(), 1);
+    assert!(!covers[2].window().is_visible());
+
+    pupil.sees(|_| ());
+    assert!(pupil.windows.covers().is_empty());
+}
