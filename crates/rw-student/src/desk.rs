@@ -76,3 +76,43 @@ impl fmt::Debug for DeskHandle {
         f.write_str("DeskHandle")
     }
 }
+
+impl DeskHandle {
+    pub async fn attach(&self, session: SessionId, viewer: Viewer, port: Arc<dyn ConsolePort>) {
+        let _ = self.orders.send(Order::Attach { session, viewer, port }).await;
+    }
+
+    pub async fn detach(&self, session: SessionId) {
+        let _ = self.orders.send(Order::Detach(session)).await;
+    }
+
+    /// Hands a command to the desk, which carries commands out in this order.
+    pub async fn start_command(
+        &self,
+        session: SessionId,
+        command: Command,
+    ) -> Result<Running, Refusal> {
+        let (reply, answer) = oneshot::channel();
+        let order = Order::Run { session, command, reply };
+        self.orders.send(order).await.map_err(|_| closing())?;
+        Ok(Running(answer))
+    }
+
+    /// Passes on a mouse or keyboard event. It counts only while this console
+    /// has control.
+    pub async fn input(&self, session: SessionId, event: InputEvent) {
+        let _ = self.orders.send(Order::Input { session, event }).await;
+    }
+
+    /// Something the student did. It can be called from any thread, and fails
+    /// only when far too much is waiting already.
+    pub fn student(&self, action: StudentAction) {
+        if self.orders.try_send(Order::Student(action)).is_err() {
+            tracing::warn!("an action by the student was lost");
+        }
+    }
+
+    pub fn status(&self) -> watch::Receiver<StudentStatus> {
+        self.status.clone()
+    }
+}
