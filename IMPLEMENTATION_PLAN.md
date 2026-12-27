@@ -11,6 +11,9 @@ things stand, and what was learned on the way. Features and their status are in
   wording. Nothing is copied from another product's interface, text or artwork.
 - **Result:** one installer, `RoomwrightSetup.exe`, for both the teacher console
   and the student client, with a silent mode.
+- **Releases on the way:** the first ones install the teacher console with a practice
+  class. The student client joins the installer once it has passed its tests on the
+  second PC.
 - **Guide:** an illustrated user guide that covers every feature: what it is for,
   how to use it, and a screenshot. Screenshots come from the real app with made-up
   students and simulated screens. The installer includes the guide, and the Help
