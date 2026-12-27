@@ -41,3 +41,54 @@ impl Platform for Offscreen {
 pub struct Stage {
     clock: Rc<RefCell<Duration>>,
 }
+
+impl Stage {
+    /// Makes this thread draw off-screen. Call it once, before any window.
+    pub fn set_up() -> Result<Self, PlatformError> {
+        let clock = Rc::new(RefCell::new(Duration::from_secs(1)));
+        slint::platform::set_platform(Box::new(Offscreen { clock: Rc::clone(&clock) }))
+            .map_err(|error| PlatformError::Other(error.to_string()))?;
+        Ok(Self { clock })
+    }
+
+    /// Lets time pass in small steps, as it would on screen.
+    pub fn wait(&self, time: Duration) {
+        const STEP: Duration = Duration::from_millis(16);
+        let end = *self.clock.borrow() + time;
+        while *self.clock.borrow() < end {
+            let next = (*self.clock.borrow() + STEP).min(end);
+            *self.clock.borrow_mut() = next;
+            slint::platform::update_timers_and_animations();
+        }
+    }
+
+    /// Puts a window on the stage at a size in logical pixels.
+    pub fn show<'a, W: ComponentHandle>(
+        &'a self,
+        window: &'a W,
+        width: f32,
+        height: f32,
+        scale: f32,
+    ) -> Result<Actor<'a, W>, PlatformError> {
+        window.window().dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
+        window.window().set_size(PhysicalSize::new(
+            (width * scale).round() as u32,
+            (height * scale).round() as u32,
+        ));
+        window.show()?;
+        window
+            .window()
+            .dispatch_event(WindowEvent::Resized { size: LogicalSize::new(width, height) });
+        window.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+        let actor = self.on(window);
+        // The first pass lays things out, which can change what comes next.
+        actor.picture()?;
+        self.wait(Duration::from_millis(50));
+        Ok(actor)
+    }
+
+    /// Uses a window that is on the stage already.
+    pub fn on<'a, W: ComponentHandle>(&'a self, window: &'a W) -> Actor<'a, W> {
+        Actor { stage: self, window }
+    }
+}
