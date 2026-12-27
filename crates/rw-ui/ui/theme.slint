@@ -1,0 +1,50 @@
+// Roomwright's look: a classroom whiteboard. Cool white surfaces, an aluminium
+// frame, and four marker colours that always mean the same thing.
+//
+//   blue    what you can act on, and what you have chosen
+//   green   connected and working
+//   orange  needs a look
+//   red     stopped, or something that interrupts a student
+//
+// Colour never carries meaning alone: every state also has an icon and words.
+
+import { Palette } from "std-widgets.slint";
+import "./fonts/AtkinsonHyperlegibleNext-Regular.ttf";
+import "./fonts/AtkinsonHyperlegibleNext-Medium.ttf";
+import "./fonts/AtkinsonHyperlegibleNext-SemiBold.ttf";
+import "./fonts/AtkinsonHyperlegibleNext-Bold.ttf";
+
+export global Theme {
+    // Follows Windows until someone picks light or dark in the settings.
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    public function choose(scheme: ColorScheme) {
+        Palette.color-scheme = scheme;
+    }
+
+    out property <color> board: root.dark ? #151b20 : #f1f4f6;
+    out property <color> panel: root.dark ? #1e262c : #ffffff;
+    out property <color> sunken: root.dark ? #10151a : #e4e9ed;
+    out property <color> frame: root.dark ? #394650 : #c6cfd6;
+    out property <color> edge: root.dark ? #7a8b97 : #84929d;
+    out property <color> ink: root.dark ? #e8edf0 : #1a2329;
+    out property <color> soft: root.dark ? #a6b4be : #51606b;
+    out property <color> blue: root.dark ? #8bb8f7 : #1a5bb8;
+    out property <color> green: root.dark ? #74cf9f : #17734a;
+    out property <color> orange: root.dark ? #f2ad63 : #9a4f06;
+    out property <color> red: root.dark ? #f59a94 : #b52a26;
+    out property <color> blue-wash: root.dark ? #1f3350 : #e2ecf9;
+    out property <color> green-wash: root.dark ? #1a3a2b : #dff1e7;
+    out property <color> orange-wash: root.dark ? #43300f : #fcebd8;
+    out property <color> red-wash: root.dark ? #4a2624 : #fbe4e2;
+    out property <color> on-marker: root.dark ? #0f171d : #ffffff;
+
+    out property <string> font: "Atkinson Hyperlegible Next";
+    out property <length> small: 12px;
+    out property <length> body: 14px;
+    out property <length> lead: 17px;
+    out property <length> title: 24px;
+
+    out property <length> corner: 6px;
+    out property <duration> quick: 120ms;
+}
