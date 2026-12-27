@@ -140,9 +140,9 @@ impl Teacher {
         let pictures = Pictures::start(signals)?;
         let arrived = Arc::new(AtomicU64::new(0));
         let (decode, count) = (pictures.handler(), Arc::clone(&arrived));
-        let media = Arc::new(move |pc, packet| {
+        let media = Arc::new(move |pc, connection, packet| {
             count.fetch_add(1, Ordering::Relaxed);
-            decode(pc, packet);
+            decode(pc, connection, packet);
         });
         let config = ConsoleConfig { folder, listen: None };
         let (console, events) = Console::start(config, Identity::generate()?, media).await?;
@@ -167,8 +167,9 @@ impl Teacher {
             let event = timeout(left, self.events.recv()).await;
             let event = event.with_context(|| format!("gave up waiting until {what}"))?;
             let event = event.context("the console stopped")?;
-            if let ConsoleEvent::Link { pc, state } = &event {
+            if let ConsoleEvent::Link { pc, state, connection } = &event {
                 self.links.insert(*pc, *state);
+                self.pictures.link(*pc, *connection, *state == LinkState::Online);
             }
             if check(self, Some(&event)) {
                 break;
