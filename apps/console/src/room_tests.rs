@@ -239,3 +239,51 @@ fn only_desks_on_screen_are_in_view() {
     at.scroll_y = 440.0;
     assert_eq!(room.in_view(&at), [key(7), key(8), key(9)]);
 }
+
+#[test]
+fn fitting_shows_everyone_without_scrolling() {
+    for (width, height) in [(1000.0, 700.0), (1600.0, 500.0), (700.0, 900.0)] {
+        for grid in [false, true] {
+            let mut room = room();
+            room.set_grid(grid);
+            let mut at = metrics(grid);
+            (at.width, at.height) = (width, height);
+            at.tile = room.fit(&at);
+            assert!((SMALLEST_TILE..=LARGEST_TILE).contains(&at.tile));
+            // The same sums the board does in board.slint.
+            at.step_x = at.tile + GAP;
+            let picture =
+                if at.tile < PICTURE_FROM { 36.0 } else { (at.tile - 10.0) * 0.625 + 45.0 };
+            at.step_y = picture + GAP;
+            at.columns = (((width - 2.0 * at.margin + GAP) / at.step_x).floor() as usize).max(1);
+            assert_eq!(room.in_view(&at).len(), 9, "{width}×{height}, grid: {grid}");
+            let last = (0..9).map(|index| at.area(index, room.shown().nth(index).unwrap().place));
+            assert!(last.into_iter().all(|area| area.right <= width && area.bottom <= height));
+        }
+    }
+}
+
+#[test]
+fn every_state_is_told_apart() {
+    let mut room = room();
+    let state = |room: &Room, id: u8| views(room)[usize::from(id) - 1].state;
+    assert_eq!(state(&room, 1), DeskState::Offline);
+    go_online(&mut room, 1);
+    assert_eq!(state(&room, 1), DeskState::Waiting);
+    room.set_has_picture(&key(1), true);
+    assert_eq!(state(&room, 1), DeskState::Live);
+    for (screen, expected) in [
+        (ScreenState::Protected, DeskState::Protected),
+        (ScreenState::NoUser, DeskState::Nobody),
+        (ScreenState::Unavailable, DeskState::Unavailable),
+        (ScreenState::Live, DeskState::Live),
+    ] {
+        report(&mut room, 1, StudentStatus { screen, ..StudentStatus::default() });
+        assert_eq!(state(&room, 1), expected);
+    }
+    room.set_paused(true);
+    assert_eq!(state(&room, 1), DeskState::Paused);
+    let now = at("2026-12-27T10:42:00Z");
+    room.apply(&ConsoleEvent::Link { pc: key(1), state: LinkState::Incompatible }, now);
+    assert_eq!(state(&room, 1), DeskState::Outdated);
+}
