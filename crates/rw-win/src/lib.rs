@@ -1,0 +1,41 @@
+//! Everything Roomwright asks of Windows.
+//!
+//! All `unsafe` code outside screen capture lives in this crate, behind safe
+//! functions.
+
+pub mod clipboard;
+pub mod dialogs;
+pub mod folders;
+pub mod input;
+pub mod network;
+pub mod place;
+pub mod secrets;
+pub mod service;
+pub mod session;
+pub mod system;
+pub mod usage;
+
+/// A Windows call that failed, and what we were trying to do at the time.
+#[derive(Debug, thiserror::Error)]
+#[error("{doing}: {source}")]
+pub struct WinError {
+    pub doing: &'static str,
+    pub source: windows::core::Error,
+}
+
+pub(crate) trait Doing<T> {
+    /// Adds what was being attempted to a failed Windows call.
+    fn doing(self, doing: &'static str) -> Result<T, WinError>;
+}
+
+impl<T> Doing<T> for windows::core::Result<T> {
+    fn doing(self, doing: &'static str) -> Result<T, WinError> {
+        self.map_err(|source| WinError { doing, source })
+    }
+}
+
+/// Text as Windows wants it: UTF-16 with a zero at the end.
+pub(crate) fn wide(text: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    text.as_ref().encode_wide().chain([0]).collect()
+}
