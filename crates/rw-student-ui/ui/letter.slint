@@ -1,0 +1,59 @@
+// A message or a question from a teacher.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Fine, Glyph, Rule, PushButton, Tone, TextArea, FocusRing } from "@rw/controls.slint";
+
+component ChoiceRow {
+    in property <string> text;
+    in property <bool> several;
+    in property <bool> picked;
+    callback clicked;
+
+    min-height: 40px;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.picked;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        border-radius: Theme.corner;
+        border-width: root.picked ? 2px : 1px;
+        border-color: root.picked ? Theme.blue : Theme.edge;
+        background: root.picked ? Theme.blue-wash : area.has-hover ? Theme.sunken : Theme.panel;
+    }
+
+    HorizontalLayout {
+        padding: 9px;
+        padding-left: 12px;
+        padding-right: 14px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: root.several ? 4px : 9px;
+                border-width: root.picked ? 0px : 1.5px;
+                border-color: Theme.edge;
+                background: root.picked ? Theme.blue : transparent;
+                if root.picked: Glyph { source: Icons.check; size: 13px; colorize: Theme.on-marker; }
+            }
+        }
+
+        Words { horizontal-stretch: 1; text: root.text; wrap: word-wrap; }
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == " ") { root.clicked(); return accept; }
+            return reject;
+        }
+        area := TouchArea { clicked => { scope.focus(); root.clicked(); } }
+    }
+
+    if scope.has-focus: FocusRing { }
+}
