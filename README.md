@@ -84,3 +84,18 @@ cargo xtask e2e --students 30         # one console and 30 student processes
 
 A few tests lock the real keyboard or replace the real clipboard. They are ignored
 unless you ask for them, and belong on a PC you can spare.
+
+## How it is put together
+
+| Folder | What it holds |
+|---|---|
+| `crates/rw-proto` | The messages both sides understand |
+| `crates/rw-link` | Encrypted connections, enrolment and finding PCs |
+| `crates/rw-media` | Screen capture, changed-tile JPEG and H.264 |
+| `crates/rw-policy` | Rules for apps, websites, time limits and schedules |
+| `crates/rw-store` | Settings and the action log |
+| `crates/rw-win` | Everything asked of Windows, including most of the `unsafe` code |
+| `crates/rw-console`, `crates/rw-student` | What each side does, without any windows |
+| `crates/rw-ui`, `rw-console-ui`, `rw-student-ui` | The look, the icons and the windows |
+| `apps/console`, `apps/student` | The programs |
+| `xtask` | Chores such as the 30-student test |
