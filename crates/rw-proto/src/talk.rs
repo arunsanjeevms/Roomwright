@@ -51,6 +51,11 @@ impl Letter {
             }
     }
 
+    /// Whether the student can only wait for it to be taken away.
+    pub fn stays_open(&self) -> bool {
+        matches!(self.kind, LetterKind::Message { keep_open: true, .. })
+    }
+
     /// Whether an answer fits this question.
     pub fn accepts(&self, answer: &Answer) -> bool {
         let LetterKind::Question { choices, several, own_words } = &self.kind else {
