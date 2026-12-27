@@ -1,0 +1,33 @@
+//! Settings, history and the action log.
+//!
+//! Settings are readable TOML. The action log is a small transactional database,
+//! so a power cut can't corrupt it.
+
+mod actions;
+mod logfile;
+mod settings;
+
+pub use actions::{ActionLog, ActionRecord, ActionWriter, LoggedAction, Outcome};
+pub use logfile::open_log;
+pub use settings::{Loaded, Origin, SettingsFile};
+
+use std::path::PathBuf;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("could not read or write {path}: {source}")]
+    File { path: PathBuf, source: std::io::Error },
+    #[error("settings could not be converted to text: {0}")]
+    Format(#[from] toml::ser::Error),
+    #[error("the action log failed: {0}")]
+    Database(#[from] redb::Error),
+    #[error("an action could not be stored: {0}")]
+    Record(#[from] postcard::Error),
+}
+
+impl StoreError {
+    /// Whether another program has the action log open.
+    pub fn is_in_use(&self) -> bool {
+        matches!(self, Self::Database(redb::Error::DatabaseAlreadyOpen))
+    }
+}
