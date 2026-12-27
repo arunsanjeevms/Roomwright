@@ -116,3 +116,51 @@ fn pixel(pixels: &[u8], pitch: usize, x: usize, y: usize) -> [u8; 4] {
 fn opaque(pixel: [u8; 4]) -> [u8; 4] {
     (u32::from_le_bytes(pixel) | 0xFF00_0000).to_le_bytes()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TURNS: [Turn; 4] = [Turn::None, Turn::Quarter, Turn::Half, Turn::ThreeQuarters];
+
+    /// Every pixel has its own colour, rows have padding, and alpha is zero.
+    fn stored(width: u32, height: u32) -> (Vec<u8>, usize) {
+        let pitch = width as usize * BYTES_PER_PIXEL + 12;
+        let mut pixels = vec![0xEE; pitch * height as usize];
+        for y in 0..height {
+            for x in 0..width {
+                let at = y as usize * pitch + x as usize * BYTES_PER_PIXEL;
+                pixels[at..at + 4].copy_from_slice(&[x as u8, y as u8, 7, 0]);
+            }
+        }
+        (pixels, pitch)
+    }
+
+    /// Where Microsoft's DXGIDesktopDuplication sample draws a stored pixel, in
+    /// `SetDirtyVert`, for a desktop of the given size.
+    fn expected(turn: Turn, (x, y): (u32, u32), (width, height): (u32, u32)) -> (u32, u32) {
+        match turn {
+            Turn::None => (x, y),
+            Turn::Quarter => (width - (y + 1), x),
+            Turn::Half => (width - (x + 1), height - (y + 1)),
+            Turn::ThreeQuarters => (y, height - (x + 1)),
+        }
+    }
+
+    #[test]
+    fn turned_monitors_are_drawn_upright() {
+        for turn in TURNS {
+            for (width, height) in [(3, 2), (70, 45), (32, 64), (1, 33)] {
+                let (pixels, pitch) = stored(width, height);
+                let size = turn.swap_sides((width, height));
+                let mut frame = Frame::filled(size.0, size.1, [9; 4]).unwrap();
+                Image { pixels: &pixels, pitch, width, height, turn }.draw(&mut frame, (0, 0));
+                for (x, y) in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
+                    let (to_x, to_y) = expected(turn, (x, y), size);
+                    let found = pixel(&frame.pixels, frame.stride(), to_x as usize, to_y as usize);
+                    assert_eq!(found, [x as u8, y as u8, 7, 255], "{turn:?} {x},{y}");
+                }
+            }
+        }
+    }
+}
