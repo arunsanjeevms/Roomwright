@@ -181,4 +181,48 @@ impl StudentWindows {
     pub fn is_hand_up(&self) -> bool {
         self.scene.borrow().hand_up
     }
+
+    pub fn summary(&self) -> String {
+        words::summary(&self.scene.borrow().watching)
+    }
+
+    pub fn panel(&self) -> &PanelWindow {
+        &self.panel
+    }
+
+    pub fn banner(&self) -> &BannerWindow {
+        &self.banner
+    }
+
+    pub fn letter(&self) -> &LetterWindow {
+        &self.letter
+    }
+
+    pub fn covers(&self) -> Vec<EyesUpWindow> {
+        self.covers.borrow().iter().map(ComponentHandle::clone_strong).collect()
+    }
+
+    fn draw(&self, scene: &Scene) {
+        if let Err(error) = self.try_draw(scene) {
+            tracing::error!(%error, "a window could not be shown");
+        }
+    }
+
+    fn try_draw(&self, scene: &Scene) -> Result<(), slint::PlatformError> {
+        self.panel.set_viewers(list(words::viewers(&scene.watching)));
+        self.panel.set_hand_up(scene.hand_up);
+        self.draw_letter(&scene.letters)?;
+        self.draw_covers(scene)?;
+        // Last, so that the banner ends up on top of a cover.
+        match words::banner(scene) {
+            Some((kind, text)) => {
+                self.banner.set_kind(kind);
+                self.banner.set_text(text.into());
+                self.banner.show()?;
+                self.placement.banner(&self.banner);
+            }
+            None => self.banner.hide()?,
+        }
+        Ok(())
+    }
 }
