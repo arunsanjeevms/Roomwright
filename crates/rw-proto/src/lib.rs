@@ -11,6 +11,7 @@ mod input;
 mod media;
 mod message;
 mod role;
+mod share;
 mod talk;
 
 pub use help::{HelpCommand, Hold, InputEvent, KeyStep, Modifiers};
@@ -25,6 +26,7 @@ pub use message::{
     StudentStatus, ToConsole, ToStudent,
 };
 pub use role::Role;
+pub use share::{ShareCommand, ShareEvent, ShareOptions};
 pub use talk::{Answer, LONGEST_TEXT, Letter, LetterKind, MOST_CHOICES, TalkCommand};
 
 use serde::{Serialize, de::DeserializeOwned};
