@@ -289,4 +289,50 @@ mod tests {
             assert_eq!(canvas.apply(&patches(2, vec![])).unwrap(), Applied::NeedsRefresh);
         }
     }
+
+    #[test]
+    fn one_packet_cannot_ask_for_endless_decoding() {
+        let mut canvas = started();
+        let pile = vec![patch(0, 0, 200, 100); 2];
+        assert!(matches!(canvas.apply(&patches(1, pile)), Err(MediaError::TooManyPatches)));
+    }
+
+    #[test]
+    fn a_patch_must_be_the_size_it_claims() {
+        let mut canvas = started();
+        let mut lying = patch(0, 0, 8, 8);
+        lying.jpeg = jpeg(16, 16, WHITE);
+        let result = canvas.apply(&patches(1, vec![lying]));
+        assert!(matches!(result, Err(MediaError::TooLarge { .. } | MediaError::WrongSize { .. })));
+    }
+
+    #[test]
+    fn patches_for_another_size_need_a_refresh() {
+        let mut canvas = started();
+        let other = packet(1, (100, 100), MediaPayload::Patches(vec![patch(0, 0, 8, 8)]));
+        assert_eq!(canvas.apply(&other).unwrap(), Applied::NeedsRefresh);
+    }
+
+    #[test]
+    fn a_bad_picture_leaves_the_last_good_one_whole() {
+        let mut canvas = started();
+        let cut_short = jpeg(150, 90, WHITE).slice(..700);
+        assert!(canvas.apply(&packet(1, (150, 90), MediaPayload::Picture(cut_short))).is_err());
+        let huge = packet(2, (201, 100), MediaPayload::Picture(jpeg(201, 100, WHITE)));
+        assert!(matches!(canvas.apply(&huge), Err(MediaError::TooLarge { .. })));
+
+        let frame = canvas.frame().unwrap();
+        assert_eq!(frame.size(), (200, 100));
+        assert!(frame.check().is_ok() && pixel(&canvas, 199, 99) < 200);
+        assert_eq!(canvas.apply(&patches(3, vec![])).unwrap(), Applied::NeedsRefresh);
+    }
+
+    /// Packets of a small video, the first of which is a key frame.
+    fn video(length: u64) -> Vec<MediaPayload> {
+        let source = TestPattern::new(3, 200, 100);
+        let settings = H264Settings { bitrate: 1_000_000, frame_rate: 15 };
+        let mut encoder = H264Encoder::new(settings);
+        let frames = (0..length).map(|step| source.frame_at(step));
+        frames.map(|frame| encoder.encode(&frame, false).unwrap().unwrap()).collect()
+    }
 }
