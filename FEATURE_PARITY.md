@@ -136,3 +136,14 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | MAN-09 | Remote command line | 7 | Planned | Differs: Admin only, logged, and shown to the student |
 | MAN-10 | Action log on both sides | 1 | Tested | [lesson tests](crates/rw-console/tests/lesson.rs), [interface tests](apps/console/tests/interface.rs) |
 | MAN-11 | Several signed-in sessions on one Remote Desktop server | 7 | Planned | Citrix can't be tested here |
+
+## Connect
+
+| ID | Feature | Milestone | Status | Evidence and notes |
+|---|---|---|---|---|
+| CON-01 | Shared history in PostgreSQL | 8 | Planned | |
+| CON-02 | Save recordings to a network folder | 6 | Planned | |
+| CON-03 | Upload to S3-compatible storage, Google Cloud, Azure, WebDAV | 8 | Planned | |
+| CON-04 | Upload over SFTP | 8 | Planned | Depends on finding a library that needs no C compiler |
+| CON-05 | Send events to a web address as JSON | 8 | Planned | |
+| CON-06 | Upload over FTP with encryption | 8 | Planned | Differs: Plain FTP isn't offered |
