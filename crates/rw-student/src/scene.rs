@@ -1,6 +1,6 @@
 //! What the student is shown, as one value. The windows only have to draw it.
 
-use rw_proto::{Answer, Letter, MessageId, PublicKey, Role};
+use rw_proto::{Answer, InputEvent, Letter, MessageId, PublicKey, Role, ShareOptions};
 use serde::{Deserialize, Serialize};
 
 /// Tells one connection apart from another, even from the same console.
@@ -24,6 +24,8 @@ pub struct Watching {
     pub on_wall: Vec<String>,
     /// Is looking closely at this screen in particular.
     pub close_up: Vec<String>,
+    /// Is showing this screen to other students.
+    pub for_class: Vec<String>,
     /// Has the mouse and keyboard.
     pub control: Option<String>,
 }
@@ -44,12 +46,20 @@ pub struct Received {
     pub can_close: bool,
 }
 
+/// A screen that a teacher shows here. Its pictures come separately.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SharedScreen {
+    pub from: String,
+    pub options: ShareOptions,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Scene {
     pub watching: Watching,
     /// Whose wish it is that this keyboard and mouse rest.
     pub locked_by: Option<String>,
     pub eyes_up: Option<EyesUp>,
+    pub shared: Option<SharedScreen>,
     /// In the order to show them.
     pub letters: Vec<Received>,
     pub hand_up: bool,
@@ -60,5 +70,11 @@ pub struct Scene {
 pub enum StudentAction {
     RaiseHand(bool),
     Close(MessageId),
-    Answer { id: MessageId, answer: Answer },
+    Answer {
+        id: MessageId,
+        answer: Answer,
+    },
+    CloseShared,
+    /// Only counts while the teacher lets this student use the shared screen.
+    UseShared(InputEvent),
 }
