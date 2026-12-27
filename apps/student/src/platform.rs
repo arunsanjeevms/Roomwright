@@ -142,3 +142,34 @@ impl Platform for RealPc {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Everything here is also what an agent does on the PC where it's developed,
+    /// so nothing may get through.
+    #[test]
+    fn nothing_gets_through_while_practising() {
+        let practice = Practice { careful: true, test_picture: true };
+        let pc = RealPc::new(practice, SceneInbox::new(|| ()));
+        pc.lock_input(true).unwrap();
+        assert!(lock(&pc.lock).is_none());
+        pc.input(InputEvent::Text('a'), MonitorChoice::Primary);
+        pc.press_keys(&[KeyStep::Text("hello".into())]).unwrap();
+        pc.set_clipboard("copied").unwrap();
+        assert_eq!(pc.clipboard().unwrap(), "copied");
+        assert_eq!(pc.status().user.as_deref(), Some("student1"));
+        let stand_in = pc.stand_in.as_ref().unwrap();
+        assert!(stand_in.is_locked());
+        assert_eq!(stand_in.pressed().len(), 2);
+    }
+
+    #[test]
+    fn the_real_status_knows_the_user_and_monitors() {
+        let pc = RealPc::new(Practice::default(), SceneInbox::new(|| ()));
+        let status = pc.status();
+        assert!(status.user.is_some_and(|user| !user.is_empty()));
+        assert!(!status.locked && !status.eyes_up);
+    }
+}
