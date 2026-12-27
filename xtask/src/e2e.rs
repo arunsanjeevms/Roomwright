@@ -183,3 +183,84 @@ impl Teacher {
         Ok(since.elapsed())
     }
 }
+
+async fn classroom(options: &Options) -> anyhow::Result<String> {
+    let place = TempDir::new()?;
+    let kind = if options.release { "release" } else { "debug" };
+    let program = Path::new("target").join(kind).join("roomwright-student.exe").canonicalize()?;
+    let count = options.students as usize;
+    let mut report = String::new();
+    let mut note = |what: &str, result: String| {
+        let line = format!("{what:<58} {result}");
+        println!("{line}");
+        let _ = writeln!(report, "{line}");
+    };
+    note("Student processes", format!("{count} ({kind} build)"));
+
+    let mut teacher = Teacher::start(place.path().join("console")).await?;
+    let enrolment = place.path().join("room.rwenrol");
+    let file = teacher.handle.create_enrolment(Role::Teacher, 1, vec![])?;
+    std::fs::write(&enrolment, file.to_text()?)?;
+
+    let anywhere = SocketAddr::from(([127, 0, 0, 1], 0));
+    let since = Instant::now();
+    let mut students = Vec::new();
+    for number in 1..=options.students {
+        let student = Student::start(&program, place.path(), number, Some(&enrolment), anywhere)?;
+        students.push(student);
+    }
+    note("All programs started after", seconds(since.elapsed()));
+
+    let since = Instant::now();
+    let joining = students.iter().map(|student| {
+        let (handle, address) = (teacher.handle.clone(), student.address.to_string());
+        tokio::spawn(async move { handle.add_by_address(address).await })
+    });
+    for joined in joining.collect::<Vec<_>>() {
+        joined.await??;
+    }
+    teacher.until("everyone is connected", |t, _| t.online().len() == count).await?;
+    note("Everyone enrolled and connected after", seconds(since.elapsed()));
+
+    let wall = WallOptions {
+        stream: WALL,
+        monitor: MonitorChoice::Primary,
+        interval_ms: 1000,
+        max_width: 320,
+        max_height: 200,
+        quality: 60,
+    };
+    let everyone = teacher.online();
+    let since = Instant::now();
+    for pc in &everyone {
+        teacher.handle.set_wall(pc, Some(wall));
+    }
+    let mut seen = HashSet::new();
+    while seen.len() < count {
+        ensure!(since.elapsed() < PATIENCE, "only {} PCs sent a picture", seen.len());
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let new = teacher.pictures.take().into_iter();
+        seen.extend(new.filter(|(_, shown)| shown.picture.is_some()).map(|((pc, _), _)| pc));
+    }
+    note("First picture of everyone after", seconds(since.elapsed()));
+
+    measure(options, &teacher, &students, &mut note).await?;
+    hold_and_talk(&mut teacher, &everyone, &mut note).await?;
+    recover(&mut teacher, &mut students, &program, place.path(), &mut note).await?;
+    refuse_strangers(place.path(), &students, &program, &mut note).await?;
+
+    let since = Instant::now();
+    let closing = students
+        .into_iter()
+        .map(|student| std::thread::spawn(move || (student.number, student.close())));
+    for closed in closing.collect::<Vec<_>>() {
+        let (number, clean) = closed.join().map_err(|_| anyhow::anyhow!("a thread failed"))?;
+        ensure!(clean?, "student {number} did not close cleanly");
+    }
+    teacher.until("everyone is gone", |t, _| t.online().is_empty()).await?;
+    note("Everyone closed cleanly after", seconds(since.elapsed()));
+    let Teacher { console, handle, .. } = teacher;
+    drop(handle);
+    console.stop().await;
+    Ok(report)
+}
