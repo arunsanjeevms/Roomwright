@@ -554,3 +554,44 @@ impl ConsoleHandle {
         self.shared.send(pc, command);
     }
 }
+
+async fn listen(shared: Arc<Shared>, listener: TcpListener) {
+    let places = Arc::new(Semaphore::new(UNPROVEN_LIMIT));
+    let mut sessions = JoinSet::new();
+    loop {
+        while sessions.try_join_next().is_some() {}
+        let Ok(place) = Arc::clone(&places).acquire_owned().await else {
+            return;
+        };
+        match listener.accept().await {
+            Ok((stream, _)) => {
+                let shared = Arc::clone(&shared);
+                sessions.spawn(async move {
+                    let _ = stream.set_nodelay(true);
+                    if let Ok(secured) = rw_link::accept(stream, &shared.identity).await {
+                        session::serve(&shared, secured, None, move || drop(place)).await;
+                    }
+                });
+            }
+            Err(error) => {
+                tracing::warn!(%error, "a connection could not be accepted");
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+    }
+}
+
+/// Opens one connection and serves it until it ends.
+async fn dial(
+    shared: &Arc<Shared>,
+    address: &str,
+    expected: Option<&PublicKey>,
+    proven: impl FnOnce(),
+) -> Result<bool, LinkError> {
+    let stream = timeout(DIAL_LIMIT, TcpStream::connect(address))
+        .await
+        .map_err(|_| LinkError::TimedOut)??;
+    let _ = stream.set_nodelay(true);
+    let secured = rw_link::connect(stream, &shared.identity, expected).await?;
+    Ok(session::serve(shared, secured, Some(address.to_owned()), proven).await)
+}
