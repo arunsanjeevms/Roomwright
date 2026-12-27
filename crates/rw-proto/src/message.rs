@@ -116,3 +116,44 @@ impl Command {
         }
     }
 }
+
+/// A command in its own envelope.
+///
+/// A newer console may send commands this build has never heard of. Keeping the
+/// command separate means the request's ID still decodes, so the answer can be
+/// "not supported" instead of silence.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SealedCommand(Bytes);
+
+impl SealedCommand {
+    pub fn new(command: &Command) -> Result<Self, CodecError> {
+        crate::encode(command).map(|bytes| Self(bytes.into()))
+    }
+
+    pub fn open(&self) -> Result<Command, CodecError> {
+        crate::decode(&self.0)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Reply {
+    Done,
+    /// A complete JPEG picture.
+    Snapshot(Bytes),
+    Clipboard(String),
+}
+
+/// Why a student PC did not carry out a command.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum Refusal {
+    #[error("this needs the {} role", .0.label())]
+    NeedsRole(Role),
+    #[error("nobody is signed in on this PC")]
+    NoUser,
+    #[error("Windows is showing a protected screen")]
+    ProtectedScreen,
+    #[error("this PC's client doesn't support that")]
+    Unsupported,
+    #[error("{0}")]
+    Failed(String),
+}
