@@ -208,4 +208,49 @@ mod tests {
             assert_eq!(read(text), host, "{text:?}");
         }
     }
+
+    #[test]
+    fn the_page_is_found_inside_a_wrapper() {
+        assert_eq!(read("view-source:https://evil.test/x"), "evil.test:443/x");
+        assert_eq!(read("View-Source:view-source:http://evil.test"), "evil.test:80/");
+        assert_eq!(read("blob:https://evil.test/1234"), "evil.test:443/1234");
+        assert_eq!(read("view-source:"), "empty tab");
+        let deep = "blob:".repeat(200_000) + "https://evil.test";
+        assert_eq!(read(&deep), "evil.test:443/");
+    }
+
+    #[test]
+    fn paths_that_lead_to_the_same_place_are_equal() {
+        for path in [
+            "/games/chess",
+            "/games/chess/",
+            "//games///chess",
+            "/./games/x/../chess",
+            "/GAMES/Chess",
+            "/%67ames/che%73s",
+            "/games%2Fchess",
+            "/x/%2e%2e/games/chess",
+            "/x%2F..%2Fgames/chess",
+            r"/games\chess",
+        ] {
+            assert_eq!(steps(path), ["games", "chess"], "{path}");
+        }
+    }
+
+    #[test]
+    fn empty_tabs() {
+        for text in [
+            "",
+            "  ",
+            "about:blank",
+            "about:newtab",
+            "about:home",
+            "chrome://newtab/",
+            "chrome://new-tab-page/",
+            "edge://newtab",
+            "brave://newtab/",
+        ] {
+            assert_eq!(read(text), "empty tab", "{text:?}");
+        }
+    }
 }
