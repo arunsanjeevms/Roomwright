@@ -133,6 +133,8 @@ pub struct App {
     desks: Rc<VecModel<DeskView>>,
     needs: Rc<VecModel<NeedView>>,
     was_minimized: Cell<bool>,
+    /// The practice class starts with everyone in view.
+    fit_first: Cell<bool>,
 
     view_timer: Timer,
     toast_timer: Timer,
@@ -155,6 +157,7 @@ impl App {
                 forward.post(move |app| app.event(&event));
             }
         });
+        let practice = around.open_practice.is_none();
         let app = Rc::new(Self {
             window: MainWindow::new()?,
             console,
@@ -171,6 +174,7 @@ impl App {
             desks: Rc::default(),
             needs: Rc::default(),
             was_minimized: Cell::new(false),
+            fit_first: Cell::new(practice),
             view_timer: Timer::default(),
             toast_timer: Timer::default(),
             clock_timer: Timer::default(),
@@ -429,6 +433,10 @@ impl App {
 
     /// The board was scrolled, zoomed or laid out in another way.
     fn view_changed(&self) {
+        // Before the window is open, nobody knows how much fits in it.
+        if self.window.get_visible_width() > 0.0 && self.fit_first.take() {
+            return self.fit();
+        }
         let grid = self.window.get_grid();
         self.change_room(|room| room.set_grid(grid));
         let mailbox = self.mailbox.clone();
