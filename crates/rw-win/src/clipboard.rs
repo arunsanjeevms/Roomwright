@@ -89,3 +89,17 @@ pub fn set_text(text: &str) -> Result<(), WinError> {
         given.map(|_| ()).doing("setting the clipboard")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "replaces what is on the real clipboard; only for the test PC"]
+    fn text_survives_the_clipboard() {
+        for example in ["", "Year 8", "Zoë 🙂\r\nsecond line"] {
+            set_text(example).unwrap();
+            assert_eq!(text().unwrap(), example);
+        }
+    }
+}
