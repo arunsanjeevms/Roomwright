@@ -121,6 +121,9 @@ pub type AskWhere = Box<dyn Fn(String, Box<dyn FnOnce(Option<PathBuf>) + Send>)>
 /// before, or else in the middle of the screen in this logical size.
 pub type PlaceWindow = Box<dyn Fn(&slint::Window, (f32, f32), Option<WindowPlace>)>;
 
+/// Puts text on this PC's clipboard.
+pub type CopyText = Box<dyn Fn(&str) -> Result<(), String>>;
+
 /// What the app needs from the PC it runs on, so that tests can stand in.
 pub struct Surroundings {
     pub place_window: PlaceWindow,
@@ -131,6 +134,9 @@ pub struct Surroundings {
     pub own_addresses: Box<dyn Fn() -> Vec<String>>,
     /// Where saved pictures go unless the settings say otherwise.
     pub picture_folder: PathBuf,
+    pub copy: CopyText,
+    /// The text that was copied last on this PC. Empty if there is none.
+    pub paste: Box<dyn Fn() -> Result<String, String>>,
     /// Opens another console with a made-up class. `None` in that console.
     pub open_practice: Option<OpenPractice>,
     pub zone: TimeZone,
