@@ -43,3 +43,25 @@ impl Hello {
         }
     }
 }
+
+/// Seeing screens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LookCommand {
+    WatchWall(WallOptions),
+    StopWall,
+    OpenView(ViewOptions),
+    CloseView(StreamId),
+    /// Ask for a complete picture, after joining late or losing a packet.
+    Refresh(StreamId),
+    Snapshot(MonitorChoice),
+}
+
+/// Something a console asks a student PC to do. Every command gets a reply.
+///
+/// New variants go at the end: older peers must keep reading the ones they know.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Command {
+    Look(LookCommand),
+    Help(HelpCommand),
+    Talk(TalkCommand),
+}
