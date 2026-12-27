@@ -65,3 +65,44 @@ pub(crate) struct Shared {
     /// disk and closed. The core's own count falls to zero before that.
     whole: Arc<()>,
 }
+
+impl Shared {
+    fn settings(&self) -> MutexGuard<'_, StudentSettings> {
+        self.settings.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn active(&self) -> MutexGuard<'_, HashMap<PublicKey, (SessionId, LinkSender)>> {
+        self.active.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Deletes a used enrolment token from memory and disk.
+    pub(crate) fn confirm(&self, key: &PublicKey) {
+        let mut settings = self.settings();
+        if settings.confirm(key)
+            && let Err(error) = self.file.save(&settings)
+        {
+            tracing::error!(%error, "the used enrolment token could not be deleted");
+        }
+    }
+
+    /// Registers a session and closes any older one from the same console, which
+    /// is usually left over from a dropped network.
+    pub(crate) fn begin(&self, key: &PublicKey, sender: &LinkSender) -> SessionId {
+        let session = SessionId(self.next_session.fetch_add(1, Ordering::Relaxed));
+        if let Some((_, old)) = self.active().insert(*key, (session, sender.clone())) {
+            old.close();
+        }
+        session
+    }
+
+    pub(crate) fn finish(&self, key: &PublicKey, session: SessionId) {
+        let mut active = self.active();
+        if active.get(key).is_some_and(|(current, _)| *current == session) {
+            active.remove(key);
+        }
+    }
+
+    fn current(&self, key: &PublicKey) -> Option<LinkSender> {
+        self.active().get(key).map(|(_, sender)| sender.clone())
+    }
+}
