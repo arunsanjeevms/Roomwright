@@ -1,0 +1,17 @@
+[package]
+name = "rw-student-ui"
+description = "The student's windows, generated from ui/*.slint."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+slint.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+
+# Generated code follows its own rules.
+[lints]
