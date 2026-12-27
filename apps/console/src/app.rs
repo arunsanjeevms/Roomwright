@@ -292,4 +292,44 @@ impl App {
             let _ = slint::quit_event_loop();
         });
     }
+
+    // ---- The board
+
+    fn metrics(&self) -> Metrics {
+        let window = &self.window;
+        Metrics {
+            grid: window.get_grid(),
+            columns: usize::try_from(window.get_columns()).unwrap_or(1).max(1),
+            tile: window.get_tile(),
+            step_x: window.get_step_x(),
+            step_y: window.get_step_y(),
+            margin: window.get_board_margin(),
+            head: window.get_board_head(),
+            width: window.get_visible_width(),
+            height: window.get_visible_height(),
+            scroll_x: window.get_scroll_x(),
+            scroll_y: window.get_scroll_y(),
+        }
+    }
+
+    /// Changes the room and shows the result.
+    fn change_room<T>(&self, change: impl FnOnce(&mut Room) -> T) -> T {
+        let result = change(&mut self.room.borrow_mut());
+        self.redraw();
+        result
+    }
+
+    fn with_desk(&self, id: i32, change: impl FnOnce(&mut Room, PublicKey)) {
+        let key = self.room.borrow().key_of(id);
+        if let Some(key) = key {
+            self.change_room(|room| change(room, key));
+        }
+    }
+
+    fn desk_pressed(&self, id: i32, control: bool, shift: bool) {
+        let at = self.metrics();
+        // While arranging, pressing a chosen desk may start dragging all of them.
+        let keep = self.window.get_arranging();
+        self.with_desk(id, |room, key| room.press(key, control, shift, keep, &at));
+    }
 }
