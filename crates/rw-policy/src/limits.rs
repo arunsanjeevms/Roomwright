@@ -88,3 +88,59 @@ struct DateCount {
     date: i32,
     active_ms: u64,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Sample {
+    now_ms: u64,
+    is_active: bool,
+}
+
+impl UsageClock {
+    /// Takes note of what the student is doing. Call this every few seconds, and
+    /// also when the PC is locked or about to sleep.
+    ///
+    /// - `day` numbers the calendar days, for example from 1 January 1970.
+    /// - `now_ms` comes from a clock that only runs forward, such as the time
+    ///   since Windows started.
+    /// - `is_active` holds until the next sample, unless that comes more than 60
+    ///   seconds later. Then none of the time between counts.
+    pub fn record(&mut self, day: i32, now_ms: u64, is_active: bool) {
+        let last = self.last.replace(Sample { now_ms, is_active });
+        let active = last.filter(|sample| sample.is_active);
+        // Time that crosses midnight belongs to the date it began on.
+        self.count(active.and_then(|sample| time_between(sample.now_ms, now_ms)).unwrap_or(0));
+
+        let is_ahead = self.today.replace(day).is_none_or(|today| today < day);
+        if is_ahead && self.dates.iter().all(|count| count.date != day) {
+            self.start(day);
+        }
+    }
+
+    /// How long the PC has been used today.
+    pub fn used(&self) -> Duration {
+        let counts = self.dates.iter().filter(|count| Some(count.date) >= self.today);
+        Duration::from_millis(counts.map(|count| count.active_ms).max().unwrap_or(0))
+    }
+
+    /// What the latest sample said.
+    pub fn is_active(&self) -> bool {
+        self.last.is_some_and(|sample| sample.is_active)
+    }
+
+    fn count(&mut self, ms: u64) {
+        for count in self.dates.iter_mut().filter(|count| Some(count.date) >= self.today) {
+            count.active_ms = count.active_ms.saturating_add(ms);
+        }
+    }
+
+    fn start(&mut self, date: i32) {
+        self.dates.retain(|count| count.date < date);
+        self.dates.push(DateCount { date, active_ms: 0 });
+        if self.dates.len() > KEPT_DATES {
+            // The next date takes over the count, or going back this far would
+            // give time back.
+            let oldest = self.dates.remove(0);
+            self.dates[0].active_ms = self.dates[0].active_ms.max(oldest.active_ms);
+        }
+    }
+}
