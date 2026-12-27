@@ -3,6 +3,7 @@
 pub mod app;
 mod look;
 pub mod pictures;
+pub mod practice;
 pub mod room;
 
 pub use rw_console_ui as ui;
