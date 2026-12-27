@@ -52,3 +52,20 @@ fn of_handle(process: HANDLE) -> Result<Usage, WinError> {
         memory: memory.PrivateUsage as u64,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_costs_processor_time_and_memory() {
+        let before = own().unwrap();
+        let block = std::hint::black_box(vec![1u8; 32 * 1024 * 1024]);
+        let mut sum = 0u64;
+        while own().unwrap().processor < before.processor + Duration::from_millis(30) {
+            sum = sum.wrapping_add(block.iter().map(|byte| u64::from(*byte)).sum::<u64>());
+        }
+        std::hint::black_box(sum);
+        assert!(own().unwrap().memory >= before.memory + 30 * 1024 * 1024);
+    }
+}
