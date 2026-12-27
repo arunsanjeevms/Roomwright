@@ -83,3 +83,46 @@ impl FakePc {
         (grab, self.world().now - start)
     }
 }
+
+impl Platform for FakePc {
+    fn is_protected(&mut self) -> bool {
+        let mut world = self.world();
+        world.calls += 1;
+        world.protected
+    }
+
+    fn monitors(&mut self) -> WindowsResult<Vec<MonitorInfo>> {
+        Ok(self.world().monitors.clone())
+    }
+
+    fn open(&mut self, monitor: &MonitorInfo, failures: u32) -> WindowsResult<Box<dyn Capture>> {
+        let mut world = self.world();
+        let now = world.now;
+        world.opened.push((now, failures));
+        if !world.can_open {
+            return Err(DXGI_ERROR_ACCESS_LOST.into());
+        }
+        world.open_now += 1;
+        Ok(Box::new(FakeCapture { pc: self.clone(), monitor: monitor.clone(), shade: None }))
+    }
+
+    fn now(&self) -> Instant {
+        self.world().now
+    }
+
+    fn sleep(&mut self, time: Duration) {
+        self.world().pass(time);
+    }
+}
+
+struct FakeCapture {
+    pc: FakePc,
+    monitor: MonitorInfo,
+    shade: Option<u8>,
+}
+
+impl Drop for FakeCapture {
+    fn drop(&mut self) {
+        self.pc.world().open_now -= 1;
+    }
+}
