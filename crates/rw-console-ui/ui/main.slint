@@ -412,4 +412,48 @@ export component MainWindow inherits Window {
             }
         }
     }
+
+    if root.sheet == SheetKind.add-pcs: AddPcsSheet {
+        found: root.found;
+        searching: root.searching;
+        saved-to: root.saved-to;
+        problem: root.problem;
+        create-file(role, hours) => { root.create-file(role, hours); }
+        add-address(address) => { root.add-address(address); }
+        search => { root.search-network(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.rename: RenameSheet {
+        pc-name: root.chosen-pc-name;
+        current-name: root.chosen-name;
+        save(name) => { root.rename(name); root.close-sheet(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.regroup: RegroupSheet {
+        groups: root.groups;
+        count: root.selection.count;
+        save(group) => { root.regroup(group); root.close-sheet(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.remove: RemoveSheet {
+        count: root.selection.count;
+        pc-name: root.chosen-name != "" ? root.chosen-name : root.chosen-pc-name;
+        confirm => { root.remove(); root.close-sheet(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.settings: SettingsSheet {
+        initial: root.settings;
+        problem: root.problem;
+        save(settings) => { root.save-settings(settings); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.action-log: ActionLogSheet {
+        rows: root.action-log;
+        closed => { root.close-sheet(); }
+    }
 }
