@@ -198,3 +198,47 @@ pub struct SitePolicy {
     pub keywords: Vec<String>,
     pub on_block: OnBlock,
 }
+
+impl SitePolicy {
+    /// Judges a page by its address and its title.
+    pub fn check_page(&self, url: &str, title: &str) -> Verdict {
+        let by_url = self.check_url(url);
+        if by_url.is_allowed() && !self.is_redirect_target(&Address::read(url)) {
+            self.check_title(title)
+        } else {
+            by_url
+        }
+    }
+
+    /// Judges a page by its address. Pass the address of a page that has opened,
+    /// not text that is still being typed.
+    ///
+    /// Empty tabs are always allowed, because that is where a student types the
+    /// address of an allowed page. Local files and the browser's own pages are
+    /// never on a list, so only the modes that block everything else stop them.
+    pub fn check_url(&self, url: &str) -> Verdict {
+        let address = Address::read(url);
+        if address == Address::EmptyTab || self.is_redirect_target(&address) {
+            return Verdict::Allowed;
+        }
+        self.mode.judge(|| {
+            let Address::Web(page) = &address else {
+                return None;
+            };
+            self.patterns.iter().find(|pattern| pattern.covers(page)).map(ToString::to_string)
+        })
+    }
+
+    /// Looks for the keywords in a page's title. Leave out the browser's own
+    /// name, which many window titles end with.
+    ///
+    /// A keyword has to begin where a word begins: `game` finds "Games" but not
+    /// "Endgame". Otherwise `sex` would block every page about Essex.
+    pub fn check_title(&self, title: &str) -> Verdict {
+        let title = simplify(title);
+        match self.keywords.iter().find(|keyword| begins_a_word(&title, &simplify(keyword))) {
+            Some(keyword) => Verdict::Blocked(BlockReason::Keyword(keyword.clone())),
+            None => Verdict::Allowed,
+        }
+    }
+}
