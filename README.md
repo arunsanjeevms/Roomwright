@@ -115,8 +115,14 @@ cargo test --workspace                # everything
 cargo xtask e2e --students 30         # one console and 30 student processes
 ```
 
-A few tests lock the real keyboard or replace the real clipboard. They are ignored
-unless you ask for them, and belong on a PC you can spare.
+Three tests are ignored unless you ask for them. One opens and closes the real
+console. The other two lock the real keyboard and replace what is on the clipboard,
+so they belong on a PC you can spare.
+
+After `cargo xtask dist`, `tools/check-setup.ps1` installs, updates, closes and
+removes Roomwright with the finished installer, and checks that nothing is left.
+
+[TEST_REPORT.md](TEST_REPORT.md) has the latest results, and what isn't tested yet.
 
 ## How it is put together
 
