@@ -235,4 +235,33 @@ mod tests {
         assert!(!essential_at(r"C:\Program Files\Roomwright\game.exe"));
         assert!(!essential_at(r"C:\Windows\System32\roomwright-agent.exe"));
     }
+
+    #[test]
+    fn other_windows_programs_can_be_blocked() {
+        assert!(!essential_at(r"C:\Windows\System32\notepad.exe"));
+        assert!(!essential_at(r"C:\Windows\System32\Taskmgr.exe"));
+        assert!(!essential_at(r"C:\Windows\System32\cmd.exe"));
+    }
+
+    #[test]
+    fn the_path_outweighs_the_name() {
+        let path = Some(r"C:\Windows\System32\cmd.exe");
+        assert!(!is_essential("explorer.exe", path, &dirs()));
+    }
+
+    #[test]
+    fn without_a_path_the_name_decides() {
+        for name in ["System", "Registry", "csrss.exe", "CTFMON.EXE", "roomwright-agent.exe"] {
+            assert!(is_essential(name, None, &dirs()), "{name}");
+        }
+        assert!(!is_essential("game.exe", None, &dirs()));
+        assert!(!is_essential("roomwright.exe", None, &dirs()));
+    }
+
+    #[test]
+    fn trusted_folders_must_be_full_paths() {
+        assert!(TrustedDirs::new("", r"C:\Program Files\Roomwright").is_none());
+        assert!(TrustedDirs::new(r"C:\Windows", "Roomwright").is_none());
+        assert!(TrustedDirs::new(r"C:\Windows", " ").is_none());
+    }
 }
