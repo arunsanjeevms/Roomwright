@@ -7,7 +7,7 @@ tested on a second PC or by a real class yet.**
 
 ## Automated tests
 
-`cargo test --workspace` runs them. All 423 passed.
+`cargo test --workspace` runs them. All 459 passed.
 
 | Part | Tests |
 |---|---|
