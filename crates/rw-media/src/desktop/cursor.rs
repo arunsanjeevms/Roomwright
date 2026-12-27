@@ -94,3 +94,22 @@ impl Cursor {
         Ok(())
     }
 }
+
+/// The part of a side that lies within the frame, as start and length.
+fn overlap(start: i32, frame_start: i32, length: u32, limit: u32) -> Option<(u32, u32)> {
+    let start = i64::from(start) - i64::from(frame_start);
+    let end = (start + i64::from(length)).min(i64::from(limit));
+    let start = start.max(0);
+    (start < end).then(|| (start as u32, (end - start) as u32))
+}
+
+fn size_of_bitmap(bitmap: HBITMAP) -> Result<(u32, u32)> {
+    let mut found = BITMAP::default();
+    let size = size_of::<BITMAP>() as i32;
+    // SAFETY: `found` has room for `size` bytes.
+    let written = unsafe { GetObjectW(bitmap.into(), size, Some((&raw mut found).cast())) };
+    if written != size {
+        return Err(E_FAIL.into());
+    }
+    Ok((found.bmWidth.unsigned_abs(), found.bmHeight.unsigned_abs()))
+}
