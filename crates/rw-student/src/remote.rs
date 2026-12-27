@@ -18,8 +18,9 @@ use std::{
 };
 
 use rw_proto::{
-    Command, HelpCommand, Hold, InputEvent, LookCommand, MediaPacket, Refusal, Reply, ScreenState,
-    SealedCommand, StreamId, StudentEvent, StudentStatus, ViewOptions, WallOptions, decode, encode,
+    Command, HelpCommand, Hold, InputEvent, Letter, LookCommand, MediaPacket, Refusal, Reply,
+    ScreenState, SealedCommand, StreamId, StudentEvent, StudentStatus, TalkCommand, ViewOptions,
+    WallOptions, decode, encode,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::{
@@ -227,6 +228,8 @@ struct Known {
     wall: Option<WallOptions>,
     views: HashMap<StreamId, ViewOptions>,
     hold: Hold,
+    /// Messages that stay open until they are taken away.
+    staying: Vec<Letter>,
 }
 
 impl Drop for Known {
@@ -362,6 +365,7 @@ impl Board {
                     wall: None,
                     views: HashMap::new(),
                     hold: Hold::default(),
+                    staying: Vec::new(),
                 };
                 self.sessions.insert(session, known);
                 self.tell(ToAgent::Attach { session, viewer });
@@ -414,6 +418,13 @@ impl Board {
             }
             Command::Look(LookCommand::Refresh(_)) => {}
             Command::Help(HelpCommand::Hold(hold)) => known.hold = hold.clone(),
+            Command::Talk(TalkCommand::Send(letter)) if letter.stays_open() => {
+                known.staying.retain(|old| old.id != letter.id);
+                known.staying.push(letter.clone());
+            }
+            Command::Talk(TalkCommand::Withdraw(id)) => {
+                known.staying.retain(|letter| letter.id != *id);
+            }
             _ => return false,
         }
         true
@@ -477,6 +488,8 @@ impl Board {
                 let hold = HelpCommand::Hold(known.hold.clone());
                 again.push((session, Command::Help(hold)));
             }
+            let staying = known.staying.iter().cloned().map(TalkCommand::Send);
+            again.extend(staying.map(|letter| (session, Command::Talk(letter))));
             self.tell(ToAgent::Attach { session, viewer });
         }
         for (session, command) in again {
