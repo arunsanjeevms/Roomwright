@@ -295,3 +295,42 @@ async fn stream<T: Send + 'static>(
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_faster_pace_wakes_a_waiting_capture_thread() {
+        let pace = Arc::new(Pace::default());
+        pace.set(Duration::from_secs(30));
+        let waiter = {
+            let pace = Arc::clone(&pace);
+            thread::spawn(move || {
+                let began = Instant::now();
+                pace.wait(began);
+                began.elapsed()
+            })
+        };
+        thread::sleep(Duration::from_millis(50));
+        pace.set(Duration::from_millis(60));
+        assert!(waiter.join().unwrap() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn repeated_states_are_published_once() {
+        let (publish, shots) = watch::channel(Shot::default());
+        publish_state(&publish, ScreenState::Protected);
+        publish_state(&publish, ScreenState::Protected);
+        assert_eq!(shots.borrow().number, 1);
+        publish_state(&publish, ScreenState::Unavailable);
+        assert_eq!(shots.borrow().number, 2);
+    }
+
+    #[test]
+    fn a_failed_first_capture_is_reported() {
+        let (publish, shots) = watch::channel(Shot::default());
+        publish_state(&publish, ScreenState::Unavailable);
+        assert_eq!(shots.borrow().number, 1, "zero would look like it is still starting");
+    }
+}
