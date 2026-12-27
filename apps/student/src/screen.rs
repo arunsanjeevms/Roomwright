@@ -49,3 +49,17 @@ impl Placement for RealScreen {
         place(window.window(), if self.careful { small } else { area });
     }
 }
+
+fn place(window: &Window, area: Area) {
+    // A window that has only just been opened doesn't have a handle yet. It is
+    // placed the next time.
+    let handle = window.window_handle();
+    let Ok(handle) = handle.window_handle() else {
+        return;
+    };
+    if let RawWindowHandle::Win32(handle) = handle.as_raw()
+        && let Err(error) = on_top(handle.hwnd.get(), area)
+    {
+        tracing::warn!(%error, "a window is not where it should be");
+    }
+}
