@@ -17,7 +17,10 @@ use windows::{
                 Common::COMDLG_FILTERSPEC, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog,
                 FileSaveDialog, IFileDialog, SIGDN_FILESYSPATH,
             },
-            WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MessageBoxW},
+            WindowsAndMessaging::{
+                IDYES, MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK,
+                MB_SETFOREGROUND, MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MessageBoxW,
+            },
         },
     },
     core::PCWSTR,
@@ -47,16 +50,24 @@ pub struct FileDialog {
 /// Shows a message in a plain Windows box and waits until it is closed. It works
 /// even when the program's own windows can't open.
 pub fn tell(title: &str, text: &str) {
+    message(title, text, MB_OK | MB_ICONWARNING);
+}
+
+/// Like [`tell`], for something that went well.
+pub fn say(title: &str, text: &str) {
+    message(title, text, MB_OK | MB_ICONINFORMATION);
+}
+
+/// Asks a question that can be answered with yes or no.
+pub fn ask(title: &str, text: &str) -> bool {
+    message(title, text, MB_YESNO | MB_ICONQUESTION) == IDYES
+}
+
+fn message(title: &str, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     let (title, text) = (wide(title), wide(text));
+    let (title, text) = (PCWSTR(title.as_ptr()), PCWSTR(text.as_ptr()));
     // SAFETY: both texts end with a zero and outlive the call.
-    unsafe {
-        MessageBoxW(
-            None,
-            PCWSTR(text.as_ptr()),
-            PCWSTR(title.as_ptr()),
-            MB_OK | MB_ICONWARNING | MB_SETFOREGROUND,
-        )
-    };
+    unsafe { MessageBoxW(None, text, title, style | MB_SETFOREGROUND) }
 }
 
 impl FileDialog {
@@ -118,10 +129,10 @@ impl FileDialog {
 }
 
 /// COM on this thread, for as long as this value lives.
-struct Com;
+pub(crate) struct Com;
 
 impl Com {
-    fn start() -> Result<Self, WinError> {
+    pub(crate) fn start() -> Result<Self, WinError> {
         // SAFETY: balanced by CoUninitialize in `drop`, on the same thread.
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }
             .ok()
