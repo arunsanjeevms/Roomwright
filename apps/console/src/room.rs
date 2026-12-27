@@ -698,3 +698,58 @@ fn minutes(seconds: i64) -> String {
 pub fn parse_group(text: &str) -> Vec<String> {
     text.split('/').map(str::trim).filter(|part| !part.is_empty()).map(str::to_owned).collect()
 }
+
+/// Compares names the way people do, so LAB-9 comes before LAB-10.
+fn natural(a: &str, b: &str) -> Ordering {
+    let (mut left, mut right) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        let (Some(&x), Some(&y)) = (left.peek(), right.peek()) else {
+            return left.peek().is_some().cmp(&right.peek().is_some()).then_with(|| a.cmp(b));
+        };
+        let order = if x.is_ascii_digit() && y.is_ascii_digit() {
+            let number = |text: &mut std::iter::Peekable<std::str::Chars>| {
+                let mut digits = String::new();
+                while let Some(digit) = text.next_if(char::is_ascii_digit) {
+                    digits.push(digit);
+                }
+                digits.trim_start_matches('0').to_owned()
+            };
+            let (x, y) = (number(&mut left), number(&mut right));
+            x.len().cmp(&y.len()).then(x.cmp(&y))
+        } else {
+            left.next();
+            right.next();
+            x.to_lowercase().cmp(y.to_lowercase())
+        };
+        if order != Ordering::Equal {
+            return order;
+        }
+    }
+}
+
+/// Hands out empty places, row by row.
+struct FreePlaces {
+    taken: Vec<Place>,
+    next: usize,
+}
+
+impl FreePlaces {
+    fn new(taken: impl Iterator<Item = Place>) -> Self {
+        Self { taken: taken.collect(), next: 0 }
+    }
+
+    fn next(&mut self) -> Place {
+        loop {
+            let place = Place {
+                x: (self.next % DESKS_PER_ROW) as f32,
+                y: (self.next / DESKS_PER_ROW) as f32,
+            };
+            self.next += 1;
+            let clash =
+                |other: &Place| (other.x - place.x).abs() < 1.0 && (other.y - place.y).abs() < 1.0;
+            if !self.taken.iter().any(clash) {
+                return place;
+            }
+        }
+    }
+}
