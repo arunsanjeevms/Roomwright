@@ -214,4 +214,44 @@ export component Board inherits Rectangle {
             }
         }
     }
+
+    // Zoom sits on the board it belongs to.
+    Rectangle {
+        x: parent.width - self.width - 20px;
+        y: parent.height - self.height - 20px;
+        width: 122px;
+        height: 40px;
+        border-radius: Theme.corner + 2px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.frame;
+
+        HorizontalLayout {
+            padding: 3px;
+            alignment: space-between;
+
+            IconButton {
+                icon: Icons.minus;
+                label: @tr("Smaller pictures");
+                enabled: root.tile > root.smallest-tile;
+                clicked => { root.zoom-step(1 / 1.2); }
+            }
+
+            IconButton {
+                icon: Icons.fit;
+                label: @tr("Fit everyone in the window");
+                clicked => { root.fit(); }
+            }
+
+            IconButton {
+                icon: Icons.plus;
+                label: @tr("Larger pictures");
+                enabled: root.tile < root.largest-tile;
+                clicked => { root.zoom-step(1.2); }
+            }
+        }
+    }
+
+    changed visible-width => { root.view-changed(); }
+    changed visible-height => { root.view-changed(); }
 }
