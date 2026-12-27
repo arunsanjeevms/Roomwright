@@ -41,3 +41,51 @@ impl Drop for Open {
         let _ = unsafe { CloseClipboard() };
     }
 }
+
+/// The text that was copied last. Empty if something else was copied.
+pub fn text() -> Result<String, WinError> {
+    let _open = Open::new()?;
+    let format = u32::from(CF_UNICODETEXT.0);
+    // SAFETY: the clipboard is open until `_open` goes away, and Windows keeps
+    // the memory alive that long. Its size bounds what is read.
+    unsafe {
+        if IsClipboardFormatAvailable(format).is_err() {
+            return Ok(String::new());
+        }
+        let memory = HGLOBAL(GetClipboardData(format).doing("reading the clipboard")?.0);
+        let start = GlobalLock(memory).cast::<u16>();
+        if start.is_null() {
+            return Err(windows::core::Error::from_thread()).doing("reading the clipboard");
+        }
+        let letters = std::slice::from_raw_parts(start, GlobalSize(memory) / 2);
+        let end = letters.iter().position(|letter| *letter == 0).unwrap_or(letters.len());
+        let text = String::from_utf16_lossy(&letters[..end]);
+        let _ = GlobalUnlock(memory);
+        Ok(text)
+    }
+}
+
+pub fn set_text(text: &str) -> Result<(), WinError> {
+    let letters = wide(text);
+    let _open = Open::new()?;
+    // SAFETY: the memory is exactly as large as what is copied into it. Once
+    // SetClipboardData succeeds it belongs to Windows; until then it is freed
+    // here.
+    unsafe {
+        EmptyClipboard().doing("emptying the clipboard")?;
+        let memory =
+            GlobalAlloc(GMEM_MOVEABLE, letters.len() * 2).doing("making room for copied text")?;
+        let start = GlobalLock(memory).cast::<u16>();
+        if start.is_null() {
+            let _ = GlobalFree(Some(memory));
+            return Err(windows::core::Error::from_thread()).doing("making room for copied text");
+        }
+        start.copy_from_nonoverlapping(letters.as_ptr(), letters.len());
+        let _ = GlobalUnlock(memory);
+        let given = SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(memory.0)));
+        if given.is_err() {
+            let _ = GlobalFree(Some(memory));
+        }
+        given.map(|_| ()).doing("setting the clipboard")
+    }
+}
