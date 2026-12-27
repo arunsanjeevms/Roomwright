@@ -89,6 +89,8 @@ pub enum ConsoleEvent {
     Link {
         pc: PublicKey,
         state: LinkState,
+        /// A PC gets a new, higher number each time it connects.
+        connection: u64,
     },
     Status {
         pc: PublicKey,
@@ -125,9 +127,10 @@ pub enum ConsoleEvent {
     },
 }
 
-/// Receives every picture packet. It is called from network tasks, so it must
-/// hand the work on instead of doing it there.
-pub type MediaHandler = Arc<dyn Fn(PublicKey, MediaPacket) + Send + Sync>;
+/// Receives every picture packet, with the number of the connection it came in on.
+/// It is called from network tasks, so it must hand the work on instead of doing
+/// it there.
+pub type MediaHandler = Arc<dyn Fn(PublicKey, u64, MediaPacket) + Send + Sync>;
 
 pub struct ConsoleConfig {
     pub folder: PathBuf,
@@ -723,7 +726,7 @@ mod tests {
         let config = ConsoleConfig { folder: folder.path().into(), listen: None };
         let identity = Identity::generate().unwrap();
         let (console, _events) =
-            Console::start(config, identity, Arc::new(|_, _| ())).await.unwrap();
+            Console::start(config, identity, Arc::new(|_, _, _| ())).await.unwrap();
         let shared = Arc::clone(&console.shared);
         let key = PublicKey([1; 32]);
         shared.remember(key, "LAB-01", Some("127.0.0.1:9".into())).unwrap();
