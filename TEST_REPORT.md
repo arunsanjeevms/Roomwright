@@ -81,21 +81,26 @@ PC and connected through its own network address.
 
 | What | Result |
 |---|---|
-| All 30 programs started | 2.18 s |
-| Everyone enrolled and connected | 0.14 s |
-| First picture from everyone | 39 ms |
-| Pictures from each PC, with one a second wanted | 0.99 a second |
-| Console core: processor | 0.1% of this PC |
+| All 30 programs started | 6.0 s |
+| Everyone enrolled and connected | 0.30 s |
+| First picture from everyone | 73 ms |
+| Pictures from each PC, with one a second wanted | 0.98 a second |
+| Console core: processor | 0.2% of this PC |
 | Console core: most memory | 21 MB |
-| One student: processor | 0.03% of this PC |
+| One student: processor | 0.08% of this PC |
 | One student: most memory | 8 MB |
-| Everyone locked, with eyes up | 1.4 ms, the middle one of 21 times |
-| Everyone released | 1.3 ms, the middle one of 21 times |
-| A question delivered to everyone | 0.8 ms, the middle one of 21 times |
-| 3 students killed and started again | Back after 0.30 s |
+| Everyone locked, with eyes up | 2.5 ms, the middle one of 21 times |
+| Everyone released | 2.1 ms, the middle one of 21 times |
+| A question delivered to everyone | 1.9 ms, the middle one of 21 times |
+| 3 students killed and started again | Back after 0.14 s |
 | A console that isn't enrolled | Refused |
 | A PC that isn't enrolled | Refused |
-| Everyone closed cleanly | 0.12 s |
+| Everyone closed cleanly | 0.18 s |
+
+The laptop ran on its battery, where Windows held the processor at about three
+quarters of its speed. Version 0.1.0, probably measured on mains power, needed about
+half as long for most of this: 0.14 s until everyone was connected, 39 ms for the
+first pictures, 1.4 ms for the lock.
 
 What this does not measure: a real network, real screen capture on 30 PCs, a real
 keyboard lock, and drawing the console's windows.
