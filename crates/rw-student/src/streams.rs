@@ -39,3 +39,66 @@ enum Content {
     Picture(Arc<Frame>),
     State(ScreenState),
 }
+
+impl Default for Content {
+    fn default() -> Self {
+        Self::State(ScreenState::Unavailable)
+    }
+}
+
+/// How often to capture. It can change while the capture thread is waiting.
+#[derive(Default)]
+struct Pace {
+    interval: Mutex<Duration>,
+    changed: Condvar,
+}
+
+impl Pace {
+    fn set(&self, interval: Duration) {
+        *self.interval.lock().unwrap_or_else(PoisonError::into_inner) = interval;
+        self.changed.notify_all();
+    }
+
+    /// Waits until the interval has passed since `began`.
+    fn wait(&self, began: Instant) {
+        let mut interval = self.interval.lock().unwrap_or_else(PoisonError::into_inner);
+        while let Some(left) = interval.checked_sub(began.elapsed()).filter(|d| !d.is_zero()) {
+            interval =
+                self.changed.wait_timeout(interval, left).unwrap_or_else(PoisonError::into_inner).0;
+        }
+    }
+}
+
+/// Captures one monitor choice on its own thread, for everyone watching it.
+///
+/// Ten viewers cost one capture. Dropping the hub and every stream that uses it
+/// stops the thread and releases the screen.
+pub(crate) struct Hub {
+    shots: watch::Receiver<Shot>,
+    pace: Arc<Pace>,
+}
+
+impl Hub {
+    pub(crate) fn start(platform: Arc<dyn Platform>, choice: MonitorChoice) -> Self {
+        let (publish, shots) = watch::channel(Shot::default());
+        let pace = Arc::new(Pace::default());
+        pace.set(RETRY);
+        let thread_pace = Arc::clone(&pace);
+        let spawned = thread::Builder::new()
+            .name("rw-capture".into())
+            .spawn(move || capture_loop(&*platform, choice, &publish, &thread_pace));
+        if let Err(error) = spawned {
+            // The hub then keeps reporting "unavailable", which is accurate.
+            tracing::error!(%error, "could not start the capture thread");
+        }
+        Self { shots, pace }
+    }
+
+    pub(crate) fn shots(&self) -> watch::Receiver<Shot> {
+        self.shots.clone()
+    }
+
+    pub(crate) fn set_interval(&self, interval: Duration) {
+        self.pace.set(interval.clamp(FASTEST, SLOWEST));
+    }
+}
