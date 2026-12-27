@@ -47,3 +47,27 @@ component NeedRow {
         clicked => { root.clicked(); }
     }
 }
+
+export component SidePanel inherits Rectangle {
+    in property <SelectionView> selection;
+    in property <[NeedView]> needs;
+    in property <string> class-title;
+    in property <string> class-subtitle;
+    callback need-chosen(id: int);
+    callback clear;
+    callback look;
+    callback save-picture;
+    callback rename;
+    callback regroup;
+    callback remove;
+
+    width: 288px;
+
+    Rectangle { background: Theme.panel; }
+
+    Rectangle {
+        x: 0px;
+        width: 1px;
+        background: Theme.frame;
+    }
+}
