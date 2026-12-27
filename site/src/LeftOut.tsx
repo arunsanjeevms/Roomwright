@@ -1,0 +1,39 @@
+import { Icon } from "./Icon";
+
+const missing: [what: string, why: string][] = [
+  ["Keystroke logging", "It collects passwords and private messages, whoever asked for it."],
+  [
+    "Hidden installation",
+    "Students can always see that Roomwright is there, and it uninstalls like any other program.",
+  ],
+  [
+    "Cameras and microphones",
+    "The console can’t switch them on. Once voice and cameras arrive, students start their own.",
+  ],
+  ["Collecting passwords", "No saved Wi-Fi keys, no mail profiles and no signing in as a student."],
+  ["Switching off Windows security", "Administrator prompts and warnings stay as Windows shows them."],
+];
+
+export function LeftOut() {
+  return (
+    <section className="left-out" aria-labelledby="left-out-title">
+      <div className="heading">
+        <h2 id="left-out-title">Left out on purpose</h2>
+        <p>
+          Classroom software often comes with more than a teacher should have. You won’t find these
+          here, not even as a setting.
+        </p>
+      </div>
+      <ul>
+        {missing.map(([what, why]) => (
+          <li key={what}>
+            <Icon name="close" size={20} />
+            <p>
+              <strong>{what}</strong> {why}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
