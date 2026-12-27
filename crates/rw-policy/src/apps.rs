@@ -411,4 +411,58 @@ mod tests {
             assert!(AppPattern::parse(text).is_ok(), "{text:?}");
         }
     }
+
+    #[test]
+    fn essential_programs_survive_every_rule() {
+        let explorer = r"C:\Windows\explorer.exe";
+        let narrator = r"C:\Windows\System32\Narrator.exe";
+        let ours = r"C:\Program Files\Roomwright\roomwright-agent.exe";
+        for mode in ALL_MODES {
+            let policy = policy(mode, &["explorer.exe", r"C:\Windows\*", "roomwright-*"]);
+            for path in [explorer, narrator, ours] {
+                assert!(check(&policy, path).is_allowed(), "{mode:?} {path}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_rest_of_windows_can_be_blocked() {
+        let block = policy(ListMode::BlockListed, &[r"C:\Windows"]);
+        assert!(!check(&block, r"C:\Windows\System32\notepad.exe").is_allowed());
+        let taskmgr = r"C:\Windows\System32\Taskmgr.exe";
+        assert!(!check(&policy(ListMode::BlockAll, &[]), taskmgr).is_allowed());
+    }
+
+    #[test]
+    fn renaming_a_game_to_an_essential_name_does_not_help() {
+        for path in [
+            r"C:\Users\kid\explorer.exe",
+            r"C:\Windows\Temp\explorer.exe",
+            r"E:\Windows\System32\svchost.exe",
+            r"C:\Users\kid\roomwright-agent.exe",
+        ] {
+            assert!(!check(&policy(ListMode::OnlyListed, &[]), path).is_allowed(), "{path}");
+            assert!(!check(&policy(ListMode::BlockAll, &[]), path).is_allowed(), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_program_without_a_path_is_judged_by_name() {
+        let trusted = dirs();
+        let nameless = |exe_name| AppFacts {
+            exe_name,
+            full_path: None,
+            product_name: None,
+            trusted: &trusted,
+        };
+        assert!(policy(ListMode::BlockAll, &[]).check(&nameless("csrss.exe")).is_allowed());
+        assert!(!policy(ListMode::BlockAll, &[]).check(&nameless("game.exe")).is_allowed());
+
+        let by_name = policy(ListMode::BlockListed, &["game.exe"]);
+        assert!(!by_name.check(&nameless("game.exe")).is_allowed());
+        let by_folder = policy(ListMode::BlockListed, &[r"C:\Games"]);
+        assert!(by_folder.check(&nameless("game.exe")).is_allowed());
+        let only_folder = policy(ListMode::OnlyListed, &[r"C:\Games"]);
+        assert!(!only_folder.check(&nameless("game.exe")).is_allowed());
+    }
 }
