@@ -65,7 +65,7 @@ export component EyesUpSheet inherits Sheet {
         PushButton { text: @tr("Eyes up"); icon: Icons.eyes-up; tone: Tone.primary; clicked => { root.start(words.text); } }
     }
 
-    init => { words.focus(); }
+    init => { words.focus(); words.select-all(); }
 }
 
 export component WriteSheet inherits Sheet {
