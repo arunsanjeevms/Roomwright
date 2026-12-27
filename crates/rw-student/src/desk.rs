@@ -8,8 +8,8 @@ use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
 use rw_media::{CaptureError, Grab, ScreenSource, jpeg};
 use rw_proto::{
     Command, HelpCommand, Hold, InputEvent, KeyStep, LONGEST_TEXT, Letter, LetterKind, LookCommand,
-    MediaPacket, MessageId, MonitorChoice, PublicKey, Refusal, Reply, ScreenState, StreamId,
-    StudentEvent, StudentStatus, TalkCommand,
+    MediaPacket, MessageId, MonitorChoice, PublicKey, Refusal, Reply, ScreenState, ShareCommand,
+    ShareEvent, ShareOptions, StreamId, StudentEvent, StudentStatus, TalkCommand,
 };
 use tokio::{
     sync::{Notify, mpsc, oneshot, watch},
@@ -18,7 +18,7 @@ use tokio::{
 };
 
 use crate::{
-    EyesUp, Received, Scene, SessionId, StudentAction, Viewer, Watching,
+    AskAgain, EyesUp, Received, Scene, SessionId, SharedScreen, StudentAction, Viewer, Watching,
     streams::{self, Hub},
 };
 
@@ -39,6 +39,9 @@ pub trait Platform: Send + Sync + 'static {
     fn status(&self) -> StudentStatus;
     /// Draws what the student should see from now on.
     fn show(&self, scene: &Scene);
+    /// The next packet of the shared screen that is part of the scene. It must not
+    /// wait. `again` asks for a complete picture after missing one.
+    fn show_shared(&self, packet: MediaPacket, again: &AskAgain);
     fn lock_input(&self, locked: bool) -> Result<(), String>;
     fn input(&self, event: InputEvent, monitor: MonitorChoice);
     fn press_keys(&self, steps: &[KeyStep]) -> Result<(), String>;
@@ -57,11 +60,28 @@ pub trait ConsolePort: Send + Sync + 'static {
 pub(crate) type Answering = oneshot::Sender<Result<Reply, Refusal>>;
 
 pub(crate) enum Order {
-    Attach { session: SessionId, viewer: Viewer, port: Arc<dyn ConsolePort> },
+    Attach {
+        session: SessionId,
+        viewer: Viewer,
+        port: Arc<dyn ConsolePort>,
+    },
     Detach(SessionId),
-    Run { session: SessionId, command: Command, reply: Answering },
-    Input { session: SessionId, event: InputEvent },
+    Run {
+        session: SessionId,
+        command: Command,
+        reply: Answering,
+    },
+    Input {
+        session: SessionId,
+        event: InputEvent,
+    },
+    Picture {
+        session: SessionId,
+        packet: MediaPacket,
+    },
     Student(StudentAction),
+    /// The shared screen can't be shown without a complete picture.
+    RefreshShare,
 }
 
 /// Sends work to a [`Desk`].
@@ -102,6 +122,14 @@ impl DeskHandle {
     /// has control.
     pub async fn input(&self, session: SessionId, event: InputEvent) {
         let _ = self.orders.send(Order::Input { session, event }).await;
+    }
+
+    /// Passes on a picture of a shared screen. It never waits: one that finds no
+    /// room is dropped, and the next one shows that it is missing.
+    pub fn picture(&self, session: SessionId, packet: MediaPacket) {
+        if self.orders.try_send(Order::Picture { session, packet }).is_err() {
+            tracing::debug!("skipped a shared picture because the desk is behind");
+        }
     }
 
     /// Something the student did. It can be called from any thread, and fails
@@ -246,6 +274,22 @@ impl Desk {
                 {
                     self.platform.input(event, monitor);
                 }
+                return;
+            }
+            Order::Picture { session, packet } => {
+                let share = self.attached.get(&session).and_then(|console| console.share.as_ref());
+                if share.is_some_and(|share| share.stream == packet.stream) {
+                    self.platform.show_shared(packet, &self.again);
+                }
+                return;
+            }
+            Order::RefreshShare => {
+                self.tell_sharer(|_| Some(ShareEvent::Refresh));
+                return;
+            }
+            // Nothing else changes with this, and there are many of them.
+            Order::Student(StudentAction::UseShared(event)) => {
+                self.tell_sharer(|share| share.can_control.then_some(ShareEvent::Input(event)));
                 return;
             }
             Order::Student(action) => self.student(action),
