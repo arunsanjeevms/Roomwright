@@ -68,3 +68,47 @@ pub struct Pictures {
     close_up: SyncSender<Job>,
     ready: Ready,
 }
+
+impl Pictures {
+    /// The threads end when the last clone is dropped.
+    pub fn start(signals: Signals) -> std::io::Result<Self> {
+        let ready = Ready::default();
+        let signals = Arc::new(signals);
+        let start = |name: &str, max_pixels| {
+            let (jobs, inbox) = sync_channel(BACKLOG);
+            let (ready, signals) = (Arc::clone(&ready), Arc::clone(&signals));
+            thread::Builder::new()
+                .name(name.into())
+                .spawn(move || decode_all(&inbox, &ready, &signals, max_pixels))
+                .map(|_| jobs)
+        };
+        let wall = start("rw-wall", WALL_PIXELS)?;
+        let close_up = start("rw-close-up", CLOSE_UP_PIXELS)?;
+        Ok(Self { wall, close_up, ready })
+    }
+
+    /// Takes packets from the network. It never waits.
+    pub fn handler(&self) -> MediaHandler {
+        let (wall, close_up) = (self.wall.clone(), self.close_up.clone());
+        Arc::new(move |pc, packet| {
+            let thread = if packet.stream == CLOSE_UP { &close_up } else { &wall };
+            // A lost packet leaves a gap in the numbers. The stream then asks for
+            // a complete picture, and every board picture is complete anyway.
+            if let Err(TrySendError::Full(_)) = thread.try_send(Job::Packet(pc, packet)) {
+                tracing::debug!("skipped a picture because decoding is behind");
+            }
+        })
+    }
+
+    /// Frees what is kept for a PC that has gone.
+    pub fn forget(&self, pc: PublicKey) {
+        for thread in [&self.wall, &self.close_up] {
+            let _ = thread.try_send(Job::Forget(pc));
+        }
+    }
+
+    /// Everything that arrived since the last call.
+    pub fn take(&self) -> HashMap<Key, Shown> {
+        std::mem::take(&mut *self.ready.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
