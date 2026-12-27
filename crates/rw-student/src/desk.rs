@@ -360,4 +360,47 @@ impl Desk {
         }
         Ok(Reply::Done)
     }
+
+    fn student(&mut self, action: StudentAction) {
+        match action {
+            StudentAction::RaiseHand(raised) => self.raise_hand(raised),
+            StudentAction::Close(id) => self.finish_letter(id, StudentEvent::Closed(id), |kept| {
+                matches!(kept.letter.kind, LetterKind::Message { .. })
+            }),
+            StudentAction::Answer { id, answer } => {
+                let event = StudentEvent::Answered { id, answer: answer.clone() };
+                self.finish_letter(id, event, |kept| kept.letter.accepts(&answer));
+            }
+        }
+    }
+
+    fn raise_hand(&mut self, raised: bool) {
+        if std::mem::replace(&mut self.hand_up, raised) != raised {
+            for console in self.attached.values() {
+                console.port.send_event(StudentEvent::HandRaised(raised));
+            }
+        }
+    }
+
+    /// Takes a letter away and tells whoever sent it.
+    fn finish_letter(&mut self, id: MessageId, event: StudentEvent, fits: impl Fn(&Kept) -> bool) {
+        let position = self.letters.iter().position(|kept| kept.letter.id == id);
+        let Some(position) = position else { return };
+        if !self.can_close(&self.letters[position]) || !fits(&self.letters[position]) {
+            return;
+        }
+        let owner = self.letters.remove(position).owner;
+        let mut heard = false;
+        for console in self.attached.values().filter(|console| console.viewer.key == owner) {
+            console.port.send_event(event.clone());
+            heard = true;
+        }
+        if !heard && self.unheard.len() < MOST_LETTERS * 4 {
+            self.unheard.push((owner, event));
+        }
+    }
+
+    fn is_connected(&self, key: PublicKey) -> bool {
+        self.attached.values().any(|console| console.viewer.key == key)
+    }
 }
