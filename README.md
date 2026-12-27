@@ -99,3 +99,12 @@ unless you ask for them, and belong on a PC you can spare.
 | `crates/rw-ui`, `rw-console-ui`, `rw-student-ui` | The look, the icons and the windows |
 | `apps/console`, `apps/student` | The programs |
 | `xtask` | Chores such as the 30-student test |
+
+## Use it responsibly
+
+Roomwright can show and control other people's PCs. Use it only on PCs that you or
+your school own and have enrolled, tell the people who use them, and follow the
+privacy rules where you are.
+
+If you find a security problem, please don't describe it in public. Open an issue
+that only asks for a private way to report one.
