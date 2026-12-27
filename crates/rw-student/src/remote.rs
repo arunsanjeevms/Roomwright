@@ -295,3 +295,18 @@ impl Switchboard {
         }
     }
 }
+
+fn nobody() -> StudentStatus {
+    StudentStatus { screen: ScreenState::NoUser, ..StudentStatus::default() }
+}
+
+struct Board {
+    sessions: HashMap<SessionId, Known>,
+    agent: Option<Connected>,
+    /// Tells a report by the current agent from a late one by its predecessor.
+    number: u64,
+    waiting: HashMap<u32, Answering>,
+    next: u32,
+    status: watch::Sender<StudentStatus>,
+    reports: mpsc::Sender<(u64, Option<FromAgent>)>,
+}
