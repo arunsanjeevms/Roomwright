@@ -157,3 +157,44 @@ impl Transform {
         Ok(self.output.insert(output).clone())
     }
 }
+
+/// A buffer's memory, locked in place until this is dropped.
+struct Locked<'a> {
+    buffer: &'a IMFMediaBuffer,
+    memory: *mut u8,
+    capacity: usize,
+    used: usize,
+}
+
+impl<'a> Locked<'a> {
+    fn new(buffer: &'a IMFMediaBuffer) -> Result<Self> {
+        let mut memory = std::ptr::null_mut();
+        let (mut capacity, mut used) = (0, 0);
+        // SAFETY: all pointers are valid during the call.
+        unsafe { buffer.Lock(&mut memory, Some(&mut capacity), Some(&mut used))? };
+        Ok(Self { buffer, memory, capacity: capacity as usize, used: used as usize })
+    }
+
+    fn written(&self) -> &[u8] {
+        // SAFETY: Windows wrote this many bytes, and they stay locked while `self`
+        // exists.
+        unsafe { std::slice::from_raw_parts(self.memory, self.used) }
+    }
+
+    /// All of the memory, with zeros in it.
+    fn blank(&mut self) -> &mut [u8] {
+        // SAFETY: this many bytes are writable while `self` exists. Clearing them
+        // comes first, because Windows doesn't promise that new ones are.
+        unsafe {
+            self.memory.write_bytes(0, self.capacity);
+            std::slice::from_raw_parts_mut(self.memory, self.capacity)
+        }
+    }
+}
+
+impl Drop for Locked<'_> {
+    fn drop(&mut self) {
+        // SAFETY: `new` locked the buffer.
+        _ = unsafe { self.buffer.Unlock() };
+    }
+}
