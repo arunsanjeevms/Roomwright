@@ -42,3 +42,54 @@ pub enum SitePatternError {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct SitePattern(Place);
+
+impl SitePattern {
+    pub fn parse(text: &str) -> Result<Self, SitePatternError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(SitePatternError::Empty);
+        }
+        if text.contains(['?', '#']) {
+            return Err(SitePatternError::HasQuery);
+        }
+        if text.contains(|c: char| c.is_whitespace() || c.is_control()) {
+            return Err(SitePatternError::NotASite);
+        }
+        let address = without_wildcards(without_scheme(text)?)?;
+        // Browsers would read `/games` as a website called "games".
+        if host_part(address).is_empty() {
+            return Err(SitePatternError::NotASite);
+        }
+        let url = Url::parse(&format!("http://{address}")).map_err(|error| match error {
+            ParseError::InvalidPort => SitePatternError::Port,
+            _ => SitePatternError::NotASite,
+        })?;
+        let host = url.host().ok_or(SitePatternError::NotASite)?;
+        check_host(&host, address)?;
+        let port = typed_port(address);
+        if port == Some(0) {
+            return Err(SitePatternError::Port);
+        }
+        Ok(Self(Place::new(host, port, url.path())))
+    }
+
+    fn covers(&self, page: &Page) -> bool {
+        self.0.covers(page)
+    }
+}
+
+fn without_scheme(text: &str) -> Result<&str, SitePatternError> {
+    match text.split_once("://") {
+        Some((scheme, rest))
+            if ["http", "https"].iter().any(|s| s.eq_ignore_ascii_case(scheme)) =>
+        {
+            Ok(rest)
+        }
+        Some((scheme, _)) if !scheme.contains(['.', '/']) => {
+            Err(SitePatternError::Scheme(scheme.to_owned()))
+        }
+        // Without a scheme, `kid@example.com` is an email address.
+        _ if host_part(text).contains('@') => Err(SitePatternError::NotASite),
+        _ => Ok(text),
+    }
+}
