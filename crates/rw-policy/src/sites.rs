@@ -284,4 +284,27 @@ impl SitePolicy {
             ListMode::OnlyListed | ListMode::BlockAll => false,
         }
     }
+
+    /// Where blocked pages are sent, if they are. Websites often move visitors
+    /// between their name with and without `www.`, so both are included.
+    fn redirect_target(&self) -> Option<Place> {
+        let OnBlock::Redirect(target) = &self.on_block else {
+            return None;
+        };
+        let url = to_url(target.trim())?;
+        let host = match url.host()? {
+            Host::Domain(name) => Host::Domain(
+                name.strip_prefix("www.").filter(|rest| rest.contains('.')).unwrap_or(name),
+            ),
+            ip => ip,
+        };
+        Some(Place::new(host, url.port(), url.path()))
+    }
+
+    fn is_redirect_target(&self, address: &Address) -> bool {
+        let Address::Web(page) = address else {
+            return false;
+        };
+        self.redirect_target().is_some_and(|target| target.covers(page))
+    }
 }
