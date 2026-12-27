@@ -207,3 +207,44 @@ pub async fn run_agent(
     }
     result
 }
+
+// ---- The service's side
+
+/// The two ends of the pipes to one agent.
+struct Agent {
+    from: Box<dyn AsyncRead + Unpin + Send>,
+    to: Box<dyn AsyncWrite + Unpin + Send>,
+    /// Ends when the agent does.
+    gone: watch::Sender<()>,
+}
+
+/// What a console wants, so that the next agent can be told.
+struct Known {
+    viewer: Viewer,
+    port: Arc<dyn ConsolePort>,
+    pictures: mpsc::UnboundedSender<MediaPacket>,
+    delivery: JoinHandle<()>,
+    wall: Option<WallOptions>,
+    views: HashMap<StreamId, ViewOptions>,
+    hold: Hold,
+}
+
+impl Drop for Known {
+    fn drop(&mut self) {
+        self.delivery.abort();
+    }
+}
+
+struct Connected {
+    out: mpsc::UnboundedSender<ToAgent>,
+    tasks: [JoinHandle<()>; 2],
+    _gone: watch::Sender<()>,
+}
+
+impl Drop for Connected {
+    fn drop(&mut self) {
+        for task in &self.tasks {
+            task.abort();
+        }
+    }
+}
