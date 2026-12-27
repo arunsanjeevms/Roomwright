@@ -623,4 +623,37 @@ impl Room {
             .map(|desk| view(desk, "Needs a Roomwright update".to_owned(), false));
         raised.chain(gone).chain(outdated).collect()
     }
+
+    pub fn selection(&self) -> SelectionView {
+        let chosen: Vec<&Desk> =
+            self.shown().filter(|desk| self.chosen.contains(&desk.pc.key)).collect();
+        let online = chosen.iter().filter(|desk| desk.link == LinkState::Online).count();
+        let facts = |facts: Vec<FactView>| ModelRc::new(VecModel::from(facts));
+        match chosen.as_slice() {
+            [] => SelectionView::default(),
+            [desk] => SelectionView {
+                count: 1,
+                online: online as i32,
+                title: desk.pc.label().into(),
+                subtitle: match desk.link {
+                    LinkState::Online => "Connected",
+                    LinkState::Offline => "Not connected",
+                    LinkState::Incompatible => "Needs a Roomwright update",
+                }
+                .into(),
+                facts: facts(about(desk)),
+            },
+            many => SelectionView {
+                count: many.len() as i32,
+                online: online as i32,
+                title: format!("{} desks", many.len()).into(),
+                subtitle: if online == many.len() {
+                    "All connected".into()
+                } else {
+                    format!("{online} of {} connected", many.len()).into()
+                },
+                facts: facts(Vec::new()),
+            },
+        }
+    }
 }
