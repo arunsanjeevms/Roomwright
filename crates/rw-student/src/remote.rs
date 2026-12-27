@@ -93,3 +93,30 @@ async fn read<T: DeserializeOwned>(from: &mut (impl AsyncRead + Unpin)) -> io::R
     from.read_exact(&mut bytes).await?;
     decode(&bytes).map(Some).map_err(io::Error::other)
 }
+
+// ---- The agent's side
+
+/// A console as the agent sees it: the pipe, and how much room there is.
+struct PipePort {
+    session: SessionId,
+    out: mpsc::UnboundedSender<FromAgent>,
+    room: Arc<AtomicU32>,
+}
+
+impl ConsolePort for PipePort {
+    fn has_room(&self) -> bool {
+        self.room.load(Ordering::Relaxed) > 0 && !self.out.is_closed()
+    }
+
+    fn send_media(&self, packet: MediaPacket) -> bool {
+        let take = |room: u32| room.checked_sub(1);
+        if self.room.try_update(Ordering::Relaxed, Ordering::Relaxed, take).is_err() {
+            return false;
+        }
+        self.out.send(FromAgent::Media { session: self.session, packet }).is_ok()
+    }
+
+    fn send_event(&self, event: StudentEvent) {
+        let _ = self.out.send(FromAgent::Event { session: self.session, event });
+    }
+}
