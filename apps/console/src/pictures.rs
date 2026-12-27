@@ -112,3 +112,57 @@ impl Pictures {
         std::mem::take(&mut *self.ready.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
+
+struct Stream {
+    canvas: Canvas,
+    asked: Option<Instant>,
+}
+
+fn decode_all(inbox: &Receiver<Job>, ready: &Ready, signals: &Signals, max_pixels: u32) {
+    let mut streams: HashMap<Key, Stream> = HashMap::new();
+    while let Ok(job) = inbox.recv() {
+        let (pc, packet) = match job {
+            Job::Packet(pc, packet) => (pc, packet),
+            Job::Forget(pc) => {
+                streams.retain(|(owner, _), _| *owner != pc);
+                continue;
+            }
+        };
+        let key = (pc, packet.stream);
+        let stream = streams
+            .entry(key)
+            .or_insert_with(|| Stream { canvas: Canvas::new(max_pixels), asked: None });
+        let applied = stream.canvas.apply(&packet).unwrap_or_else(|error| {
+            tracing::warn!(?pc, %error, "a picture could not be read");
+            Applied::NeedsRefresh
+        });
+        if applied == Applied::NeedsRefresh
+            && stream.asked.is_none_or(|asked| asked.elapsed() >= REFRESH_PAUSE)
+        {
+            stream.asked = Some(Instant::now());
+            (signals.refresh)(pc, packet.stream);
+        }
+        let picture = match applied {
+            Applied::Updated => stream.canvas.frame().map(|frame| {
+                let mut picture = SharedPixelBuffer::new(frame.width, frame.height);
+                frame.write_rgba(picture.make_mut_bytes());
+                picture
+            }),
+            Applied::Unchanged | Applied::NeedsRefresh => None,
+        };
+        let is_first = {
+            let mut ready = ready.lock().unwrap_or_else(PoisonError::into_inner);
+            let is_first = ready.is_empty();
+            let shown = ready.entry(key).or_default();
+            shown.state = stream.canvas.state();
+            if let Some(picture) = picture {
+                shown.picture = Some(picture);
+                shown.count += 1;
+            }
+            is_first
+        };
+        if is_first {
+            (signals.ready)();
+        }
+    }
+}
