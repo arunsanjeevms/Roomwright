@@ -28,7 +28,10 @@ use crate::{ConsoleEvent, LinkState, RequestError, console::Shared};
 const HELLO_LIMIT: Duration = Duration::from_secs(5);
 const REPLY_LIMIT: Duration = Duration::from_secs(15);
 
-static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
+fn next_number() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 type Pending = HashMap<RequestId, oneshot::Sender<Result<Reply, Refusal>>>;
 
@@ -67,7 +70,7 @@ impl Session {
             }
         });
         Self {
-            id: NEXT_SESSION.fetch_add(1, Ordering::Relaxed),
+            id: next_number(),
             name,
             sender,
             outbox,
@@ -228,7 +231,8 @@ pub(crate) async fn serve(
     };
     if !compatible {
         tracing::warn!(pc = %hello.name, version = %hello.app_version, "incompatible version");
-        shared.emit(ConsoleEvent::Link { pc: key, state: LinkState::Incompatible });
+        let (state, connection) = (LinkState::Incompatible, next_number());
+        shared.emit(ConsoleEvent::Link { pc: key, state, connection });
         // The PC hangs up when it reads our version. This is only a safety net.
         let _ = timeout(HELLO_LIMIT, sender.closed()).await;
         sender.close();
@@ -245,7 +249,8 @@ pub(crate) async fn serve(
         session.close();
         return false;
     }
-    shared.emit(ConsoleEvent::Link { pc: key, state: LinkState::Online });
+    let connection = session.id;
+    shared.emit(ConsoleEvent::Link { pc: key, state: LinkState::Online, connection });
     // Only now, or it would open a second connection next to this one.
     shared.keep_dialling(key);
     shared.ask_for_wall(&key, false);
@@ -259,7 +264,7 @@ pub(crate) async fn serve(
                     let _ = waiting.send(result);
                 }
             }
-            Ok(ToConsole::Media(packet)) => (shared.media)(key, packet),
+            Ok(ToConsole::Media(packet)) => (shared.media)(key, connection, packet),
             Ok(ToConsole::Event(StudentEvent::Status(status))) => {
                 shared.emit(ConsoleEvent::Status { pc: key, status });
             }
@@ -287,7 +292,7 @@ pub(crate) async fn serve(
         current
     };
     if was_current {
-        shared.emit(ConsoleEvent::Link { pc: key, state: LinkState::Offline });
+        shared.emit(ConsoleEvent::Link { pc: key, state: LinkState::Offline, connection });
     }
     true
 }
