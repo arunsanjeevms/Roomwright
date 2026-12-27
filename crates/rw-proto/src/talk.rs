@@ -74,3 +74,61 @@ pub struct Answer {
     pub choices: Vec<u8>,
     pub text: String,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TalkCommand {
+    /// Shows a message or question. One with the same ID is replaced.
+    Send(Letter),
+    Withdraw(MessageId),
+    /// Takes the student's hand down, once they have been helped.
+    LowerHand,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn question(choices: &[&str], several: bool, own_words: bool) -> Letter {
+        let choices = choices.iter().map(|&choice| choice.to_owned()).collect();
+        let kind = LetterKind::Question { choices, several, own_words };
+        Letter { id: MessageId(1), text: "Why does it rain?".into(), kind }
+    }
+
+    fn answer(choices: &[u8], text: &str) -> Answer {
+        Answer { choices: choices.to_vec(), text: text.into() }
+    }
+
+    #[test]
+    fn a_message_nobody_can_close_is_the_only_one_that_may_lock() {
+        let message = |keep_open, lock_input| {
+            let kind = LetterKind::Message { keep_open, lock_input };
+            Letter { id: MessageId(1), text: "Save your work".into(), kind }.is_valid()
+        };
+        assert!(message(false, false) && message(true, false) && message(true, true));
+        assert!(!message(false, true));
+    }
+
+    #[test]
+    fn questions_need_a_way_to_answer() {
+        assert!(question(&["Yes", "No"], false, false).is_valid());
+        assert!(question(&[], false, true).is_valid());
+        assert!(!question(&[], false, false).is_valid());
+        assert!(!question(&["Only one"], false, true).is_valid());
+        assert!(!question(&["Yes", " "], false, false).is_valid());
+        assert!(!question(&["x"; MOST_CHOICES + 1], false, false).is_valid());
+    }
+
+    #[test]
+    fn only_answers_that_fit_are_accepted() {
+        let one = question(&["Yes", "No"], false, false);
+        assert!(one.accepts(&answer(&[1], "")));
+        for wrong in [answer(&[], ""), answer(&[2], ""), answer(&[0, 1], ""), answer(&[0], "but")] {
+            assert!(!one.accepts(&wrong), "{wrong:?}");
+        }
+        let many = question(&["A", "B", "C"], true, true);
+        assert!(many.accepts(&answer(&[2, 0], "and why")));
+        assert!(many.accepts(&answer(&[], "none of them")));
+        assert!(!many.accepts(&answer(&[1, 1], "")));
+        assert!(!many.accepts(&answer(&[], "  ")));
+    }
+}
