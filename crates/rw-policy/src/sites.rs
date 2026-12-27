@@ -630,4 +630,56 @@ mod tests {
         assert!(!title_blocked("ü", "Mücke"));
         assert!(!title_blocked("game", "") && !title_blocked(" ", "anything"));
     }
+
+    #[test]
+    fn the_keyword_is_named_in_the_reason() {
+        let policy = SitePolicy { keywords: vec!["Game".to_owned()], ..Default::default() };
+        let reason = BlockReason::Keyword("Game".to_owned());
+        assert_eq!(policy.check_title("game on"), Verdict::Blocked(reason));
+    }
+
+    #[test]
+    fn lists_are_read_and_written() {
+        let text = "\u{FEFF}# Maths\r\nexample.com\r\n\r\n  https://a.test/x  # good one\n\
+                    com\nb.test#part\n#c.test\nd.test";
+        let import = import(text);
+        assert_eq!(import.patterns, [site("example.com"), site("a.test/x"), site("d.test")]);
+        assert_eq!(
+            import.errors,
+            [(5, SitePatternError::TooBroad("com".to_owned())), (6, SitePatternError::HasQuery),],
+        );
+        assert_eq!(export(&import.patterns), "example.com\na.test/x\nd.test\n");
+        assert_eq!(super::import(""), Import::default());
+    }
+
+    #[test]
+    fn browser_lists_for_each_mode() {
+        let list = ["*.example.com", "https://a.test:8080/x/", "192.168.1.2"];
+        let entries = ["example.com", "a.test:8080/x", "192.168.1.2"].map(str::to_owned).to_vec();
+        let lists = |mode| policy(mode, &list).browser_lists();
+        assert_eq!(lists(ListMode::Open), BrowserLists::default());
+        let block = lists(ListMode::BlockListed);
+        assert_eq!((&block.block, &block.allow), (&entries, &vec![]));
+        let only = lists(ListMode::OnlyListed);
+        assert_eq!((&only.block, &only.allow), (&vec!["*".to_owned()], &entries));
+        let all = lists(ListMode::BlockAll);
+        assert_eq!((&all.block, &all.allow), (&vec!["*".to_owned()], &vec![]));
+    }
+
+    #[test]
+    fn entries_that_do_not_fit_are_counted() {
+        let patterns: Vec<_> = (0..1003).map(|n| site(&format!("site{n}.test"))).collect();
+        let mut policy = SitePolicy { patterns, ..policy(ListMode::BlockListed, &[]) };
+        let lists = policy.browser_lists();
+        assert_eq!((lists.block.len(), lists.allow.len(), lists.dropped), (1000, 0, 3));
+
+        policy.mode = ListMode::OnlyListed;
+        policy.on_block = OnBlock::Redirect("https://school.example/".to_owned());
+        let lists = policy.browser_lists();
+        assert_eq!((lists.block.len(), lists.allow.len(), lists.dropped), (1, 1000, 4));
+        assert_eq!(lists.allow[0], "school.example");
+
+        policy.mode = ListMode::BlockAll;
+        assert_eq!(policy.browser_lists().dropped, 0);
+    }
 }
