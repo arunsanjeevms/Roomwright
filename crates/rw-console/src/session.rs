@@ -176,3 +176,109 @@ impl Session {
         shared.log.write(Timestamp::now(), record);
     }
 }
+
+/// Checks who connected and serves them until the connection ends. Returns
+/// whether the PC was accepted. `proven` runs once it has been.
+pub(crate) async fn serve(
+    shared: &Arc<Shared>,
+    secured: Secured<TcpStream>,
+    address: Option<String>,
+    proven: impl FnOnce(),
+) -> bool {
+    let (key, binding) = (secured.peer(), *secured.binding());
+    let (sender, mut receiver) = rw_link::start(secured, LinkOptions::default());
+
+    let first = timeout(HELLO_LIMIT, receiver.recv()).await.ok().flatten();
+    let Some(ToConsole::Hello(hello)) = first.and_then(|(_, bytes)| decode(&bytes).ok()) else {
+        sender.close();
+        return false;
+    };
+    let known = shared.settings().pc(&key).is_some();
+    let admitted = known
+        || hello.enrolment_proof.is_some_and(|proof| {
+            shared.settings().admits(&binding, &key, &proof, Timestamp::now())
+        });
+    if !admitted {
+        tracing::warn!(pc = %hello.name, "refused a PC that isn't enrolled");
+        shared.emit(ConsoleEvent::Refused { name: hello.name });
+        sender.close();
+        return false;
+    }
+    // Save the PC before greeting it: the greeting makes it delete its token.
+    if let Err(error) = shared.remember(key, &hello.name, address) {
+        tracing::error!(%error, "the PC could not be saved");
+        sender.close();
+        return false;
+    }
+    proven();
+
+    let greeting = Hello::new(shared.settings().display_name.clone(), Capabilities::default());
+    let compatible = agree_version(hello.min_protocol, hello.max_protocol).is_some();
+    let greeted = match encode(&ToStudent::Hello(greeting)) {
+        Ok(bytes) => sender.send(Channel::Control, bytes).await.is_ok(),
+        Err(_) => false,
+    };
+    if !compatible {
+        tracing::warn!(pc = %hello.name, version = %hello.app_version, "incompatible version");
+        shared.emit(ConsoleEvent::Link { pc: key, state: LinkState::Incompatible });
+        // The PC hangs up when it reads our version. This is only a safety net.
+        let _ = timeout(HELLO_LIMIT, sender.closed()).await;
+        sender.close();
+        shared.keep_dialling(key);
+        return false;
+    }
+    if !greeted {
+        shared.keep_dialling(key);
+        return false;
+    }
+
+    let session = Session::new(hello.name, sender);
+    if !shared.register(key, &session) {
+        session.close();
+        return false;
+    }
+    shared.emit(ConsoleEvent::Link { pc: key, state: LinkState::Online });
+    // Only now, or it would open a second connection next to this one.
+    shared.keep_dialling(key);
+    shared.ask_for_wall(&key, false);
+    shared.ask_for_hold(&key, false);
+
+    while let Some((_, bytes)) = receiver.recv().await {
+        match decode(&bytes) {
+            Ok(ToConsole::Reply { id, result }) => {
+                if let Some(waiting) = session.pending().remove(&id) {
+                    let _ = waiting.send(result);
+                }
+            }
+            Ok(ToConsole::Media(packet)) => (shared.media)(key, packet),
+            Ok(ToConsole::Event(StudentEvent::Status(status))) => {
+                shared.emit(ConsoleEvent::Status { pc: key, status });
+            }
+            Ok(ToConsole::Event(StudentEvent::HandRaised(raised))) => {
+                shared.emit(ConsoleEvent::Hand { pc: key, raised });
+            }
+            Ok(ToConsole::Event(StudentEvent::Closed(id))) => {
+                shared.emit(ConsoleEvent::Closed { pc: key, id });
+            }
+            Ok(ToConsole::Event(StudentEvent::Answered { id, answer })) => {
+                shared.emit(ConsoleEvent::Answered { pc: key, id, answer });
+            }
+            Ok(ToConsole::Hello(_) | ToConsole::Pong(_)) => {}
+            Err(error) => tracing::warn!(%error, "ignored a message that could not be read"),
+        }
+    }
+
+    // A newer connection from the same PC may already have taken over.
+    let was_current = {
+        let mut sessions = shared.sessions();
+        let current = sessions.get(&key).is_some_and(|s| s.id == session.id);
+        if current {
+            sessions.remove(&key);
+        }
+        current
+    };
+    if was_current {
+        shared.emit(ConsoleEvent::Link { pc: key, state: LinkState::Offline });
+    }
+    true
+}
