@@ -193,3 +193,72 @@ export component IconButton {
 
     Tooltip { text: @markdown("\{root.label}"); }
 }
+
+// One row in a list of things you can do.
+export component ActionRow {
+    in property <string> text;
+    in property <string> note;
+    in property <image> icon;
+    in property <color> tint: Theme.blue;
+    in property <bool> enabled: true;
+    in property <bool> active;
+    callback clicked;
+    forward-focus: press;
+
+    min-height: 38px;
+    vertical-stretch: 0;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-description: root.note;
+    accessible-enabled: root.enabled;
+    accessible-checked: root.active;
+    accessible-action-default => { press.clicked(); }
+
+    Rectangle {
+        border-radius: Theme.corner;
+        background: root.active ? Theme.blue-wash
+            : !root.enabled ? transparent
+            : press.pressed ? Theme.frame
+            : press.hovered ? Theme.sunken : transparent;
+        animate background { duration: Theme.quick; }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 12px;
+        cross-axis-alignment: center;
+
+        Glyph {
+            source: root.icon;
+            size: 20px;
+            colorize: root.enabled ? root.tint : Theme.edge;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+
+            Words {
+                text: root.text;
+                color: root.enabled ? Theme.ink : Theme.soft;
+                font-weight: 500;
+                overflow: elide;
+            }
+
+            if root.note != "": Fine {
+                text: root.note;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    press := Pressable {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+
+    if press.focused: FocusRing { }
+}
