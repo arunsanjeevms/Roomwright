@@ -35,3 +35,49 @@ pub struct FoundPc {
     pub name: String,
     pub address: SocketAddr,
 }
+
+/// Answers questions from consoles that `knows` accepts, until dropped.
+pub async fn answer(
+    socket: UdpSocket,
+    name: String,
+    port: u16,
+    knows: impl Fn(&PublicKey) -> bool,
+) {
+    let mut end = name.len().min(LONGEST_NAME);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut buffer = [0; QUESTION_LEN + 1];
+    loop {
+        let (length, from) = match socket.recv_from(&mut buffer).await {
+            Ok(received) => received,
+            // Windows reports here that an earlier answer could not be delivered.
+            Err(error) if error.kind() == io::ErrorKind::ConnectionReset => continue,
+            Err(error) => {
+                tracing::warn!(%error, "this PC can't be found by searching right now");
+                sleep(Duration::from_secs(5)).await;
+                continue;
+            }
+        };
+        let Some((nonce, console)) = read_question(&buffer[..length]) else {
+            continue;
+        };
+        if !knows(&console) {
+            continue;
+        }
+        let mut reply = Vec::with_capacity(QUESTION_LEN);
+        reply.extend_from_slice(ANSWER);
+        reply.extend_from_slice(&nonce);
+        reply.extend_from_slice(&port.to_be_bytes());
+        reply.extend_from_slice(&name.as_bytes()[..end]);
+        let _ = socket.send_to(&reply, from).await;
+        sleep(PAUSE_BETWEEN_ANSWERS).await;
+    }
+}
+
+fn read_question(bytes: &[u8]) -> Option<([u8; 16], PublicKey)> {
+    let rest = bytes.strip_prefix(QUESTION).filter(|_| bytes.len() == QUESTION_LEN)?;
+    let (nonce, rest) = rest.split_first_chunk::<16>()?;
+    let (key, _) = rest.split_first_chunk::<32>()?;
+    Some((*nonce, PublicKey(*key)))
+}
