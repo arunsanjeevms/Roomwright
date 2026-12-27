@@ -1,0 +1,52 @@
+// The strip at the top of the screen while a teacher is doing something with
+// this PC in particular. There is no way to close it.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Glyph } from "@rw/controls.slint";
+
+export enum BannerKind { looking, control, locked }
+
+export component BannerWindow inherits Window {
+    in property <string> text;
+    in property <BannerKind> kind;
+
+    title: @tr("Roomwright");
+    icon: Icons.mark;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+    width: strip.preferred-width;
+    height: 38px;
+
+    property <color> marker: root.kind == BannerKind.looking ? Theme.blue
+        : root.kind == BannerKind.control ? Theme.orange : Theme.red;
+
+    strip := HorizontalLayout {
+        Rectangle {
+            background: root.marker;
+            border-bottom-left-radius: 10px;
+            border-bottom-right-radius: 10px;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 20px;
+                spacing: 10px;
+                cross-axis-alignment: center;
+                Glyph {
+                    source: root.kind == BannerKind.looking ? Icons.look
+                        : root.kind == BannerKind.control ? Icons.help : Icons.protected;
+                    colorize: Theme.on-marker;
+                }
+                Words {
+                    text: root.text;
+                    color: Theme.on-marker;
+                    font-weight: 600;
+                    accessible-role: AccessibleRole.text;
+                }
+            }
+        }
+    }
+}
