@@ -2,15 +2,20 @@
 //! never looks at the real screen.
 
 use std::{
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
 use rw_media::{CaptureError, ScreenSource, TestPattern};
 use rw_proto::{InputEvent, KeyStep, MonitorChoice, StudentStatus};
-use tokio::sync::watch;
 
 use crate::{Platform, Scene, Watching};
+
+/// How many of the last scenes it remembers.
+const MEMORY: usize = 50;
 
 /// What would have reached the PC's keyboard and mouse.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,8 +29,10 @@ pub struct SimulatedPc {
     size: (u32, u32),
     pace: Duration,
     status: Mutex<StudentStatus>,
-    scene: watch::Sender<Scene>,
-    locked: watch::Sender<bool>,
+    scene: Mutex<Scene>,
+    /// What it has shown, oldest first.
+    shown: Mutex<Vec<Scene>>,
+    locked: AtomicBool,
     pressed: Mutex<Vec<Pressed>>,
     clipboard: Mutex<String>,
 }
@@ -45,8 +52,9 @@ impl SimulatedPc {
                 user: Some(format!("student{seed}")),
                 ..StudentStatus::default()
             }),
-            scene: watch::Sender::default(),
-            locked: watch::Sender::default(),
+            scene: Mutex::default(),
+            shown: Mutex::default(),
+            locked: AtomicBool::default(),
             pressed: Mutex::default(),
             clipboard: Mutex::default(),
         }
@@ -58,20 +66,27 @@ impl SimulatedPc {
 
     /// What the student is being told right now about who can see their screen.
     pub fn watching(&self) -> Watching {
-        self.scene.borrow().watching.clone()
+        lock(&self.scene).watching.clone()
     }
 
     /// Everything the student is being shown right now.
     pub fn scene(&self) -> Scene {
-        self.scene.borrow().clone()
+        lock(&self.scene).clone()
     }
 
-    pub fn watch_scene(&self) -> watch::Receiver<Scene> {
-        self.scene.subscribe()
+    /// Whether the student was shown something like this since `forget_shown`, even
+    /// if only for a moment. A connection can be back so soon that looking at
+    /// `scene` now and then misses what was there in between.
+    pub fn has_shown(&self, check: impl Fn(&Scene) -> bool) -> bool {
+        lock(&self.shown).iter().any(check)
+    }
+
+    pub fn forget_shown(&self) {
+        lock(&self.shown).clear();
     }
 
     pub fn is_locked(&self) -> bool {
-        *self.locked.borrow()
+        self.locked.load(Ordering::Relaxed)
     }
 
     /// What the teacher typed and clicked so far.
@@ -91,11 +106,16 @@ impl Platform for SimulatedPc {
     }
 
     fn show(&self, scene: &Scene) {
-        self.scene.send_replace(scene.clone());
+        *lock(&self.scene) = scene.clone();
+        let mut shown = lock(&self.shown);
+        if shown.len() == MEMORY {
+            shown.remove(0);
+        }
+        shown.push(scene.clone());
     }
 
     fn lock_input(&self, locked: bool) -> Result<(), String> {
-        self.locked.send_replace(locked);
+        self.locked.store(locked, Ordering::Relaxed);
         Ok(())
     }
 
