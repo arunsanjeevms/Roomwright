@@ -161,4 +161,46 @@ mod tests {
         let shape = Shape::read(&info, &data).unwrap();
         assert_eq!(drawn(&shape), [[1, 2, 3, 255], [155, 105, 55, 255], GREY, GREY]);
     }
+
+    #[test]
+    fn a_monochrome_pointer_knows_four_effects() {
+        // Keep then flip: black, white, untouched, inverted.
+        let data = [0b0011_0000, 0, 0b0101_0000, 0];
+        let info = info(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME, 4, 2, 2);
+        let shape = Shape::read(&info, &data).unwrap();
+        assert_eq!(drawn(&shape), [[0, 0, 0, 255], [255; 4], GREY, [155, 105, 55, 255]]);
+    }
+
+    #[test]
+    fn a_pointer_may_stick_out_on_every_side() {
+        let shape = Shape { width: 3, height: 3, pixels: vec![[1, 1, 1, 255]; 9], inverts: false };
+        for (at, covered) in [
+            ((-1, -1), 4),
+            ((0, 0), 9),
+            ((3, 3), 4),
+            ((4, 0), 3),
+            ((-3, 0), 0),
+            ((5, 5), 0),
+            ((i32::MIN, i32::MAX), 0),
+            ((i32::MAX, i32::MIN), 0),
+        ] {
+            let mut frame = Frame::filled(5, 5, GREY).unwrap();
+            shape.draw(&mut frame, at);
+            let changed = frame.pixels.chunks_exact(4).filter(|p| p[0] == 1).count();
+            assert_eq!(changed, covered, "at {at:?}");
+        }
+    }
+
+    #[test]
+    fn shapes_that_do_not_add_up_are_refused() {
+        let colour = DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR;
+        let monochrome = DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME;
+        let data = [0; 64];
+        assert!(Shape::read(&info(colour, 4, 4, 16), &data).is_some());
+        assert!(Shape::read(&info(colour, 4, 5, 16), &data).is_none());
+        assert!(Shape::read(&info(colour, u32::MAX, u32::MAX, u32::MAX), &data).is_none());
+        assert!(Shape::read(&info(monochrome, 32, 32, 4), &data).is_none());
+        assert!(Shape::read(&info(monochrome, u32::MAX, 2, 0), &data).is_none());
+        assert!(Shape::read(&info(DXGI_OUTDUPL_POINTER_SHAPE_TYPE(3), 1, 1, 4), &data).is_none());
+    }
 }
