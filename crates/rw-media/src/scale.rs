@@ -119,4 +119,57 @@ mod tests {
         assert_eq!(small.size(), (77, 39));
         assert!(small.pixels.chunks_exact(4).all(|p| p == [10, 120, 240, 255]));
     }
+
+    #[test]
+    fn alpha_stays_opaque_around_sharp_edges() {
+        let frame = TestPattern::new(3, 640, 360).frame_at(5);
+        let mut scaler = Scaler::new();
+        let small = scaler.fit(&frame, 211, 211).unwrap();
+        assert!(small.pixels.chunks_exact(4).all(|p| p[3] == 255));
+    }
+
+    #[test]
+    fn buffers_are_reused_when_the_size_stays_the_same() {
+        let pattern = TestPattern::new(1, 640, 360);
+        let mut scaler = Scaler::new();
+        let first = scaler.fit(&pattern.frame_at(0), 160, 90).unwrap().pixels.as_ptr();
+        let second = scaler.fit(&pattern.frame_at(1), 160, 90).unwrap().pixels.as_ptr();
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn a_frame_with_missing_pixels_is_refused() {
+        let broken = Frame { width: 100, height: 100, pixels: vec![0; 10] };
+        assert!(matches!(Scaler::new().fit(&broken, 10, 10), Err(MediaError::BadFrame { .. })));
+    }
+
+    /// Every size, weighted towards the small ones where rounding matters.
+    fn side() -> impl Strategy<Value = u32> {
+        prop_oneof![0u32..20, 1u32..5000, any::<u32>()]
+    }
+
+    proptest! {
+        #[test]
+        fn the_result_always_fits(w in side(), h in side(), mw in side(), mh in side()) {
+            let (width, height) = fit_within(w, h, mw, mh);
+            prop_assert!(width >= 1 && height >= 1);
+            prop_assert!(width <= w.max(1) && height <= h.max(1), "enlarged");
+            prop_assert!(width <= mw.max(1) && height <= mh.max(1), "left the box");
+        }
+
+        #[test]
+        fn the_shape_is_kept(w in 1u32..100_000, h in 1u32..100_000, mw in side(), mh in side()) {
+            let (width, height) = fit_within(w, h, mw, mh);
+            // Each side is within a pixel of what the other side calls for.
+            let scale = (f64::from(width) / f64::from(w), f64::from(height) / f64::from(h));
+            let off = (f64::from(w) * scale.1 - f64::from(width)).abs()
+                .min((f64::from(h) * scale.0 - f64::from(height)).abs());
+            prop_assert!(off <= 1.0, "{w}x{h} became {width}x{height}");
+        }
+
+        #[test]
+        fn nothing_is_shrunk_without_need(w in 1u32..5000, h in 1u32..5000) {
+            prop_assert_eq!(fit_within(w, h, w, h), (w, h));
+        }
+    }
 }
