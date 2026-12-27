@@ -78,3 +78,44 @@ pub struct RuleSet {
     /// When the rules apply. `None` means always.
     pub schedule: Option<WeeklySchedule>,
 }
+
+impl RuleSet {
+    /// Whether these rules change nothing for a student, whatever the time.
+    pub fn is_unrestricted(&self) -> bool {
+        self.restrictions().is_empty()
+    }
+
+    /// Tells the student which rules apply, in short lines. There are none if
+    /// nothing is restricted.
+    ///
+    /// Blocked websites, apps and words are never named. A list of them would
+    /// only give ideas.
+    pub fn summary(&self) -> Vec<String> {
+        let mut lines = self.restrictions();
+        if self.schedule.is_some() && !lines.is_empty() {
+            lines.push("These rules are only on at certain times".to_owned());
+        }
+        lines
+    }
+
+    fn restrictions(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        if self.block_internet {
+            lines.push("The internet is turned off".to_owned());
+        } else {
+            lines.extend(sites_line(&self.sites));
+            if self.sites.has_keywords() {
+                lines.push("Pages with certain words in the title are blocked".to_owned());
+            }
+        }
+        lines.extend(apps_line(&self.apps));
+        lines.extend(device_lines(self.devices));
+        lines.extend(self.sound.and_then(sound_line));
+        lines.extend(self.limit.as_ref().map(limit_line));
+        lines
+    }
+}
+
+fn sites_line(sites: &SitePolicy) -> Option<String> {
+    list_line(sites.mode, Some(sites.listed_sites()), "website")
+}
