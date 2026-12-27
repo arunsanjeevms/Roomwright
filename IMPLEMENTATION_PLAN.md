@@ -57,3 +57,13 @@ small replacement that writes the import libraries itself.
 | 7 | Several teachers, roles, roster import and export, system report, remote command line, Remote Desktop servers | One teacher holds control at a time; roles are enforced on the student PC | |
 | 8 | Voice, student-started cameras, cloud storage, shared database, event feed | Each works end to end with a test service | |
 | 9 | Installer, illustrated guide, long runs, DPI checks, performance, final documents | Install, upgrade and uninstall pass on the second PC; the guide covers every built feature | |
+
+## Technical checks
+
+| Question | Result |
+|---|---|
+| Do Slint, `windows` and `snow` build without a C compiler? | **Yes**, with `tools/dlltool`. Checked 27 December 2026 |
+| Does Slint cover context menus, several windows and off-screen rendering? | **Yes.** The interface tests drive the real windows off-screen |
+| Does capture recover after a UAC or sign-in screen? | Needs the second PC |
+| Do Edge and Chrome obey URL lists on PCs that aren't domain-joined? | Needs the second PC |
+| Is Media Foundation H.264 available and fast enough? | **Yes.** At 1080p a picture takes about 9 ms to encode and 23 ms to decode here. Editions of Windows marked “N” don't have it, so JPEG stays as the fallback |
