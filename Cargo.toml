@@ -22,6 +22,7 @@ rw-console = { path = "crates/rw-console" }
 rw-console-ui = { path = "crates/rw-console-ui" }
 roomwright-console = { path = "apps/console" }
 roomwright-setup = { path = "apps/setup" }
+roomwright-student = { path = "apps/student" }
 
 anyhow = "1.0"
 bytes = { version = "1.12", features = ["serde"] }
