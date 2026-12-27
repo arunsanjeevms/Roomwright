@@ -543,17 +543,21 @@ impl Desk {
                 let text = console.hold.eyes_up.clone()?;
                 Some(EyesUp { from: console.viewer.name.clone(), text })
             }),
-            letters: self
-                .letters
-                .iter()
-                .map(|kept| Received {
-                    from: kept.from.clone(),
-                    letter: kept.letter.clone(),
-                    can_close: self.can_close(kept),
-                })
-                .collect(),
+            letters: self.received(),
             hand_up: self.hand_up,
         }
+    }
+
+    /// The oldest comes first. A message that has to stay goes before all others:
+    /// it may be the reason why nothing else can be clicked.
+    fn received(&self) -> Vec<Received> {
+        let received = self.letters.iter().map(|kept| Received {
+            from: kept.from.clone(),
+            letter: kept.letter.clone(),
+            can_close: self.can_close(kept),
+        });
+        let (staying, others): (Vec<_>, Vec<_>) = received.partition(|letter| !letter.can_close);
+        staying.into_iter().chain(others).collect()
     }
 
     fn publish_status(&self) {
