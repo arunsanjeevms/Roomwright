@@ -94,52 +94,79 @@ export component LookWindow inherits Window {
                 height: 52px;
                 background: Theme.panel;
 
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    padding-left: 4px;
-                    Heading { text: root.student; font-size: 15px; overflow: elide; }
-                    Fine { text: root.note; overflow: elide; }
-                }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 14px;
+                    spacing: 6px;
+                    cross-axis-alignment: center;
 
-                if root.monitors.length > 1: Select {
-                    width: 170px;
-                    label: @tr("Monitor");
-                    options: root.monitors;
-                    current <=> root.monitor;
-                    chosen => { root.options-changed(); }
-                }
+                    IconButton { icon: Icons.chevron-left; label: @tr("Previous student"); enabled: root.has-previous; clicked => { root.previous(); } }
+                    IconButton { icon: Icons.chevron-right; label: @tr("Next student"); enabled: root.has-next; clicked => { root.next(); } }
 
-                Segmented {
-                    label: @tr("Picture detail");
-                    options: [@tr("Light"), @tr("Balanced"), @tr("Sharp")];
-                    current <=> root.sharpness;
-                    chosen => { root.options-changed(); }
-                }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        padding-left: 6px;
+                        Heading { text: root.student; font-size: 15px; overflow: elide; }
+                        Fine { text: root.note; overflow: elide; }
+                    }
 
-                Segmented {
-                    label: @tr("Size");
-                    options: [@tr("Fit"), @tr("Actual size")];
-                    current: root.actual-size ? 1 : 0;
-                    chosen(index) => { root.actual-size = index == 1; }
-                }
+                    IconButton {
+                        icon: Icons.eyes-up;
+                        label: root.eyes-up ? @tr("End eyes up") : @tr("Eyes up");
+                        tint: root.eyes-up ? Theme.red : Theme.ink;
+                        checked: root.eyes-up;
+                        clicked => { root.toggle-eyes-up(); }
+                    }
 
-                PushButton { icon: Icons.snapshot; text: @tr("Save a picture"); enabled: root.has-picture; clicked => { root.save-picture(); } }
+                    IconButton {
+                        icon: root.locked ? Icons.keyboard : Icons.keyboard-locked;
+                        label: root.locked ? @tr("Unlock the student's mouse and keyboard") : @tr("Lock the student's mouse and keyboard");
+                        checked: root.locked;
+                        clicked => { root.toggle-lock(); }
+                    }
+
+                    clipboard-button := IconButton {
+                        icon: Icons.clipboard;
+                        label: @tr("Copied text");
+                        clicked => { clipboard-menu.show({ x: self.absolute-position.x, y: self.absolute-position.y + self.height + 4px }); }
+                    }
+
+                    keys-button := IconButton {
+                        icon: Icons.keyboard;
+                        label: @tr("Press special keys");
+                        clicked => { keys-menu.show({ x: self.absolute-position.x, y: self.absolute-position.y + self.height + 4px }); }
+                    }
+
+                    PushButton {
+                        icon: Icons.pointer;
+                        text: root.helping ? @tr("Give mouse and keyboard back") : @tr("Help with mouse and keyboard");
+                        tone: root.helping ? Tone.plain : Tone.primary;
+                        enabled: root.helping || root.has-picture;
+                        clicked => { root.toggle-help(); }
+                    }
+                }
             }
-        }
 
-        Rule { }
+            Rule { }
 
-        Rectangle {
-            vertical-stretch: 1;
-
-            if root.has-picture && !root.actual-size: Image {
-                x: 12px;
-                y: 12px;
-                width: parent.width - 24px;
-                height: parent.height - 24px;
-                source: root.picture;
-                image-fit: contain;
+            if root.helping: Rectangle {
+                height: 32px;
+                background: Theme.blue-wash;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Glyph { source: Icons.pointer; size: 16px; colorize: Theme.blue; }
+                    Words {
+                        horizontal-stretch: 1;
+                        text: root.share-clipboard
+                            ? @tr("Your mouse and keyboard work on {}'s PC. Copied text goes both ways.", root.student)
+                            : @tr("Your mouse and keyboard work on {}'s PC.", root.student);
+                        overflow: elide;
+                    }
+                }
             }
 
             if root.has-picture && root.actual-size: ScrollView {
