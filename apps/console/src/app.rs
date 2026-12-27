@@ -1096,3 +1096,11 @@ fn action_in_words(name: &str) -> &str {
         other => other,
     }
 }
+
+fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// The stream numbers must differ, or a close-up would replace the board picture.
+const _: () = assert!(matches!((WALL, CLOSE_UP), (StreamId(1), StreamId(2))));
