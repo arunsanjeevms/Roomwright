@@ -129,3 +129,35 @@ pub async fn search(
     let ((), found) = tokio::join!(ask, listen);
     Ok(found)
 }
+
+fn read_answer(bytes: &[u8], nonce: &[u8; 16]) -> Option<(u16, String)> {
+    let rest = bytes.strip_prefix(ANSWER)?.strip_prefix(nonce)?;
+    let (port, name) = rest.split_first_chunk::<2>()?;
+    let name: String = String::from_utf8_lossy(name)
+        .chars()
+        .filter(|letter| !letter.is_control())
+        .take(LONGEST_NAME)
+        .collect();
+    let port = u16::from_be_bytes(*port);
+    (port != 0 && !name.trim().is_empty()).then_some((port, name))
+}
+
+/// Reads "10.0.4.0/24" or "10.0.4.10 - 10.0.4.60". `None` if it is neither, or
+/// covers more than 4096 addresses.
+pub fn parse_range(text: &str) -> Option<Vec<IpAddr>> {
+    let (first, last) = if let Some((address, prefix)) = text.split_once('/') {
+        let address: Ipv4Addr = address.trim().parse().ok()?;
+        let prefix: u32 = prefix.trim().parse().ok().filter(|prefix| *prefix <= 32)?;
+        let hosts = u32::MAX.checked_shr(prefix).unwrap_or(0);
+        let network = u32::from(address) & !hosts;
+        // The outermost two are the network itself and its broadcast address.
+        if hosts > 1 { (network + 1, network + hosts - 1) } else { (network, network + hosts) }
+    } else {
+        let (first, last) = text.split_once('-')?;
+        let number = |text: &str| text.trim().parse::<Ipv4Addr>().ok().map(u32::from);
+        (number(first)?, number(last)?)
+    };
+    let count = last.checked_sub(first)?;
+    (count < MOST_ADDRESSES)
+        .then(|| (first..=last).map(|address| Ipv4Addr::from(address).into()).collect())
+}
