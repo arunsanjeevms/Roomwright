@@ -332,3 +332,30 @@ fn needs_list_puts_the_longest_wait_first() {
     room.apply(&hand(3, false), at("2026-12-27T10:13:00Z"));
     assert_eq!(room.needs(at("2026-12-27T10:13:00Z"), &TimeZone::UTC)[0].title, "LAB-1");
 }
+
+#[test]
+fn details_leave_out_what_is_unknown() {
+    let mut room = room();
+    room.choose_only(key(4));
+    let labels = |room: &Room| {
+        use slint::Model;
+        room.selection().facts.iter().map(|fact| fact.label.to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(labels(&room), ["PC", "Group"]);
+    go_online(&mut room, 4);
+    let monitor =
+        MonitorInfo { name: "1".into(), left: 0, top: 0, width: 1920, height: 1080, primary: true };
+    report(&mut room, 4, StudentStatus { monitors: vec![monitor], ..StudentStatus::default() });
+    assert_eq!(labels(&room), ["PC", "Signed in", "Screens", "Group"]);
+    assert_eq!(room.selection().subtitle, "Connected");
+    room.choose_all();
+    assert_eq!(room.selection().subtitle, "1 of 9 connected");
+}
+
+#[test]
+fn groups_list_their_parents_once() {
+    let groups: Vec<String> = room().groups().iter().map(|group| group.join(" / ")).collect();
+    assert_eq!(groups, ["Year 8", "Year 8 / Set 1", "Year 8 / Set 2"]);
+    assert_eq!(parse_group(" Year 8 /  / Set 2 "), ["Year 8", "Set 2"]);
+    assert!(parse_group("  ").is_empty());
+}
