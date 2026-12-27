@@ -269,3 +269,62 @@ export struct SettingsView {
     quality: int,
     all-monitors: bool,
 }
+
+export component SettingsSheet inherits Sheet {
+    in property <SettingsView> initial;
+    in property <string> problem;
+    callback save(settings: SettingsView);
+    title: @tr("Settings");
+    sheet-width: 560px;
+
+    property <[int]> seconds: [1, 2, 3, 5, 10, 30];
+
+    function pace(value: int) -> int {
+        return value <= 1 ? 0 : value == 2 ? 1 : value == 3 ? 2 : value <= 5 ? 3 : value <= 10 ? 4 : 5;
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        Field {
+            horizontal-stretch: 1;
+            title: @tr("Your name");
+            note: @tr("Students see it whenever you can see their screen.");
+            display-name := TextField { label: parent.title; text: root.initial.display-name; }
+        }
+
+        Field {
+            horizontal-stretch: 1;
+            title: @tr("School");
+            school := TextField { label: parent.title; text: root.initial.school; }
+        }
+    }
+
+    Rule { }
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        Field {
+            horizontal-stretch: 1;
+            title: @tr("New picture every");
+            note: @tr("Longer gaps use less of the network.");
+            pace := Select {
+                label: parent.title;
+                options: [@tr("Second"), @tr("2 seconds"), @tr("3 seconds"), @tr("5 seconds"), @tr("10 seconds"), @tr("30 seconds")];
+                current: root.pace(root.initial.picture-seconds);
+            }
+        }
+
+        Field {
+            horizontal-stretch: 1;
+            title: @tr("Picture quality");
+            HorizontalLayout {
+                spacing: 10px;
+                cross-axis-alignment: center;
+                quality := SliderBar { horizontal-stretch: 1; label: @tr("Picture quality"); minimum: 20; maximum: 95; step: 5; value: root.initial.quality; }
+                Words { width: 36px; horizontal-alignment: right; text: quality.value + "%"; }
+            }
+        }
+    }
+}
