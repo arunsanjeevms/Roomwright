@@ -88,7 +88,10 @@ needs, and puts it on the path of that one shell.
 
 ### Try it on one PC
 
-Start the console with a folder of its own, so that nothing else is touched:
+`target/debug/roomwright-console.exe --practice` opens the practice class.
+
+To try the real student program as well, start the console with a folder of its own,
+so that nothing else is touched:
 
 ```bash
 target/debug/roomwright-console.exe --folder try/console
