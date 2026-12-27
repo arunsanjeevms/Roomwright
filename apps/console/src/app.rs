@@ -919,4 +919,49 @@ impl App {
             self.not_saved(&error);
         }
     }
+
+    fn not_saved(&self, error: &dyn std::fmt::Display) {
+        self.tell(
+            "Your change could not be saved",
+            &format!("It works for now, but will be gone after a restart. The reason: {error}."),
+        );
+    }
+
+    /// Remembers how the board looks for next time.
+    pub fn remember_view(&self) {
+        let window = &self.window;
+        let (grid, tile, side_panel) =
+            (window.get_grid(), window.get_tile(), window.get_side_panel());
+        let view = self.console.settings().view;
+        if (view.grid, view.tile, view.side_panel) != (grid, tile, side_panel) {
+            self.change_settings(|settings| {
+                settings.view.grid = grid;
+                settings.view.tile = tile;
+                settings.view.side_panel = side_panel;
+            });
+        }
+    }
+
+    fn apply_colours(&self, colours: Colours) {
+        Theme::get(&self.window).invoke_choose(scheme(colours));
+        if let Some(look) = &*self.look.borrow() {
+            Theme::get(&look.window()).invoke_choose(scheme(colours));
+        }
+    }
+
+    fn toast(&self, text: &str) {
+        self.window.set_toast(text.into());
+        let window = self.window.as_weak();
+        self.toast_timer.start(TimerMode::SingleShot, TOAST_TIME, move || {
+            if let Some(window) = window.upgrade() {
+                window.set_toast(SharedString::new());
+            }
+        });
+    }
+
+    fn tell(&self, title: &str, text: &str) {
+        self.window.set_message_title(title.into());
+        self.window.set_message(text.into());
+        self.window.set_sheet(SheetKind::Message);
+    }
 }
