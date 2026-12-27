@@ -40,3 +40,41 @@ impl Percent {
         self.0
     }
 }
+
+impl TryFrom<u8> for Percent {
+    type Error = OutOfRange;
+
+    fn try_from(percent: u8) -> Result<Self, OutOfRange> {
+        Self::new(percent)
+    }
+}
+
+impl From<Percent> for u8 {
+    fn from(percent: Percent) -> Self {
+        percent.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoundRule {
+    pub muted: bool,
+    /// `None` leaves the volume to the student.
+    pub volume_percent: Option<Percent>,
+}
+
+/// A complete set of rules for a PC. The default one restricts nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RuleSet {
+    pub id: u64,
+    pub name: String,
+    pub block_internet: bool,
+    pub apps: AppPolicy,
+    pub sites: SitePolicy,
+    pub devices: DeviceRules,
+    pub sound: Option<SoundRule>,
+    pub limit: Option<DailyLimit>,
+    /// When the rules apply. `None` means always.
+    pub schedule: Option<WeeklySchedule>,
+}
