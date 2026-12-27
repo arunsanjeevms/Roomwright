@@ -1,10 +1,25 @@
-// One student's screen, large.
+// One student's screen, large, and helping with their mouse and keyboard.
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
-import { Words, Fine, Heading, Glyph, Rule, IconButton, PushButton, Segmented, Select } from "@rw/controls.slint";
+import { Words, Fine, Heading, Glyph, Rule, IconButton, PushButton, Tone, Segmented, Select } from "@rw/controls.slint";
 import { DeskState, States } from "types.slint";
+
+// Lies over the picture. What the pointer does here happens on the student's PC.
+component Hands inherits TouchArea {
+    in property <bool> helping;
+    callback pointer(kind: PointerEventKind, button: PointerEventButton, x: float, y: float);
+    callback wheel(dx: float, dy: float);
+    enabled: root.helping;
+    pointer-event(event) => {
+        root.pointer(event.kind, event.button, self.mouse-x / self.width, self.mouse-y / self.height);
+    }
+    scroll-event(event) => {
+        root.wheel(event.delta-x / 1px, event.delta-y / 1px);
+        return accept;
+    }
+}
 
 export component LookWindow inherits Window {
     in property <string> student;
@@ -18,16 +33,35 @@ export component LookWindow inherits Window {
     in property <bool> has-previous;
     in property <bool> has-next;
     in-out property <bool> actual-size;
+    // The teacher has this student's mouse and keyboard.
+    in property <bool> helping;
+    in property <bool> locked;
+    in property <bool> eyes-up;
+    in-out property <bool> share-clipboard;
+    in property <[string]> sequences;
+    in property <string> toast;
     callback previous;
     callback next;
     callback options-changed;
     callback save-picture;
+    callback toggle-help;
+    callback toggle-lock;
+    callback toggle-eyes-up;
+    callback press-keys(keys: string);
+    callback press-sequence(index: int);
+    callback send-clipboard;
+    callback fetch-clipboard;
+    // Where the pointer is on the student's screen, from 0 to 1.
+    callback pointer(kind: PointerEventKind, button: PointerEventButton, x: float, y: float);
+    callback wheel(dx: float, dy: float);
+    callback key(text: string, down: bool, control: bool, alt: bool, windows: bool);
+    callback let-go;
 
     title: root.student + " – Roomwright";
     icon: Icons.mark;
     preferred-width: 1120px;
     preferred-height: 760px;
-    min-width: 640px;
+    min-width: 720px;
     min-height: 420px;
     background: Theme.sunken;
     default-font-family: Theme.font;
@@ -35,10 +69,9 @@ export component LookWindow inherits Window {
 
     property <bool> has-picture: root.picture.width > 0 && root.state == DeskState.live;
 
-    VerticalLayout {
-        Rectangle {
-            height: 52px;
-            background: Theme.panel;
+    public function focus-screen() {
+        keys.focus();
+    }
 
             HorizontalLayout {
                 padding-left: 10px;
