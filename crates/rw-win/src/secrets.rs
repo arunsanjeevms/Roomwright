@@ -127,3 +127,41 @@ impl SecretFile {
         SecretFileError::File { path: self.path.clone(), source }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_secret_file_is_kept_and_a_damaged_one_is_not_replaced() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("keys").join("console.rwkey");
+        let file = SecretFile::new(&path, "test key", Scope::User);
+        assert!(file.load().unwrap().is_none());
+        file.create(b"a private key").unwrap();
+        assert_eq!(file.load().unwrap().unwrap().as_slice(), b"a private key");
+        assert!(file.create(b"another").is_err(), "an existing key must survive");
+
+        fs::write(&path, b"damaged").unwrap();
+        assert!(matches!(file.load(), Err(SecretFileError::Unreadable { .. })));
+    }
+
+    #[test]
+    fn secrets_round_trip_in_both_scopes() {
+        for scope in [Scope::User, Scope::Machine] {
+            let sealed = protect(b"a private key", "test key", scope).unwrap();
+            assert!(!sealed.windows(9).any(|w| w == b"a private"));
+            assert_eq!(unprotect(&sealed, "test key").unwrap().as_slice(), b"a private key");
+        }
+    }
+
+    #[test]
+    fn the_wrong_purpose_or_damaged_data_is_refused() {
+        let mut sealed = protect(b"a private key", "test key", Scope::User).unwrap();
+        assert!(unprotect(&sealed, "another key").is_err());
+        let middle = sealed.len() / 2;
+        sealed[middle] ^= 1;
+        assert!(unprotect(&sealed, "test key").is_err());
+        assert!(unprotect(b"", "test key").is_err());
+    }
+}
