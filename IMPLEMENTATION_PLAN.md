@@ -3,3 +3,21 @@
 Read this first when picking the work up again. It records what was agreed, where
 things stand, and what was learned on the way. Features and their status are in
 [FEATURE_PARITY.md](FEATURE_PARITY.md).
+
+## What was agreed
+
+- **Product:** Roomwright, an original classroom-management suite for Windows. It
+  covers the jobs comparable products do, with its own name, design, icons and
+  wording. Nothing is copied from another product's interface, text or artwork.
+- **Result:** one installer, `RoomwrightSetup.exe`, for both the teacher console
+  and the student client, with a silent mode.
+- **Guide:** an illustrated user guide that covers every feature: what it is for,
+  how to use it, and a screenshot. Screenshots come from the real app with made-up
+  students and simulated screens. The installer includes the guide, and the Help
+  menu opens it.
+- **Layout:** the console is built around a seating plan.
+- **Reach:** one school's LAN, subnets and VPN. No internet relay.
+- **Reference:** public documentation only. Other products' installers and archives
+  are never opened, taken apart or committed.
+- **Licence:** GPL-3.0-or-later. Anyone who passes on a changed version has to
+  share its source, which also makes a hidden variant harder to keep hidden.
