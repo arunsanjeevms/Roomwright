@@ -37,3 +37,54 @@ impl ListMode {
         }
     }
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Verdict {
+    Allowed,
+    Blocked(BlockReason),
+}
+
+impl Verdict {
+    pub fn is_allowed(&self) -> bool {
+        matches!(self, Verdict::Allowed)
+    }
+}
+
+/// Why something is blocked, for the teacher's screen and the log.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BlockReason {
+    /// This entry in the list matched.
+    Pattern(String),
+    /// This keyword is in the page's title.
+    Keyword(String),
+    /// Nothing in the list allows it, or nothing is allowed at all.
+    Mode(ListMode),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PatternError {
+    #[error("type the name of a program, such as game.exe")]
+    Empty,
+    #[error("this matches every program; to block them all, change the mode instead")]
+    TooBroad,
+    #[error("the name of a program can't contain {0:?}")]
+    BadCharacter(char),
+    #[error(r"start a folder with its drive, as in C:\Games, or with *\ for any drive")]
+    NotAFullPath,
+}
+
+/// One entry in a list of apps.
+///
+/// - `game.exe`, or just `game`, is a program with that name in any folder.
+/// - `game*.exe` uses `*` for any run of characters and `?` for exactly one.
+/// - `C:\Games` or `C:\Games\*` is everything in that folder and the folders
+///   inside it. `*\Games` is the same on any drive.
+///
+/// Capitals make no difference. In a list of the only apps allowed, prefer a
+/// folder that students can't write to: a name alone also fits any program they
+/// give that name.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct AppPattern(String);
