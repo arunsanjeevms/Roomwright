@@ -49,3 +49,62 @@ async fn a_lock_ends_when_the_console_goes_away() {
     assert!(began.elapsed() < Duration::from_secs(3));
     assert_eq!(student.pc.scene().locked_by, None);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hold_comes_back_after_a_dropout_and_a_release_does_not() {
+    let (teacher, student, key) = connected(Role::Teacher).await;
+    let eyes_up = Hold { lock_input: true, eyes_up: Some("Look at the board, please".into()) };
+    teacher.handle.set_hold(&key, eyes_up);
+    eventually("the screen is covered", || student.pc.scene().eyes_up.is_some()).await;
+    let cover = student.pc.scene().eyes_up.unwrap();
+    assert_eq!(
+        (cover.from.as_str(), cover.text.as_str()),
+        ("Ms Okonkwo", "Look at the board, please")
+    );
+
+    let mut scenes = student.pc.watch_scene();
+    teacher.handle.reconnect();
+    scenes.wait_for(|scene| scene.eyes_up.is_none()).await.unwrap();
+    eventually("the cover is back", || student.pc.scene().eyes_up.is_some()).await;
+    assert!(student.pc.is_locked());
+
+    teacher.handle.set_hold(&key, Hold::default());
+    eventually("everything is released", || !student.pc.is_locked()).await;
+    teacher.handle.reconnect();
+    student.sees("the console is back", |w| w.connected.len() == 1).await;
+    assert!(!student.pc.is_locked() && student.pc.scene().eyes_up.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_teacher_at_a_time_has_the_mouse() {
+    let first = Teacher::start_as("Ms Okonkwo", None).await;
+    let second = Teacher::start_as("Mr Lind", None).await;
+    let files = [&first, &second].map(|teacher| teacher.enrolment(Role::Teacher).into());
+    let student = Student::start(3, files.to_vec()).await;
+    let key = student.node.public_key();
+    for teacher in [&first, &second] {
+        teacher.handle.add_by_address(student.address()).await.unwrap();
+    }
+    let take = || Command::Help(HelpCommand::TakeControl(MonitorChoice::Primary));
+    let click = InputEvent::Move { x: 1, y: 2 };
+
+    // Without control, input goes nowhere.
+    first.handle.send_input(&key, click);
+    assert_eq!(first.handle.request(&key, take()).await, Ok(Reply::Done));
+    assert!(student.pc.pressed().is_empty());
+    student.sees("who has control", |w| w.control.as_deref() == Some("Ms Okonkwo")).await;
+
+    let refused = second.handle.request(&key, take()).await.unwrap_err();
+    assert_eq!(refused.to_string(), "Ms Okonkwo is controlling this PC");
+    second.handle.send_input(&key, InputEvent::Move { x: 9, y: 9 });
+    first.handle.send_input(&key, click);
+    let arrived = Pressed::Input(click, MonitorChoice::Primary);
+    eventually("the click arrives", || student.pc.pressed() == [arrived.clone()]).await;
+
+    // Held keys are let go when control ends, however it ends.
+    drop(first);
+    let released = Pressed::Input(InputEvent::ReleaseAll, MonitorChoice::Primary);
+    eventually("keys are released", || student.pc.pressed().last() == Some(&released)).await;
+    assert_eq!(second.handle.request(&key, take()).await, Ok(Reply::Done));
+    student.sees("the new holder", |w| w.control.as_deref() == Some("Mr Lind")).await;
+}
