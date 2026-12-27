@@ -37,3 +37,45 @@ impl Default for Scaler {
         Self::new()
     }
 }
+
+impl Scaler {
+    pub fn new() -> Self {
+        // Catmull-Rom keeps small text sharper than bilinear for little more work.
+        let filter = ResizeAlg::Convolution(FilterType::CatmullRom);
+        Self {
+            resizer: Resizer::new(),
+            options: ResizeOptions::new().resize_alg(filter).use_alpha(false),
+            output: Frame { width: 0, height: 0, pixels: Vec::new() },
+        }
+    }
+
+    /// Shrinks `frame` to fit the box. One that already fits comes back as it is.
+    pub fn fit<'a>(
+        &'a mut self,
+        frame: &'a Frame,
+        max_width: u32,
+        max_height: u32,
+    ) -> Result<&'a Frame, MediaError> {
+        frame.check()?;
+        let (width, height) = fit_within(frame.width, frame.height, max_width, max_height);
+        if (width, height) == frame.size() {
+            return Ok(frame);
+        }
+        self.resize(frame, width, height)?;
+        Ok(&self.output)
+    }
+
+    fn resize(&mut self, frame: &Frame, width: u32, height: u32) -> Result<(), MediaError> {
+        let bytes = byte_len(width, height).ok_or(MediaError::TooLarge { width, height })?;
+        self.output.pixels.resize(bytes, 0);
+        (self.output.width, self.output.height) = (width, height);
+
+        let failed = |error: &dyn std::error::Error| MediaError::Scale(error.to_string());
+        let source = ImageRef::new(frame.width, frame.height, &frame.pixels, PixelType::U8x4)
+            .map_err(|e| failed(&e))?;
+        let mut target =
+            Image::from_slice_u8(width, height, &mut self.output.pixels, PixelType::U8x4)
+                .map_err(|e| failed(&e))?;
+        self.resizer.resize(&source, &mut target, &self.options).map_err(|e| failed(&e))
+    }
+}
