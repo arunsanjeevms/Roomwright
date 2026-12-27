@@ -52,6 +52,8 @@ pub struct ViewOptions {
     pub max_height: u16,
     pub quality: u8,
     pub codec: Codec,
+    /// The picture goes on to other students, and this one is told so.
+    pub for_class: bool,
 }
 
 /// Why a picture is, or isn't, available.
