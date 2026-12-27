@@ -4433,7 +4433,7 @@ dependencies = [
 
 [[package]]
 name = "roomwright-console"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "i-slint-backend-testing",
@@ -4458,7 +4458,7 @@ dependencies = [
 
 [[package]]
 name = "roomwright-setup"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "miniz_oxide 0.9.1",
@@ -4471,7 +4471,7 @@ dependencies = [
 
 [[package]]
 name = "roomwright-student"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4596,7 +4596,7 @@ dependencies = [
 
 [[package]]
 name = "rw-console"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jiff",
  "rw-link",
@@ -4613,7 +4613,7 @@ dependencies = [
 
 [[package]]
 name = "rw-console-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "slint",
  "slint-build",
@@ -4621,7 +4621,7 @@ dependencies = [
 
 [[package]]
 name = "rw-link"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "data-encoding",
@@ -4641,7 +4641,7 @@ dependencies = [
 
 [[package]]
 name = "rw-media"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "fast_image_resize",
@@ -4656,7 +4656,7 @@ dependencies = [
 
 [[package]]
 name = "rw-policy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "percent-encoding",
  "postcard",
@@ -4669,7 +4669,7 @@ dependencies = [
 
 [[package]]
 name = "rw-proto"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "postcard",
@@ -4680,7 +4680,7 @@ dependencies = [
 
 [[package]]
 name = "rw-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jiff",
  "postcard",
@@ -4694,7 +4694,7 @@ dependencies = [
 
 [[package]]
 name = "rw-student"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "jiff",
@@ -4711,7 +4711,7 @@ dependencies = [
 
 [[package]]
 name = "rw-student-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "slint",
  "slint-build",
@@ -4719,7 +4719,7 @@ dependencies = [
 
 [[package]]
 name = "rw-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "png",
  "slint",
@@ -4727,7 +4727,7 @@ dependencies = [
 
 [[package]]
 name = "rw-win"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rw-proto",
  "tempfile",
@@ -6913,7 +6913,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
