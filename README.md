@@ -84,6 +84,8 @@ cargo build
 The `env` script builds a small stand-in for `dlltool`, which Rust's GNU target
 needs, and puts it on the path of that one shell.
 
+`cargo xtask dist` makes the installer, `dist/RoomwrightSetup.exe`.
+
 ### Try it on one PC
 
 Start the console with a folder of its own, so that nothing else is touched:
