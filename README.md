@@ -74,3 +74,13 @@ target/debug/roomwright-student.exe try --folder try/lab-01 --simulate 1 \
 
 Back in the console, add `127.0.0.1:47811` as the address. Give each further
 student its own folder, number, name and port.
+
+## Test it
+
+```bash
+cargo test --workspace                # everything
+cargo xtask e2e --students 30         # one console and 30 student processes
+```
+
+A few tests lock the real keyboard or replace the real clipboard. They are ignored
+unless you ask for them, and belong on a PC you can spare.
