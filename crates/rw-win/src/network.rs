@@ -62,3 +62,62 @@ pub fn local_addresses() -> Result<Vec<LocalAddress>, WinError> {
         }
     }
 }
+
+/// # Safety
+/// `adapter` must be null or start a list that Windows filled in.
+unsafe fn read(mut adapter: *const IP_ADAPTER_ADDRESSES_LH) -> Vec<LocalAddress> {
+    let mut found = Vec::new();
+    // SAFETY: Windows links the records and ends each list with a null pointer.
+    unsafe {
+        while let Some(record) = adapter.as_ref() {
+            adapter = record.Next;
+            if record.IfType == IF_TYPE_SOFTWARE_LOOPBACK || record.OperStatus != IfOperStatusUp {
+                continue;
+            }
+            let hardware = (record.PhysicalAddressLength == 6)
+                .then(|| std::array::from_fn(|i| record.PhysicalAddress[i]));
+            let connection = record.FriendlyName.to_string().unwrap_or_default();
+            let mut unicast = record.FirstUnicastAddress.cast_const();
+            while let Some(entry) = unicast.as_ref() {
+                unicast = entry.Next;
+                let socket = entry.Address.lpSockaddr;
+                if socket.is_null() || (*socket).sa_family != AF_INET {
+                    continue;
+                }
+                let raw = (*socket.cast::<SOCKADDR_IN>()).sin_addr.S_un.S_addr;
+                found.push(LocalAddress {
+                    connection: connection.clone(),
+                    address: Ipv4Addr::from(raw.to_ne_bytes()),
+                    prefix: entry.OnLinkPrefixLength,
+                    hardware,
+                });
+            }
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn broadcast_addresses_cover_the_whole_network() {
+        let broadcast = |address: [u8; 4], prefix| {
+            let address = address.into();
+            LocalAddress { connection: String::new(), address, prefix, hardware: None }.broadcast()
+        };
+        assert_eq!(broadcast([10, 0, 4, 17], 24), Ipv4Addr::new(10, 0, 4, 255));
+        assert_eq!(broadcast([172, 16, 5, 9], 20), Ipv4Addr::new(172, 16, 15, 255));
+        assert_eq!(broadcast([10, 0, 0, 1], 32), Ipv4Addr::new(10, 0, 0, 1));
+        assert_eq!(broadcast([10, 0, 0, 1], 0), Ipv4Addr::BROADCAST);
+    }
+
+    #[test]
+    fn listed_addresses_are_usable() {
+        for local in local_addresses().unwrap() {
+            assert!(!local.address.is_loopback() && !local.address.is_unspecified());
+            assert!(local.prefix <= 32);
+        }
+    }
+}
