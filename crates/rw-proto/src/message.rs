@@ -157,3 +157,51 @@ pub enum Refusal {
     #[error("{0}")]
     Failed(String),
 }
+
+/// What a student PC reports about itself whenever something changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StudentStatus {
+    pub user: Option<String>,
+    pub active_app: Option<String>,
+    pub idle_seconds: u32,
+    pub screen: ScreenState,
+    pub monitors: Vec<MonitorInfo>,
+    /// Whether the student's keyboard and mouse are locked right now, by anyone.
+    pub locked: bool,
+    pub eyes_up: bool,
+    /// Which teacher has the mouse and keyboard.
+    pub controlled_by: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StudentEvent {
+    Status(StudentStatus),
+    HandRaised(bool),
+    /// The student has read a message and closed it.
+    Closed(MessageId),
+    Answered {
+        id: MessageId,
+        answer: Answer,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ToStudent {
+    Hello(Hello),
+    Ping(u64),
+    Request {
+        id: RequestId,
+        command: SealedCommand,
+    },
+    /// Sent without a reply, because input can't wait for a round trip.
+    Input(InputEvent),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ToConsole {
+    Hello(Hello),
+    Pong(u64),
+    Reply { id: RequestId, result: Result<Reply, Refusal> },
+    Event(StudentEvent),
+    Media(MediaPacket),
+}
