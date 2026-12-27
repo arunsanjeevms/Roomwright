@@ -79,3 +79,44 @@ impl fmt::Display for MinuteOfDay {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(from = "Vec<Weekday>", into = "Vec<Weekday>")]
 pub struct DaySet(u8);
+
+impl DaySet {
+    pub const EVERY_DAY: Self = Self(0b111_1111);
+
+    pub fn contains(self, day: Weekday) -> bool {
+        self.0 & bit(day) != 0
+    }
+
+    pub fn insert(&mut self, day: Weekday) {
+        self.0 |= bit(day);
+    }
+
+    pub fn remove(&mut self, day: Weekday) {
+        self.0 &= !bit(day);
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The days in the set, starting from Monday.
+    pub fn iter(self) -> impl Iterator<Item = Weekday> {
+        Weekday::ALL.into_iter().filter(move |&day| self.contains(day))
+    }
+}
+
+fn bit(day: Weekday) -> u8 {
+    1 << day as u8
+}
+
+impl FromIterator<Weekday> for DaySet {
+    fn from_iter<I: IntoIterator<Item = Weekday>>(days: I) -> Self {
+        Self(days.into_iter().fold(0, |set, day| set | bit(day)))
+    }
+}
+
+impl From<Vec<Weekday>> for DaySet {
+    fn from(days: Vec<Weekday>) -> Self {
+        days.into_iter().collect()
+    }
+}
