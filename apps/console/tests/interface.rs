@@ -96,4 +96,49 @@ impl Teacher {
         stage.show(app.window(), WIDTH, HEIGHT, 1.0).unwrap();
         Self { stage, app, console, runtime, folder, save_as, search_targets }
     }
+
+    /// With this many students, already connected and on the board.
+    fn with_class(size: u32) -> (Self, Vec<Student>) {
+        let teacher = Self::new();
+        let students: Vec<Student> = (1..=size).map(|seed| teacher.enrol(seed)).collect();
+        let handle = teacher.handle();
+        for student in &students {
+            let address = student.node.address().to_string();
+            teacher.runtime.block_on(handle.add_by_address(address)).unwrap();
+        }
+        teacher.until("everyone's screen is on the board", || {
+            teacher.desks().len() == students.len()
+                && teacher.desks().iter().all(|desk| desk.state == DeskState::Live)
+        });
+        (teacher, students)
+    }
+
+    fn handle(&self) -> ConsoleHandle {
+        self.console.handle()
+    }
+
+    /// Starts a student PC that has this console's enrolment file.
+    fn enrol(&self, seed: u32) -> Student {
+        self.start_student(seed, self.handle().create_enrolment(Role::Teacher, 1, vec![]).unwrap())
+    }
+
+    fn start_student(&self, seed: u32, file: EnrolmentFile) -> Student {
+        let folder = TempDir::new().unwrap();
+        SettingsFile::new(folder.path().join("student.toml"))
+            .save(&StudentSettings { consoles: vec![file.into()], ..StudentSettings::default() })
+            .unwrap();
+        let pc = Arc::new(SimulatedPc::new(seed));
+        let config = NodeConfig {
+            name: format!("LAB-{seed:02}"),
+            folder: folder.path().into(),
+            listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
+            media: Capabilities::default(),
+            dry_run: true,
+        };
+        let _runtime = self.runtime.enter();
+        let desk = Desk::start(pc.clone());
+        let identity = Identity::generate().unwrap();
+        let node = self.runtime.block_on(Node::start(config, identity, desk)).unwrap();
+        Student { pc, node, folder }
+    }
 }
