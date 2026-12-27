@@ -8,6 +8,7 @@
 mod desk;
 mod enrolled;
 mod node;
+mod player;
 mod remote;
 mod scene;
 mod session;
@@ -17,6 +18,9 @@ mod streams;
 pub use desk::{ConsolePort, Desk, DeskHandle, Platform, Running};
 pub use enrolled::{DEFAULT_PORT, EnrolledConsole, StudentSettings};
 pub use node::{Node, NodeConfig, NodeError};
+pub use player::{AskAgain, Player, Showing};
 pub use remote::{Switchboard, run_agent};
-pub use scene::{EyesUp, Received, Scene, SessionId, StudentAction, Viewer, Watching};
+pub use scene::{
+    EyesUp, Received, Scene, SessionId, SharedScreen, StudentAction, Viewer, Watching,
+};
 pub use simulated::{Pressed, SimulatedPc};
