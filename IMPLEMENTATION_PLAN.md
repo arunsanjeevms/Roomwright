@@ -21,3 +21,12 @@ things stand, and what was learned on the way. Features and their status are in
   are never opened, taken apart or committed.
 - **Licence:** GPL-3.0-or-later. Anyone who passes on a changed version has to
   share its source, which also makes a hidden variant harder to keep hidden.
+
+## Rules for working on this PC
+
+- Disruptive actions (locking input, power, policies, services) run for real only
+  on the second Windows PC, which the owner still has to name. Here they are
+  always dry runs.
+- Never save or view a capture of the real desktop. Use the test pattern.
+- There is no C compiler, so every dependency must be pure Rust.
+- Memory is short. Run at most two heavy builds at once, with a few jobs each.
