@@ -44,3 +44,48 @@ pub struct Guard {
     front: Option<Window>,
     prompt: Option<Window>,
 }
+
+impl Guard {
+    /// Any doubt counts as a yes.
+    pub fn is_protected(&mut self) -> bool {
+        !is_ordinary_desktop_in_use() || is_session_locked() || self.is_prompt_open()
+    }
+
+    /// A policy can move administrator prompts onto the ordinary desktop, where
+    /// they are windows like any other.
+    fn is_prompt_open(&mut self) -> bool {
+        if self.prompt.is_some_and(Window::is_open) {
+            return true;
+        }
+        let front = Window::in_front();
+        if front != self.front {
+            self.front = front;
+            self.prompt = front.filter(|window| is_administrator_prompt(window.process));
+            return self.prompt.is_some();
+        }
+        self.prompt = None;
+        false
+    }
+}
+
+/// While Windows shows a desktop of its own, the ordinary one gets no input.
+fn is_ordinary_desktop_in_use() -> bool {
+    // SAFETY: the calls take no pointers. The handle belongs to the thread, and
+    // must not be closed.
+    let Ok(desktop) = (unsafe { GetThreadDesktop(GetCurrentThreadId()) }) else {
+        return false;
+    };
+    gets_input(desktop)
+        && desktop_name(desktop).is_ok_and(|name| name.eq_ignore_ascii_case(ORDINARY_DESKTOP))
+}
+
+fn gets_input(desktop: HDESK) -> bool {
+    let mut answer = [BOOL(0)];
+    describe_desktop(desktop, UOI_IO, &mut answer).is_ok() && answer[0].as_bool()
+}
+
+fn desktop_name(desktop: HDESK) -> Result<String> {
+    let mut name = [0u16; 64];
+    describe_desktop(desktop, UOI_NAME, &mut name)?;
+    Ok(super::text(&name))
+}
