@@ -205,6 +205,7 @@ pub enum StudentEvent {
         id: MessageId,
         answer: Answer,
     },
+    Share(ShareEvent),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,6 +218,8 @@ pub enum ToStudent {
     },
     /// Sent without a reply, because input can't wait for a round trip.
     Input(InputEvent),
+    /// A picture of a shared screen, on the channel for pictures.
+    Media(MediaPacket),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
