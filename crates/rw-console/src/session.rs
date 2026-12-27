@@ -45,3 +45,11 @@ pub(crate) struct Session {
     next_request: Arc<AtomicU32>,
     wall_logged: Arc<AtomicBool>,
 }
+
+/// A command that is on its way, in the order it was submitted.
+pub(crate) struct Submitted {
+    action: &'static str,
+    logged: bool,
+    id: RequestId,
+    answer: Result<oneshot::Receiver<Result<Reply, Refusal>>, RequestError>,
+}
