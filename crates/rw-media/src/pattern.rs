@@ -32,3 +32,46 @@ pub struct TestPattern {
     seen: HashMap<MonitorChoice, u64>,
     reported_protected: bool,
 }
+
+impl TestPattern {
+    /// Sizes are clamped to between 1 and 16384 pixels.
+    pub fn new(seed: u32, width: u32, height: u32) -> Self {
+        Self {
+            seed,
+            width: width.clamp(1, MAX_SIDE),
+            height: height.clamp(1, MAX_SIDE),
+            clock: Clock { base: 0, running: Some((Instant::now(), DEFAULT_INTERVAL)) },
+            protected: Vec::new(),
+            seen: HashMap::new(),
+            reported_protected: false,
+        }
+    }
+
+    /// Sets the time between animation steps. The default is a quarter second.
+    pub fn with_interval(mut self, interval: Duration) -> Self {
+        self.clock.running = Some((Instant::now(), interval.max(Duration::from_millis(1))));
+        self
+    }
+
+    /// Stops the clock, so only `advance` moves the animation on. Nothing waits
+    /// while the clock is stopped, which keeps tests quick and repeatable.
+    pub fn paused(mut self) -> Self {
+        self.clock = Clock { base: self.clock.step(), running: None };
+        self
+    }
+
+    /// Pretends a sign-in or administrator prompt is showing during these steps.
+    pub fn protected_during(mut self, steps: Range<u64>) -> Self {
+        self.protected.push(steps);
+        self
+    }
+
+    pub fn advance(&mut self, steps: u64) {
+        self.clock.base += steps;
+    }
+
+    /// The step the animation has reached.
+    pub fn step(&self) -> u64 {
+        self.clock.step()
+    }
+}
