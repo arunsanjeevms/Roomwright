@@ -267,4 +267,29 @@ mod tests {
         let log = ActionLog::open(&path).unwrap();
         assert_eq!(names(&log.between(start(), start() + 1.hour(), 1).unwrap()), ["last"]);
     }
+
+    #[test]
+    fn an_empty_or_backwards_range_finds_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let log = ActionLog::open(folder.path().join("actions.redb")).unwrap();
+        assert!(log.between(start(), start(), 10).unwrap().is_empty());
+        assert!(log.between(start() + 1.hour(), start(), 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_log_survives_reopening_and_old_entries_can_be_pruned() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("actions.redb");
+        {
+            let log = ActionLog::open(&path).unwrap();
+            let mut refused = record("old");
+            refused.outcome = Outcome::Refused("needs the Admin role".into());
+            log.append(start(), &refused).unwrap();
+            log.append(start() + 48.hours(), &record("new")).unwrap();
+        }
+        let log = ActionLog::open(&path).unwrap();
+        assert_eq!(log.prune(start() + 24.hours()).unwrap(), 1);
+        assert_eq!(log.prune(start() + 24.hours()).unwrap(), 0);
+        assert_eq!(names(&log.between(start(), start() + 72.hours(), 10).unwrap()), ["new"]);
+    }
 }
