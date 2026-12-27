@@ -91,3 +91,14 @@ pub enum MediaPayload {
     /// No picture, and the reason.
     State(ScreenState),
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaPacket {
+    pub stream: StreamId,
+    /// Goes up by one per packet. A gap tells the receiver that changes were
+    /// skipped and it must ask for a complete picture.
+    pub sequence: u32,
+    pub width: u16,
+    pub height: u16,
+    pub payload: MediaPayload,
+}
