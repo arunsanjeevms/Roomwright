@@ -302,4 +302,40 @@ mod tests {
             ],
         );
     }
+
+    #[test]
+    fn without_the_internet_websites_need_no_line() {
+        let mut rules = sites(ListMode::OnlyListed, &["a.com"]);
+        rules.sites.keywords = vec!["game".to_owned()];
+        assert_eq!(
+            rules.summary(),
+            ["Only 1 website is available", "Pages with certain words in the title are blocked",],
+        );
+        rules.block_internet = true;
+        assert_eq!(rules.summary(), ["The internet is turned off"]);
+    }
+
+    #[test]
+    fn a_schedule_is_mentioned_last() {
+        let mut rules = sound(true, None);
+        rules.schedule = Some(WeeklySchedule::default());
+        assert_eq!(
+            rules.summary(),
+            ["Sound is turned off", "These rules are only on at certain times"],
+        );
+    }
+
+    #[test]
+    fn what_is_blocked_is_never_named() {
+        let mut rules = sites(ListMode::BlockListed, &["secret.com"]);
+        rules.sites.keywords = vec!["secret".to_owned()];
+        rules.apps = apps(ListMode::BlockListed, &["secret.exe"]).apps;
+        assert!(!rules.summary().concat().to_lowercase().contains("secret"));
+    }
+
+    #[test]
+    fn percentages_stop_at_a_hundred() {
+        assert_eq!(Percent::new(100).map(Percent::get), Ok(100));
+        assert_eq!(Percent::new(101), Err(OutOfRange { value: 101, max: 100 }));
+    }
 }
