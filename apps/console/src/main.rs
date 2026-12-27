@@ -95,3 +95,39 @@ fn run() -> anyhow::Result<()> {
     runtime.shutdown_timeout(Duration::from_secs(1));
     Ok(())
 }
+
+/// Usually this user's own folder. `--folder <path>` uses another one, to try
+/// things out without touching the real data.
+fn data_folder() -> anyhow::Result<PathBuf> {
+    let mut arguments = std::env::args_os().skip(1);
+    match arguments.next() {
+        None => Ok(folders::local_app_data()?.join("Roomwright").join("Console")),
+        Some(option) if option == "--folder" => {
+            arguments.next().map(PathBuf::from).context("--folder needs a path")
+        }
+        Some(other) => bail!("the option {} is unknown", other.display()),
+    }
+}
+
+/// This console's key. One that can't be read is never replaced: every student
+/// PC would stop trusting this console.
+fn identity(folder: &Path) -> anyhow::Result<Identity> {
+    let file = SecretFile::new(folder.join("console.rwkey"), "console identity", Scope::User);
+    if let Some(stored) = file.load()? {
+        let private = <[u8; 32]>::try_from(stored.as_slice())
+            .map(Zeroizing::new)
+            .ok()
+            .context("this console's key file has the wrong length")?;
+        return Ok(Identity::from_private(private)?);
+    }
+    let identity = Identity::generate()?;
+    file.create(identity.private_bytes())?;
+    Ok(identity)
+}
+
+fn start_log(folder: &Path) {
+    // Without a log file the console still works.
+    if let Ok(file) = rw_store::open_log(folder, "console") {
+        let _ = tracing_subscriber::fmt().with_ansi(false).with_writer(Mutex::new(file)).try_init();
+    }
+}
