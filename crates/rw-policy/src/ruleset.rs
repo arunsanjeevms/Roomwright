@@ -187,3 +187,67 @@ fn time_in_words(minutes: u32) -> String {
     let parts = [part(minutes / 60, "hour"), part(minutes % 60, "minute")];
     parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sites::{OnBlock, SitePattern};
+
+    fn apps(mode: ListMode, patterns: &[&str]) -> RuleSet {
+        let patterns = patterns.iter().map(|text| AppPattern::parse(text).unwrap()).collect();
+        RuleSet { apps: AppPolicy { mode, patterns }, ..RuleSet::default() }
+    }
+
+    fn sites(mode: ListMode, patterns: &[&str]) -> RuleSet {
+        let patterns = patterns.iter().map(|text| SitePattern::parse(text).unwrap()).collect();
+        let sites = SitePolicy { mode, patterns, ..SitePolicy::default() };
+        RuleSet { sites, ..RuleSet::default() }
+    }
+
+    fn sound(muted: bool, percent: Option<u8>) -> RuleSet {
+        let volume_percent = percent.map(|percent| Percent::new(percent).unwrap());
+        RuleSet { sound: Some(SoundRule { muted, volume_percent }), ..RuleSet::default() }
+    }
+
+    fn limit(minutes: u32, action: LimitAction) -> RuleSet {
+        let limit = DailyLimit {
+            minutes,
+            countdown_secs: 60,
+            warning: None,
+            action,
+            include_admins: false,
+        };
+        RuleSet { limit: Some(limit), ..RuleSet::default() }
+    }
+
+    #[test]
+    fn the_default_restricts_nothing() {
+        let rules = RuleSet::default();
+        assert!(rules.is_unrestricted());
+        assert_eq!(rules.summary(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn settings_without_effect_restrict_nothing() {
+        for rules in [
+            sites(ListMode::Open, &["example.com"]),
+            sites(ListMode::BlockListed, &[]),
+            apps(ListMode::Open, &["game.exe"]),
+            apps(ListMode::BlockListed, &[]),
+            sound(false, None),
+            RuleSet { schedule: Some(WeeklySchedule::default()), ..RuleSet::default() },
+            RuleSet {
+                name: "Free time".to_owned(),
+                sites: SitePolicy {
+                    keywords: vec![" ".to_owned()],
+                    on_block: OnBlock::CloseTab,
+                    ..SitePolicy::default()
+                },
+                ..RuleSet::default()
+            },
+        ] {
+            assert!(rules.is_unrestricted(), "{rules:?}");
+            assert!(rules.summary().is_empty(), "{rules:?}");
+        }
+    }
+}
