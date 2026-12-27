@@ -155,6 +155,9 @@ struct Attached {
 /// dropout doesn't take a question away while someone is writing their answer.
 struct Kept {
     owner: PublicKey,
+    /// The connection it came over. A message stays open only as long as that
+    /// lasts, and the console asks again after a dropout.
+    session: SessionId,
     from: String,
     letter: Letter,
 }
@@ -343,7 +346,7 @@ impl Desk {
                     return Err(Refusal::Unsupported);
                 }
                 let id = letter.id;
-                let kept = Kept { owner, from, letter };
+                let kept = Kept { owner, session, from, letter };
                 if let Some(old) = self.letters.iter_mut().find(|kept| is_it(kept, id)) {
                     *old = kept;
                 } else if self.letters.iter().filter(|kept| kept.owner == owner).count()
@@ -400,14 +403,9 @@ impl Desk {
         }
     }
 
-    fn is_connected(&self, key: PublicKey) -> bool {
-        self.attached.values().any(|console| console.viewer.key == key)
-    }
-
     /// A message can't keep itself open once its teacher has gone.
     fn can_close(&self, kept: &Kept) -> bool {
-        !matches!(kept.letter.kind, LetterKind::Message { keep_open: true, .. })
-            || !self.is_connected(kept.owner)
+        !kept.letter.stays_open() || !self.attached.contains_key(&kept.session)
     }
 
     fn look(&mut self, session: SessionId, command: LookCommand) -> Result<Reply, Refusal> {
@@ -535,7 +533,7 @@ impl Desk {
         };
         let locking_letter = self.letters.iter().find(|kept| {
             matches!(kept.letter.kind, LetterKind::Message { lock_input: true, .. })
-                && self.is_connected(kept.owner)
+                && self.attached.contains_key(&kept.session)
         });
         let locking_console = consoles.iter().find(|(_, console)| console.hold.lock_input);
         Scene {
