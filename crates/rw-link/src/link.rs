@@ -373,4 +373,51 @@ mod tests {
         let outcome = timeout(Duration::from_secs(600), tx.closed()).await;
         assert!(outcome.is_err(), "closed with {outcome:?}");
     }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_link_that_goes_quiet_is_closed_within_the_limit() {
+        let (a, silent) = secure_pair(1024).await;
+        let (tx, _rx) = start(a, LinkOptions::default());
+        let began = tokio::time::Instant::now();
+        assert_eq!(tx.closed().await, CloseReason::Silent);
+        assert!(began.elapsed() <= Duration::from_secs(9), "{:?}", began.elapsed());
+        drop(silent);
+    }
+
+    /// Forwards bytes both ways, flipping one bit once `at` bytes have gone from
+    /// `from` to `to`.
+    async fn tampering_relay(mut from: DuplexStream, mut to: DuplexStream, at: usize) {
+        let (mut seen, mut forward, mut back) = (0, [0u8; 512], [0u8; 512]);
+        loop {
+            tokio::select! {
+                Ok(n) = from.read(&mut forward) => {
+                    if n == 0 { return; }
+                    if (seen..seen + n).contains(&at) {
+                        forward[at - seen] ^= 1;
+                    }
+                    seen += n;
+                    if to.write_all(&forward[..n]).await.is_err() { return; }
+                }
+                Ok(n) = to.read(&mut back) => {
+                    if n == 0 || from.write_all(&back[..n]).await.is_err() { return; }
+                }
+                else => return,
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_single_changed_bit_closes_the_link() {
+        let (teacher, student) = (Identity::generate().unwrap(), Identity::generate().unwrap());
+        let (a, relay_a) = duplex(4096);
+        let (b, relay_b) = duplex(4096);
+        // The handshake sends 34 + 66 bytes this way, so byte 140 is message data.
+        tokio::spawn(tampering_relay(relay_a, relay_b, 140));
+        let (a, b) = tokio::join!(connect(a, &teacher, None), accept(b, &student));
+        let (tx, _keep) = start(a.unwrap(), LinkOptions::default());
+        let (other, mut rx) = start(b.unwrap(), LinkOptions::default());
+        tx.send(Channel::Control, vec![5; 200]).await.unwrap();
+        assert_eq!(rx.recv().await, None);
+        assert_eq!(other.closed().await, CloseReason::Corrupt);
+    }
 }
