@@ -67,3 +67,13 @@ small replacement that writes the import libraries itself.
 | Does capture recover after a UAC or sign-in screen? | Needs the second PC |
 | Do Edge and Chrome obey URL lists on PCs that aren't domain-joined? | Needs the second PC |
 | Is Media Foundation H.264 available and fast enough? | **Yes.** At 1080p a picture takes about 9 ms to encode and 23 ms to decode here. Editions of Windows marked “N” don't have it, so JPEG stays as the fallback |
+
+## Decisions made on the way
+
+- **Finding PCs** uses a small question-and-answer protocol over UDP instead of
+  mDNS. A PC only answers consoles it is enrolled with, so a scan reveals nothing.
+- **The keyboard lock** is a pair of low-level hooks owned by the agent's process.
+  Windows removes them when that process ends, so nothing can leave a PC locked.
+  It doesn't hold while a program with administrator rights is in front.
+- **The service and the agent** talk through two pipes that only the agent
+  inherits, so there is no named endpoint that another program could open.
