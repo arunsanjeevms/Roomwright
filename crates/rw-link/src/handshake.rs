@@ -88,3 +88,49 @@ where
     })
     .await
 }
+
+async fn within_time<T>(
+    handshake: impl Future<Output = Result<T, LinkError>>,
+) -> Result<T, LinkError> {
+    timeout(HANDSHAKE_TIMEOUT, handshake).await.unwrap_or(Err(LinkError::TimedOut))
+}
+
+fn builder(me: &Identity) -> Result<Builder<'_>, LinkError> {
+    let params = PATTERN.parse()?;
+    Ok(Builder::new(params).local_private_key(me.private_bytes())?.prologue(PROLOGUE)?)
+}
+
+fn peer_key(noise: &HandshakeState) -> Option<PublicKey> {
+    noise.get_remote_static()?.try_into().ok().map(PublicKey)
+}
+
+fn finish<S>(stream: S, noise: HandshakeState) -> Result<Secured<S>, LinkError> {
+    let peer = peer_key(&noise).ok_or(snow::Error::Dh)?;
+    let binding = noise.get_handshake_hash().try_into().map_err(|_| snow::Error::Input)?;
+    let transport = noise.into_stateless_transport_mode()?;
+    Ok(Secured { stream, transport, peer, binding })
+}
+
+async fn send<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    noise: &mut HandshakeState,
+) -> Result<(), LinkError> {
+    let mut wire = [0u8; 2 + MAX_MESSAGE];
+    let size = noise.write_message(&[], &mut wire[2..])?;
+    wire[..2].copy_from_slice(&(size as u16).to_be_bytes());
+    stream.write_all(&wire[..2 + size]).await?;
+    stream.flush().await?;
+    Ok(())
+}
+
+async fn receive<S: AsyncRead + Unpin>(
+    stream: &mut S,
+    noise: &mut HandshakeState,
+) -> Result<(), LinkError> {
+    let size = usize::from(stream.read_u16().await?);
+    let mut wire = [0u8; MAX_MESSAGE];
+    let message = wire.get_mut(..size).ok_or(snow::Error::Input)?;
+    stream.read_exact(message).await?;
+    noise.read_message(message, &mut [0u8; MAX_MESSAGE])?;
+    Ok(())
+}
