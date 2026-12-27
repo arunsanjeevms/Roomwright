@@ -239,4 +239,48 @@ mod tests {
         ];
         assert_eq!(boxes(&moved), [(0, 0, 8, 3), (6, 3, 14, 6)]);
     }
+
+    #[test]
+    fn a_change_is_found_in_every_corner_of_an_odd_size() {
+        let old = Frame::filled(75, 70, [9; 4]).unwrap();
+        for (x, y, expected) in [
+            (0, 0, Area { x: 0, y: 0, width: 32, height: 32 }),
+            (74, 0, Area { x: 64, y: 0, width: 11, height: 32 }),
+            (0, 69, Area { x: 0, y: 64, width: 32, height: 6 }),
+            (74, 69, Area { x: 64, y: 64, width: 11, height: 6 }),
+        ] {
+            let mut new = old.clone();
+            new.paste(Area { x, y, width: 1, height: 1 }, &[200; 4]);
+            assert_eq!(changed_areas(&old, &new), [expected]);
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn boxes_cover_every_change_once(
+            columns in 1u32..24,
+            changed in prop::collection::vec(prop::bool::weighted(0.2), 1..400),
+        ) {
+            let rows = (changed.len() as u32).div_ceil(columns);
+            let mut map = ChangeMap { columns, changed };
+            map.changed.resize((columns * rows) as usize, false);
+
+            let mut covered = vec![0u8; map.changed.len()];
+            let boxes = map.boxes();
+            for area in &boxes {
+                prop_assert!(area.right <= columns && area.bottom <= rows);
+                for row in area.rows() {
+                    for column in area.columns() {
+                        covered[(row * columns + column) as usize] += 1;
+                    }
+                }
+            }
+            for (covered, changed) in covered.iter().zip(&map.changed) {
+                prop_assert!(*covered <= 1, "two boxes overlap");
+                prop_assert!(*covered == 1 || !changed, "a change was missed");
+            }
+            let size: u32 = boxes.iter().map(|b| b.size()).sum();
+            prop_assert!(size + CUT_COST * boxes.len() as u32 <= columns * rows + CUT_COST);
+        }
+    }
 }
