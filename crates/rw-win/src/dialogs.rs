@@ -58,3 +58,61 @@ pub fn tell(title: &str, text: &str) {
         )
     };
 }
+
+impl FileDialog {
+    /// Opens the dialog in front of the calling thread's active window. `done`
+    /// runs on the dialog's thread, with `None` if the person cancelled.
+    pub fn show(self, done: impl FnOnce(Result<Option<PathBuf>, WinError>) + Send + 'static) {
+        // SAFETY: takes no arguments. The window is only passed back to Windows.
+        let owner = unsafe { GetActiveWindow() }.0 as isize;
+        thread::spawn(move || done(self.run(owner)));
+    }
+
+    fn run(self, owner: isize) -> Result<Option<PathBuf>, WinError> {
+        let _com = Com::start()?;
+        let class = match self.pick {
+            Pick::Save { .. } => &FileSaveDialog,
+            Pick::Open | Pick::Folder => &FileOpenDialog,
+        };
+        let title = wide(&self.title);
+        let kind = self.kind.as_ref().map(|(label, extension)| {
+            (wide(label), wide(format!("*.{extension}")), wide(extension))
+        });
+        // SAFETY: COM is running on this thread, and every string passed in
+        // outlives the dialog.
+        unsafe {
+            let dialog: IFileDialog = CoCreateInstance(class, None, CLSCTX_INPROC_SERVER)
+                .doing("opening a file dialog")?;
+            let set_up = || -> windows::core::Result<()> {
+                dialog.SetTitle(PCWSTR(title.as_ptr()))?;
+                let mut options = dialog.GetOptions()? | FOS_FORCEFILESYSTEM;
+                if matches!(self.pick, Pick::Folder) {
+                    options |= FOS_PICKFOLDERS;
+                } else if let Some((label, pattern, extension)) = &kind {
+                    let spec = COMDLG_FILTERSPEC {
+                        pszName: PCWSTR(label.as_ptr()),
+                        pszSpec: PCWSTR(pattern.as_ptr()),
+                    };
+                    dialog.SetFileTypes(&[spec])?;
+                    dialog.SetDefaultExtension(PCWSTR(extension.as_ptr()))?;
+                }
+                dialog.SetOptions(options)?;
+                if let Pick::Save { suggested_name } = &self.pick {
+                    let name = wide(suggested_name);
+                    dialog.SetFileName(PCWSTR(name.as_ptr()))?;
+                }
+                Ok(())
+            };
+            set_up().doing("preparing a file dialog")?;
+            match dialog.Show(Some(HWND(owner as *mut _))) {
+                Err(error) if error.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
+                shown => shown.doing("showing a file dialog")?,
+            }
+            let item = dialog.GetResult().doing("reading the chosen file")?;
+            let name = item.GetDisplayName(SIGDN_FILESYSPATH).doing("reading the chosen file")?;
+            let path = PathBuf::from(String::from_utf16_lossy(name.as_wide()));
+            CoTaskMemFree(Some(name.as_ptr().cast()));
+            Ok(Some(path))
+        }
+    }
+}
