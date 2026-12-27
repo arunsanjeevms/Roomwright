@@ -160,4 +160,8 @@ export component AddPcsSheet inherits Sheet {
             PushButton { text: @tr("Add"); clicked => { root.add-address(pc.address); } }
         }
     }
+
+    if root.problem != "": Notice {
+        text: root.problem;
+    }
 }
