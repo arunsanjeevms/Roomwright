@@ -442,3 +442,47 @@ fn desks_get_names_groups_and_places_that_last() {
     assert_eq!((moved.x, moved.y), after);
     teacher.close();
 }
+
+fn place(teacher: &Teacher, name: &str) -> (f32, f32) {
+    let desk = teacher.desks().into_iter().find(|desk| desk.name == name).unwrap();
+    (desk.x, desk.y)
+}
+
+#[test]
+fn a_removed_pc_is_forgotten() {
+    let (teacher, students) = Teacher::with_class(2);
+    teacher.click("LAB-01");
+    teacher.main().key(Key::Delete);
+    assert_eq!(teacher.sheet(), SheetKind::Remove);
+    teacher.click("Keep");
+    assert_eq!(teacher.names().len(), 2);
+    teacher.main().key(Key::Delete);
+    // The side panel has a row with the same first word, so the names differ.
+    teacher.click("Remove");
+    teacher.until("it is gone", || teacher.names() == ["LAB-02"]);
+    teacher.until("the student is told", || students[0].watching() == Watching::default());
+    assert_eq!(students[1].watching().connected, ["Ms Okonkwo"]);
+    teacher.close();
+}
+
+#[test]
+fn settings_are_checked_and_take_effect() {
+    let (teacher, students) = Teacher::with_class(1);
+    let window = teacher.app.window();
+    let open = || teacher.main().holding(Key::Control, |actor| actor.key(","));
+    open();
+    teacher.fill("Your name", " ");
+    teacher.click("Save");
+    assert!(window.get_problem().starts_with("Type your name"));
+    teacher.fill("Your name", "Mr Lind");
+    teacher.main().holding(Key::Control, |actor| actor.key("n"));
+    assert_eq!(teacher.sheet(), SheetKind::Settings, "menus rest while a dialog is open");
+    teacher.click("Dark");
+    teacher.click("Save");
+    assert_eq!(teacher.sheet(), SheetKind::None);
+    teacher
+        .until("the student sees the new name", || students[0].watching().connected == ["Mr Lind"]);
+    let corner = window.window().take_snapshot().unwrap().as_slice()[(700 * 1280 + 100) as usize];
+    assert!(corner.r < 60 && corner.g < 60, "the board is dark now: {corner:?}");
+    teacher.close();
+}
