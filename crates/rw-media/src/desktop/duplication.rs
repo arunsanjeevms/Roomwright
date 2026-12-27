@@ -154,4 +154,14 @@ impl Duplication {
             _ => Ok(()),
         }
     }
+
+    fn read_shape(&self, size: u32) -> Result<Option<Shape>> {
+        let mut data = vec![0u8; size as usize];
+        let mut info = DXGI_OUTDUPL_POINTER_SHAPE_INFO::default();
+        let mut needed = 0;
+        let buffer = data.as_mut_ptr().cast();
+        // SAFETY: a frame is being held, and `buffer` points to `size` bytes.
+        unsafe { self.output.GetFramePointerShape(size, buffer, &mut needed, &mut info)? };
+        Ok(Shape::read(&info, &data))
+    }
 }
