@@ -1,0 +1,850 @@
+// The screens of the made-up PCs in the practice class. Their programs only have
+// to feel real enough to try things out on: a teacher who helps can type, click,
+// scroll and draw in them.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+
+export enum Program { desktop, writer, browser, tables, graphs, draw, code, game }
+
+export struct Dot {
+    x: float,
+    y: float,
+    // Which colour of the palette.
+    tint: int,
+}
+
+struct Launcher {
+    program: Program,
+    name: string,
+    letter: string,
+    tone: color,
+}
+
+struct Month {
+    name: string,
+    rain: int,
+    days: int,
+}
+
+struct Page {
+    title: string,
+    address: string,
+    lead: string,
+    parts: [string],
+    dark: color,
+    light: color,
+    wash: color,
+}
+
+global Made {
+    out property <[Launcher]> programs: [
+        { program: Program.writer, name: @tr("Writer"), letter: "W", tone: #2f6d4f },
+        { program: Program.browser, name: @tr("Browser"), letter: "B", tone: #40516b },
+        { program: Program.tables, name: @tr("Tables"), letter: "T", tone: #7a4a93 },
+        { program: Program.graphs, name: @tr("Graphs"), letter: "G", tone: #1f5f8b },
+        { program: Program.draw, name: @tr("Draw"), letter: "D", tone: #a3473a },
+        { program: Program.code, name: @tr("Code"), letter: "C", tone: #3b4252 },
+        { program: Program.game, name: @tr("Star Hopper"), letter: "S", tone: #4a3da3 },
+    ];
+
+    out property <[Month]> months: [
+        { name: @tr("January"), rain: 78, days: 14 },
+        { name: @tr("February"), rain: 55, days: 11 },
+        { name: @tr("March"), rain: 61, days: 13 },
+        { name: @tr("April"), rain: 44, days: 10 },
+        { name: @tr("May"), rain: 52, days: 11 },
+        { name: @tr("June"), rain: 38, days: 8 },
+        { name: @tr("July"), rain: 31, days: 6 },
+        { name: @tr("August"), rain: 47, days: 9 },
+        { name: @tr("September"), rain: 66, days: 12 },
+        { name: @tr("October"), rain: 89, days: 16 },
+        { name: @tr("November"), rain: 94, days: 17 },
+        { name: @tr("December"), rain: 83, days: 15 },
+    ];
+
+    out property <[Page]> pages: [
+        {
+            title: @tr("Rivers of Europe"),
+            address: "atlas.example/rivers",
+            lead: @tr("From a trickle in the mountains to a mouth as wide as a lake."),
+            parts: [
+                @tr("A river starts small. Snow melts, a spring bubbles up between stones, and gravity does the rest. Every stream that joins makes it wider and slower."),
+                @tr("The Danube passes through ten countries, more than any other river in the world. The Volga is the longest in Europe, with about 3,500 kilometres."),
+                @tr("People have always settled at rivers. They bring water to drink, carry boats, turn mills and leave good soil behind when they flood."),
+                @tr("Today rivers also give electricity. A dam holds the water back and lets it fall through a turbine, which turns a generator."),
+                @tr("Look at your own town on a map. Which river is closest, and which sea does its water reach in the end?"),
+            ],
+            dark: #17594a, light: #3fa088, wash: #d5ebe4,
+        },
+        {
+            title: @tr("Clouds explained"),
+            address: "sky.example/clouds",
+            lead: @tr("Why some float like cotton and others bring a storm."),
+            parts: [
+                @tr("A cloud is water. Tiny drops, so light that the rising air carries them. A cloud the size of a football pitch can weigh as much as several elephants."),
+                @tr("Flat, grey layers often bring long, gentle rain. White heaps with a flat bottom mean fair weather, as long as they don't grow into towers."),
+                @tr("When a tower reaches the cold air ten kilometres up, its top freezes and spreads out like an anvil. Then it is time to go indoors."),
+                @tr("Fog is a cloud as well. It just happens to lie on the ground."),
+                @tr("Try it yourself: put ice on the lid of a jar with warm water, and watch what appears underneath."),
+            ],
+            dark: #7a3b12, light: #dd8a3c, wash: #f8e4cf,
+        },
+        {
+            title: @tr("A dam from the inside"),
+            address: "power.example/dam",
+            lead: @tr("How falling water lights up a street."),
+            parts: [
+                @tr("Behind the wall lies a lake that wasn't there before. The deeper it is, the harder the water presses at the bottom."),
+                @tr("A pipe as thick as a bus leads down to the turbine. The water hits its blades and turns it more than a hundred times a minute."),
+                @tr("The turbine sits on the same axle as a generator. Magnets race past copper wire, and that makes electricity."),
+                @tr("Dams have a price. Fish can't pass, and whole villages had to move. Many now have steps of water for the fish to climb."),
+            ],
+            dark: #1c3f66, light: #4b86bd, wash: #d9e6f2,
+        },
+    ];
+
+    out property <[color]> palette: [#c0392b, #d98324, #e8c33b, #3f8f5b, #2f6fb0, #7a4a93, #ffffff];
+
+    pure public function tone(program: Program) -> color {
+        if (program == Program.writer) { return root.programs[0].tone; }
+        if (program == Program.browser) { return root.programs[1].tone; }
+        if (program == Program.tables) { return root.programs[2].tone; }
+        if (program == Program.graphs) { return root.programs[3].tone; }
+        if (program == Program.draw) { return root.programs[4].tone; }
+        if (program == Program.code) { return root.programs[5].tone; }
+        return root.programs[6].tone;
+    }
+}
+
+// The coloured strip along the top of a program.
+component Caption inherits Rectangle {
+    in property <string> text;
+    in property <color> tone;
+    callback close;
+    x: 0px;
+    y: 0px;
+    width: 100%;
+    height: 38px;
+    background: root.tone;
+
+    Text {
+        x: 18px;
+        height: 100%;
+        vertical-alignment: center;
+        text: root.text;
+        color: white;
+        font-size: 16px;
+    }
+
+    Rectangle {
+        x: parent.width - 48px;
+        width: 48px;
+        background: close-area.has-hover ? #c42b1c : transparent;
+
+        Text {
+            text: "×";
+            color: white;
+            font-size: 24px;
+        }
+
+        close-area := TouchArea { clicked => { root.close(); } }
+    }
+}
+
+// A few buttons, to look like a program.
+component Ribbon inherits Rectangle {
+    in property <int> count: 14;
+    x: 0px;
+    y: 38px;
+    width: 100%;
+    height: 50px;
+    background: #f7f8f9;
+
+    for index in root.count: Rectangle {
+        x: 20px + index * 42px + floor(index / 4) * 16px;
+        width: 28px;
+        height: 28px;
+        border-radius: 5px;
+        background: mod(index, 4) == 0 ? #cbd8d1 : #e2e6e9;
+    }
+}
+
+component WriterApp inherits Rectangle {
+    in property <string> heading;
+    in-out property <string> text <=> input.text;
+    callback close;
+    public function go-to-end() {
+        input.focus();
+        input.set-selection-offsets(1000000, 1000000);
+    }
+    background: #e5e8eb;
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 112px;
+        width: 720px;
+        height: 760px;
+        background: white;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: #00000026;
+        clip: true;
+
+        Text {
+            x: 70px;
+            y: 54px;
+            text: root.heading;
+            color: #1d2a24;
+            font-size: 34px;
+            font-weight: 700;
+        }
+
+        input := TextInput {
+            x: 70px;
+            y: 118px;
+            width: 580px;
+            height: 480px;
+            single-line: false;
+            wrap: word-wrap;
+            color: #2b3330;
+            font-size: 19px;
+            selection-background-color: #2f6d4f;
+            selection-foreground-color: white;
+        }
+    }
+
+    Ribbon { }
+    Caption {
+        text: root.heading + " – " + @tr("Writer");
+        tone: Made.programs[0].tone;
+        close => { root.close(); }
+    }
+}
+
+component BrowserApp inherits Rectangle {
+    in property <int> page;
+    // What a teacher or student typed as an address. Empty for one of the pages.
+    in property <string> visited;
+    in-out property <length> scroll <=> view.content-y;
+    callback close;
+    callback visit(address: string);
+    property <Page> shown: Made.pages[mod(root.page, Made.pages.length)];
+    background: white;
+
+    view := Flickable {
+        y: 88px;
+        width: 100%;
+        height: parent.height - 88px;
+        content-height: root.visited == "" ? 1130px : self.height;
+        mouse-drag-pan-enabled: false;
+
+        if root.visited == "": Rectangle {
+            height: 1130px;
+            background: white;
+
+            Rectangle {
+                y: 0px;
+                height: 220px;
+                background: @linear-gradient(115deg, root.shown.dark 0%, root.shown.light 100%);
+                Text { x: 90px; y: 64px; text: root.shown.title; color: white; font-size: 52px; font-weight: 700; }
+                Text { x: 92px; y: 136px; text: root.shown.lead; color: white; font-size: 20px; }
+            }
+
+            Rectangle {
+                x: 850px;
+                y: 270px;
+                width: 330px;
+                height: 230px;
+                border-radius: 10px;
+                background: root.shown.wash;
+                clip: true;
+                Rectangle { x: 210px; y: 34px; width: 62px; height: 62px; border-radius: 31px; background: white; }
+                Rectangle { x: -60px; y: 120px; width: 300px; height: 300px; border-radius: 150px; background: root.shown.light; }
+                Rectangle { x: 120px; y: 150px; width: 340px; height: 340px; border-radius: 170px; background: root.shown.dark; }
+            }
+
+            VerticalLayout {
+                x: 90px;
+                y: 262px;
+                width: 690px;
+                alignment: start;
+                spacing: 22px;
+                for part[index] in root.shown.parts: Text {
+                    text: part;
+                    color: #2c343c;
+                    font-size: index == 0 ? 21px : 19px;
+                    font-weight: index == 0 ? 600 : 400;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if root.visited != "": Rectangle {
+            height: view.height;
+            background: #f3f5f7;
+            VerticalLayout {
+                alignment: center;
+                spacing: 14px;
+                Text { horizontal-alignment: center; text: root.visited; color: #40516b; font-size: 40px; font-weight: 700; overflow: elide; }
+                Text { horizontal-alignment: center; text: @tr("This PC is made up, so it can't show the real page."); color: #5c6b78; font-size: 19px; }
+            }
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 38px;
+        width: 100%;
+        height: 50px;
+        background: #edf0f4;
+
+        Rectangle {
+            x: 90px;
+            width: 820px;
+            height: 34px;
+            border-radius: 17px;
+            border-width: address.has-focus ? 2px : 1px;
+            border-color: address.has-focus ? #40516b : #cbd3db;
+            background: white;
+
+            address := TextInput {
+                x: 20px;
+                width: parent.width - 40px;
+                height: 100%;
+                vertical-alignment: center;
+                text: root.visited == "" ? root.shown.address : root.visited;
+                color: #2c343c;
+                font-size: 17px;
+                accepted => { root.visit(self.text); }
+            }
+        }
+    }
+
+    Caption {
+        text: (root.visited == "" ? root.shown.title : root.visited) + " – " + @tr("Browser");
+        tone: Made.programs[1].tone;
+        close => { root.close(); }
+    }
+}
+
+component TablesApp inherits Rectangle {
+    // How many rows are typed in already.
+    in property <int> filled;
+    callback close;
+    background: white;
+
+    property <length> top: 88px;
+    property <length> row-height: 38px;
+
+    for row in 18: Rectangle { x: 0px; y: root.top + row * root.row-height; width: 100%; height: 1px; background: #dde2e7; }
+    for column in 9: Rectangle { x: 60px + column * 150px; y: root.top; width: 1px; height: 100%; background: #dde2e7; }
+
+    Rectangle {
+        x: 61px;
+        y: root.top + 1px;
+        width: 449px;
+        height: root.row-height - 1px;
+        background: #ecdff3;
+        for title[index] in [@tr("Month"), @tr("Rain (mm)"), @tr("Rainy days")]: Text {
+            x: 14px + index * 150px;
+            height: 100%;
+            vertical-alignment: center;
+            text: title;
+            color: #5a3470;
+            font-size: 17px;
+            font-weight: 700;
+        }
+    }
+
+    for month[index] in Made.months: Rectangle {
+        x: 0px;
+        y: root.top + (index + 1) * root.row-height;
+        width: 510px;
+        height: root.row-height;
+        Text { x: 22px; height: 100%; vertical-alignment: center; text: index + 2; color: #98a2ac; font-size: 15px; }
+        if index < root.filled: Text { x: 75px; height: 100%; vertical-alignment: center; text: month.name; color: #2c343c; font-size: 17px; }
+        if index < root.filled: Text { x: 210px; width: 136px; height: 100%; horizontal-alignment: right; vertical-alignment: center; text: month.rain; color: #2c343c; font-size: 17px; }
+        if index < root.filled: Text { x: 360px; width: 136px; height: 100%; horizontal-alignment: right; vertical-alignment: center; text: month.days; color: #2c343c; font-size: 17px; }
+    }
+
+    // The cell that is typed in next.
+    if root.filled < Made.months.length: Rectangle {
+        x: 60px;
+        y: root.top + (root.filled + 1) * root.row-height;
+        width: 151px;
+        height: root.row-height + 1px;
+        border-width: 2px;
+        border-color: #7a4a93;
+    }
+
+    Rectangle {
+        x: 610px;
+        y: 150px;
+        width: 600px;
+        height: 420px;
+        background: white;
+        border-width: 1px;
+        border-color: #c9d0d7;
+
+        Text { x: 28px; y: 22px; text: @tr("Rain by month"); color: #5a3470; font-size: 21px; font-weight: 700; }
+        for line in 4: Rectangle { x: 28px; y: 96px + line * 80px; width: 544px; height: 1px; background: #e6eaed; }
+        for month[index] in Made.months: Rectangle {
+            x: 34px + index * 45px;
+            y: 376px - self.height;
+            width: 30px;
+            height: index < root.filled ? month.rain * 3px : 0px;
+            background: #9b6cb5;
+        }
+        Rectangle { x: 28px; y: 376px; width: 544px; height: 2px; background: #7d8790; }
+    }
+
+    Ribbon { }
+    Caption {
+        text: @tr("Rainfall") + " – " + @tr("Tables");
+        tone: Made.programs[2].tone;
+        close => { root.close(); }
+    }
+}
+
+component GraphsApp inherits Rectangle {
+    // How far open the curve is, from -1 to 1.
+    in-out property <float> bend;
+    callback close;
+    background: #fdfcf8;
+
+    property <length> unit: 50px;
+    property <length> middle-x: 760px;
+    property <length> middle-y: 440px;
+
+    for index in 15: Rectangle { x: 0px; y: 40px + index * root.unit; width: 100%; height: 1px; background: #e0e8ee; }
+    for index in 26: Rectangle { x: 10px + index * root.unit; y: 38px; width: 1px; height: 100%; background: #e0e8ee; }
+    Rectangle { x: 0px; y: root.middle-y - 1px; width: 100%; height: 2px; background: #56626d; }
+    Rectangle { x: root.middle-x - 1px; y: 38px; width: 2px; height: 100%; background: #56626d; }
+
+    for index in 201: Rectangle {
+        property <float> at: (index - 100) / 14;
+        x: root.middle-x + self.at * root.unit - 4px;
+        y: root.middle-y - (root.bend * self.at * self.at - 3) * root.unit - 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #c0392b;
+        visible: self.y > 40px;
+    }
+
+    Rectangle {
+        x: 40px;
+        y: 80px;
+        width: 330px;
+        height: 170px;
+        border-radius: 10px;
+        background: white;
+        border-width: 1px;
+        border-color: #cfd9e1;
+
+        Text {
+            x: 24px;
+            y: 22px;
+            text: "y = " + round(root.bend * 100) / 100 + " · x² − 3";
+            color: #1f5f8b;
+            font-size: 30px;
+            font-weight: 600;
+        }
+
+        Rectangle {
+            x: 24px;
+            y: 104px;
+            width: 282px;
+            height: 6px;
+            border-radius: 3px;
+            background: #dbe5ec;
+        }
+
+        Rectangle {
+            x: 24px + (root.bend + 1) / 2 * 258px;
+            y: 95px;
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            background: #1f5f8b;
+        }
+
+        slide := TouchArea {
+            y: 84px;
+            height: 46px;
+            moved => { if (self.pressed) { root.bend = clamp((self.mouse-x - 36px) / 129px - 1, -1, 1); } }
+            clicked => { root.bend = clamp((self.mouse-x - 36px) / 129px - 1, -1, 1); }
+        }
+    }
+
+    Caption {
+        text: @tr("Graph of the day") + " – " + @tr("Graphs");
+        tone: Made.programs[3].tone;
+        close => { root.close(); }
+    }
+}
+
+component DrawApp inherits Rectangle {
+    in property <[Dot]> dots;
+    in-out property <int> tint;
+    callback close;
+    callback paint(x: float, y: float);
+    background: #cdd5dc;
+
+    Rectangle {
+        x: 24px;
+        y: 62px;
+        width: 60px;
+        height: 400px;
+        border-radius: 8px;
+        background: #f4f6f8;
+
+        for colour[index] in Made.palette: Rectangle {
+            x: 13px;
+            y: 14px + index * 54px;
+            width: 34px;
+            height: 34px;
+            border-radius: 17px;
+            border-width: index == root.tint ? 3px : 1px;
+            border-color: index == root.tint ? #1d2a33 : #aab4bd;
+            background: colour;
+            TouchArea { clicked => { root.tint = index; } }
+        }
+    }
+
+    sheet := Rectangle {
+        x: 108px;
+        y: 62px;
+        width: 1140px;
+        height: 664px;
+        background: #bfe3f5;
+        clip: true;
+
+        Rectangle { x: 880px; y: 60px; width: 130px; height: 130px; border-radius: 65px; background: #f7d154; }
+        Rectangle { x: 180px; y: 96px; width: 190px; height: 58px; border-radius: 29px; background: white; }
+        Rectangle { x: 230px; y: 66px; width: 100px; height: 70px; border-radius: 35px; background: white; }
+        Rectangle { x: -120px; y: 420px; width: 860px; height: 860px; border-radius: 430px; background: #6fae62; }
+        Rectangle { x: 480px; y: 470px; width: 1000px; height: 1000px; border-radius: 500px; background: #4f9152; }
+        Rectangle { x: 330px; y: 330px; width: 180px; height: 160px; background: #d9775a; }
+        Rectangle { x: 310px; y: 296px; width: 220px; height: 40px; border-radius: 6px; background: #8c3b2a; }
+        Rectangle { x: 398px; y: 408px; width: 46px; height: 82px; background: #6b3a2a; }
+        Rectangle { x: 350px; y: 360px; width: 36px; height: 36px; background: #fdf3c8; }
+
+        for dot in root.dots: Rectangle {
+            x: dot.x * parent.width - 9px;
+            y: dot.y * parent.height - 9px;
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            background: Made.palette[dot.tint];
+        }
+
+        TouchArea {
+            function here() { root.paint(self.mouse-x / self.width, self.mouse-y / self.height); }
+            pointer-event(event) => { if (event.kind == PointerEventKind.down) { self.here(); } }
+            moved => { if (self.pressed) { self.here(); } }
+        }
+    }
+
+    Caption {
+        text: @tr("Landscape") + " – " + @tr("Draw");
+        tone: Made.programs[4].tone;
+        close => { root.close(); }
+    }
+}
+
+component CodeApp inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    callback close;
+    public function go-to-end() {
+        input.focus();
+        input.set-selection-offsets(1000000, 1000000);
+    }
+    background: #20252f;
+
+    Rectangle {
+        x: 0px;
+        width: 220px;
+        background: #191d26;
+        for file[index] in ["rain_gauge.py", "week.txt", "notes.txt"]: Rectangle {
+            x: 0px;
+            y: 56px + index * 34px;
+            width: 100%;
+            height: 34px;
+            background: index == 0 ? #2b3240 : transparent;
+            Text { x: 24px; height: 100%; vertical-alignment: center; text: file; color: index == 0 ? white : #9aa5b8; font-size: 16px; }
+        }
+    }
+
+    // In the same letters as the text, so that every number meets its line.
+    Text {
+        x: 236px;
+        y: 60px;
+        width: 30px;
+        horizontal-alignment: right;
+        vertical-alignment: top;
+        text: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26";
+        color: #56617a;
+        font-family: "Consolas";
+        font-size: 19px;
+    }
+
+    input := TextInput {
+        x: 290px;
+        y: 60px;
+        width: parent.width - 320px;
+        height: 650px;
+        single-line: false;
+        color: #d6deeb;
+        font-family: "Consolas";
+        font-size: 19px;
+        selection-background-color: #3f5f9a;
+        selection-foreground-color: white;
+    }
+
+    Caption {
+        text: "rain_gauge.py – " + @tr("Code");
+        tone: #12151c;
+        close => { root.close(); }
+    }
+}
+
+component GameApp inherits Rectangle {
+    // Counts up while the game runs.
+    in property <int> beat;
+    callback close;
+    background: @linear-gradient(180deg, #150f38 0%, #33256f 100%);
+    clip: true;
+
+    for index in 60: Rectangle {
+        x: mod(index * 787 - root.beat * (1 + mod(index, 3)) * 0.6 + 400000, 1290) * 1px - 5px;
+        y: 50px + mod(index * index * 61 + index * 173, 560) * 1px;
+        width: 2px + mod(index, 3) * 1px;
+        height: self.width;
+        background: #a79dea;
+    }
+
+    Rectangle { y: 640px; height: 160px; background: #2b2066; }
+
+    for index in 8: Rectangle {
+        x: mod(index * 190 - root.beat * 7 + 400000, 1520) * 1px - 150px;
+        y: 640px - self.height;
+        width: 110px;
+        height: 60px + mod(index * 53, 130) * 1px;
+        background: #6f60e6;
+        Rectangle { y: 0px; height: 8px; background: #a99cff; }
+    }
+
+    // The hopper.
+    Rectangle {
+        x: 420px;
+        y: 400px - abs(sin(root.beat * 9deg)) * 150px;
+        width: 52px;
+        height: 52px;
+        border-radius: 14px;
+        background: #ffb53e;
+        Rectangle { x: 12px; y: 16px; width: 9px; height: 12px; border-radius: 4px; background: #33256f; }
+        Rectangle { x: 31px; y: 16px; width: 9px; height: 12px; border-radius: 4px; background: #33256f; }
+    }
+
+    Text { x: 36px; y: 60px; text: @tr("SCORE {}", 1200 + root.beat * 5); color: white; font-size: 32px; font-weight: 700; }
+
+    Caption {
+        text: @tr("Star Hopper");
+        tone: #0d0926;
+        close => { root.close(); }
+    }
+}
+
+component DesktopApp inherits Rectangle {
+    callback open(program: Program);
+    background: @linear-gradient(165deg, #27506d 0%, #7fb2bd 100%);
+    clip: true;
+
+    Rectangle { x: -200px; y: 520px; width: 1100px; height: 1100px; border-radius: 550px; background: #3d7482; }
+    Rectangle { x: 560px; y: 590px; width: 1100px; height: 1100px; border-radius: 550px; background: #2f6272; }
+
+    for launcher[index] in Made.programs: Rectangle {
+        x: 30px + floor(index / 5) * 120px;
+        y: 30px + mod(index, 5) * 118px;
+        width: 100px;
+        height: 104px;
+        border-radius: 8px;
+        background: area.has-hover ? #ffffff30 : transparent;
+
+        Rectangle {
+            y: 12px;
+            width: 54px;
+            height: 54px;
+            border-radius: 12px;
+            background: launcher.tone;
+            Text { text: launcher.letter; color: white; font-size: 28px; font-weight: 700; }
+        }
+
+        Text { y: 72px; text: launcher.name; color: white; font-size: 15px; }
+
+        area := TouchArea { double-clicked => { root.open(launcher.program); } }
+    }
+}
+
+export component PracticeScreen inherits Window {
+    in property <Program> program;
+    in property <string> essay-title;
+    in-out property <string> essay;
+    in-out property <string> code;
+    in property <int> page;
+    in property <string> visited;
+    in-out property <length> scroll;
+    in property <int> filled-rows;
+    in-out property <float> bend: 0.4;
+    in property <[Dot]> dots;
+    in-out property <int> tint;
+    in property <int> beat;
+    in property <string> clock;
+    callback open(program: Program);
+    callback visit(address: string);
+    callback paint(x: float, y: float);
+
+    width: 1280px;
+    height: 800px;
+    background: #27506d;
+    default-font-family: Theme.font;
+
+    // Goes up whenever the student has written something.
+    in-out property <int> typed;
+
+    if root.program == Program.desktop: DesktopApp {
+        height: 752px;
+        y: 0px;
+        open(program) => { root.open(program); }
+    }
+
+    if root.program == Program.writer: WriterApp {
+        property <int> typed: root.typed;
+        y: 0px;
+        height: 752px;
+        clip: true;
+        heading: root.essay-title;
+        text <=> root.essay;
+        close => { root.open(Program.desktop); }
+        init => { self.go-to-end(); }
+        changed typed => { self.go-to-end(); }
+    }
+
+    if root.program == Program.browser: BrowserApp {
+        y: 0px;
+        height: 752px;
+        clip: true;
+        page: root.page;
+        visited: root.visited;
+        scroll <=> root.scroll;
+        close => { root.open(Program.desktop); }
+        visit(address) => { root.visit(address); }
+    }
+
+    if root.program == Program.tables: TablesApp {
+        y: 0px;
+        height: 752px;
+        clip: true;
+        filled: root.filled-rows;
+        close => { root.open(Program.desktop); }
+    }
+
+    if root.program == Program.graphs: GraphsApp {
+        y: 0px;
+        height: 752px;
+        clip: true;
+        bend <=> root.bend;
+        close => { root.open(Program.desktop); }
+    }
+
+    if root.program == Program.draw: DrawApp {
+        y: 0px;
+        height: 752px;
+        clip: true;
+        dots: root.dots;
+        tint <=> root.tint;
+        close => { root.open(Program.desktop); }
+        paint(x, y) => { root.paint(x, y); }
+    }
+
+    if root.program == Program.code: CodeApp {
+        property <int> typed: root.typed;
+        y: 0px;
+        height: 752px;
+        clip: true;
+        text <=> root.code;
+        close => { root.open(Program.desktop); }
+        init => { self.go-to-end(); }
+        changed typed => { self.go-to-end(); }
+    }
+
+    if root.program == Program.game: GameApp {
+        y: 0px;
+        height: 752px;
+        beat: root.beat;
+        close => { root.open(Program.desktop); }
+    }
+
+    // Along the bottom: a button for every program, Roomwright's icon, the time.
+    Rectangle {
+        y: 752px;
+        height: 48px;
+        background: #1b2a35;
+
+        for launcher[index] in Made.programs: Rectangle {
+            x: 16px + index * 50px;
+            width: 42px;
+            height: 48px;
+
+            Rectangle {
+                y: 8px;
+                width: 30px;
+                height: 30px;
+                border-radius: 7px;
+                background: launcher.tone;
+                border-width: launcher.program == Program.code ? 1px : 0px;
+                border-color: #5b667c;
+                Text { text: launcher.letter; color: white; font-size: 17px; font-weight: 700; }
+            }
+
+            if root.program == launcher.program: Rectangle {
+                y: 43px;
+                width: 26px;
+                height: 3px;
+                border-radius: 2px;
+                background: #8bb8f7;
+            }
+
+            TouchArea { clicked => { root.open(launcher.program); } }
+        }
+
+        Image {
+            x: parent.width - 128px;
+            width: 22px;
+            height: 22px;
+            source: Icons.mark;
+            colorize: white;
+        }
+
+        Text {
+            x: parent.width - 90px;
+            width: 70px;
+            horizontal-alignment: right;
+            text: root.clock;
+            color: white;
+            font-size: 17px;
+        }
+    }
+}
+
+// The frame Windows puts around a window, for messages on a made-up screen.
+export component PracticeCaption inherits Window {
+    in property <string> text;
+    background: #e9edf0;
+    default-font-family: Theme.font;
+
+    Image { x: 10px; width: 16px; height: 16px; source: Icons.mark; }
+    Text { x: 34px; width: parent.width - 80px; text: root.text; color: #1a2329; font-size: 13px; overflow: elide; }
+    Text { x: parent.width - 32px; text: "×"; color: #1a2329; font-size: 20px; }
+}
