@@ -37,3 +37,31 @@ pub enum NodeError {
     #[error("port {port} could not be opened: {source}")]
     Listen { port: u16, source: io::Error },
 }
+
+pub struct NodeConfig {
+    /// How this PC introduces itself, normally the Windows computer name.
+    pub name: String,
+    /// Holds settings and the action log. On a real PC only administrators and
+    /// the service can read it.
+    pub folder: PathBuf,
+    /// Overrides the address in the settings. Port 0 picks a free one.
+    pub listen: Option<SocketAddr>,
+    pub media: Capabilities,
+    pub dry_run: bool,
+}
+
+pub(crate) struct Shared {
+    pub(crate) name: String,
+    pub(crate) identity: Identity,
+    pub(crate) desk: DeskHandle,
+    pub(crate) log: ActionWriter,
+    pub(crate) media: Capabilities,
+    pub(crate) dry_run: bool,
+    file: SettingsFile<StudentSettings>,
+    settings: Mutex<StudentSettings>,
+    active: Mutex<HashMap<PublicKey, (SessionId, LinkSender)>>,
+    next_session: AtomicU64,
+    /// Dropped after everything above, so once it is gone the action log is on
+    /// disk and closed. The core's own count falls to zero before that.
+    whole: Arc<()>,
+}
