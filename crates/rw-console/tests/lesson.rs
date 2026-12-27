@@ -35,3 +35,90 @@ fn log(folder: &Path) -> Vec<(String, String, String, Outcome)> {
         .map(|r| (r.actor, r.target, r.action, r.outcome))
         .collect()
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_enrolled_pc_joins_shows_its_screen_and_tells_the_student() {
+    let mut teacher = Teacher::start(None).await;
+    let student = Student::start(7, vec![teacher.enrolment(Role::Teacher).into()]).await;
+    let key = student.node.public_key();
+    assert!(student.settings().consoles[0].token.is_some());
+
+    teacher.handle.add_by_address(student.address()).await.unwrap();
+    teacher.wait_for_link(key, LinkState::Online).await;
+    let settings = teacher.handle.settings();
+    let known = settings.pc(&key).expect("the PC is remembered");
+    assert_eq!((known.name.as_str(), &known.address), ("LAB-07", &Some(student.address())));
+    eventually("the used token is deleted", || student.settings().consoles[0].token.is_none())
+        .await;
+
+    let status = |event: &ConsoleEvent| matches!(event, ConsoleEvent::Status { status, .. } if status.user.as_deref() == Some("student7"));
+    teacher.wait_for("who is signed in", status).await;
+    student.sees("a console is connected", |w| w.connected == ["Ms Okonkwo"]).await;
+    assert!(student.pc.watching().on_wall.is_empty());
+
+    teacher.handle.set_wall(&key, Some(WALL));
+    let mut canvas = Canvas::new(320 * 200);
+    for _ in 0..3 {
+        let (from, packet) = teacher.next_picture(WALL.stream).await;
+        assert_eq!(from, key);
+        let applied = canvas.apply(&packet).unwrap();
+        assert_eq!(
+            applied,
+            Applied::Updated,
+            "packet {} {:.60}",
+            packet.sequence,
+            format!("{:?}", packet.payload)
+        );
+    }
+    let frame = canvas.frame().unwrap();
+    assert_eq!((frame.width, frame.height), (320, 180), "the shape of the screen is kept");
+    student.sees("they are on the wall", |w| w.on_wall == ["Ms Okonkwo"]).await;
+
+    // Looking closely is something else, and the student can tell.
+    let view = ViewOptions {
+        stream: StreamId(2),
+        monitor: MonitorChoice::Primary,
+        max_fps: 20,
+        max_width: 1280,
+        max_height: 720,
+        quality: 80,
+        codec: Codec::Jpeg,
+    };
+    let open = Command::Look(LookCommand::OpenView(view));
+    assert_eq!(teacher.handle.request(&key, open).await, Ok(Reply::Done));
+    let mut close_up = Canvas::new(1280 * 720);
+    for _ in 0..5 {
+        let (_, packet) = teacher.next_picture(view.stream).await;
+        assert_ne!(close_up.apply(&packet).unwrap(), Applied::NeedsRefresh);
+    }
+    student.sees("someone looks closely", |w| w.close_up == ["Ms Okonkwo"]).await;
+
+    let shot = Command::Look(LookCommand::Snapshot(MonitorChoice::Primary));
+    let Ok(Reply::Snapshot(jpeg)) = teacher.handle.request(&key, shot).await else {
+        panic!("a picture was expected");
+    };
+    assert_eq!(rw_media::jpeg::decode(&jpeg, 1280 * 720).unwrap().width, 1280);
+
+    let close = Command::Look(LookCommand::CloseView(view.stream));
+    assert_eq!(teacher.handle.request(&key, close).await, Ok(Reply::Done));
+    teacher.handle.set_wall(&key, None);
+    student.sees("nobody is watching", |w| w.on_wall.is_empty() && w.close_up.is_empty()).await;
+
+    // Both sides kept a record. Close them first, because the log is locked.
+    let (teacher_folder, student_folder) = (teacher.folder, student.folder);
+    student.node.stop().await;
+    drop(teacher.handle);
+    teacher.console.stop().await;
+    let ours = log(teacher_folder.path());
+    let theirs = log(student_folder.path());
+    for action in ["look.wall.start", "look.view.open", "look.snapshot", "look.view.close"] {
+        let entry = |who: &str, target: &str| {
+            (who.to_owned(), target.to_owned(), action.to_owned(), Outcome::Done)
+        };
+        assert!(ours.contains(&entry("Ms Okonkwo", "LAB-07")), "console log: {action} in {ours:?}");
+        assert!(
+            theirs.iter().any(|(who, _, what, _)| who == "Ms Okonkwo" && what == action),
+            "student log: {action} in {theirs:?}"
+        );
+    }
+}
