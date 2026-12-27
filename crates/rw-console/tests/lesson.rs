@@ -221,3 +221,44 @@ async fn a_console_finds_its_pcs_again_after_it_restarts() {
     teacher.wait_for_link(key, LinkState::Online).await;
     student.sees("the console is back", |w| w.connected.len() == 1).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn versions_that_cannot_work_together_say_so() {
+    let mut teacher = Teacher::start(Some(SocketAddr::from(([127, 0, 0, 1], 0)))).await;
+    let file = teacher.enrolment(Role::Teacher);
+    let pc = Identity::generate().unwrap();
+
+    // A PC from the future, enrolled properly.
+    let stream = TcpStream::connect(teacher.handle.listening().unwrap()).await.unwrap();
+    let secured = rw_link::connect(stream, &pc, Some(&file.console_key)).await.unwrap();
+    let mut hello = Hello::new("LAB-99", Capabilities::default());
+    (hello.min_protocol, hello.max_protocol) = (900, 901);
+    hello.enrolment_proof = Some(file.token.prove(secured.binding(), &pc.public()));
+    let (sender, mut receiver) = rw_link::start(secured, LinkOptions::default());
+    sender.send(Channel::Control, encode(&ToConsole::Hello(hello)).unwrap()).await.unwrap();
+
+    teacher.wait_for_link(pc.public(), LinkState::Incompatible).await;
+    let (_, greeting) = timeout(PATIENCE, receiver.recv()).await.unwrap().unwrap();
+    assert!(
+        matches!(decode(&greeting), Ok(ToStudent::Hello(_))),
+        "the PC learns our version, so it can explain the problem too"
+    );
+    assert!(!teacher.handle.is_online(&pc.public()));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_forgotten_pc_needs_a_new_enrolment() {
+    let mut teacher = Teacher::start(None).await;
+    let student = Student::start(6, vec![teacher.enrolment(Role::Teacher).into()]).await;
+    let key = student.node.public_key();
+    teacher.handle.add_by_address(student.address()).await.unwrap();
+    teacher.wait_for_link(key, LinkState::Online).await;
+    eventually("the used token is deleted", || student.settings().consoles[0].token.is_none())
+        .await;
+
+    teacher.handle.forget(&key).unwrap();
+    student.sees("the console is gone", |w| w.connected.is_empty()).await;
+    assert!(teacher.handle.add_by_address(student.address()).await.is_err());
+    teacher.wait_for("the refusal", |event| matches!(event, ConsoleEvent::Refused { .. })).await;
+    assert!(teacher.handle.settings().pcs.is_empty());
+}
