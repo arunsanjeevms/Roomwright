@@ -384,3 +384,68 @@ fn without_comment(line: &str) -> &str {
 pub fn export(patterns: &[SitePattern]) -> String {
     patterns.iter().map(|pattern| format!("{pattern}\n")).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    fn site(text: &str) -> SitePattern {
+        SitePattern::parse(text).unwrap_or_else(|error| panic!("{text:?}: {error}"))
+    }
+
+    fn policy(mode: ListMode, patterns: &[&str]) -> SitePolicy {
+        let patterns = patterns.iter().map(|text| site(text)).collect();
+        SitePolicy { mode, patterns, ..SitePolicy::default() }
+    }
+
+    fn covers(pattern: &str, url: &str) -> bool {
+        !policy(ListMode::BlockListed, &[pattern]).check_url(url).is_allowed()
+    }
+
+    #[test]
+    fn each_mode_does_what_it_says() {
+        let list = ["example.com"];
+        let (listed, other) = ("https://example.com/", "https://other.test/");
+        assert!(policy(ListMode::Open, &list).check_url(listed).is_allowed());
+
+        let block = policy(ListMode::BlockListed, &list);
+        let by_pattern = Verdict::Blocked(BlockReason::Pattern("example.com".to_owned()));
+        assert_eq!(block.check_url(listed), by_pattern);
+        assert!(block.check_url(other).is_allowed());
+
+        let only = policy(ListMode::OnlyListed, &list);
+        assert!(only.check_url(listed).is_allowed());
+        let by_mode = Verdict::Blocked(BlockReason::Mode(ListMode::OnlyListed));
+        assert_eq!(only.check_url(other), by_mode);
+
+        assert!(!policy(ListMode::BlockAll, &list).check_url(listed).is_allowed());
+    }
+
+    #[test]
+    fn patterns_have_one_spelling() {
+        for (text, spelling) in [
+            ("example.com", "example.com"),
+            ("  EXAMPLE.Com. ", "example.com"),
+            ("https://example.com/games/", "example.com/games"),
+            ("HTTP://www.example.com", "www.example.com"),
+            ("*.example.com", "example.com"),
+            ("https://*.example.com/*", "example.com"),
+            ("example.com/games/*", "example.com/games"),
+            ("example.com:8080/a/../b", "example.com:8080/b"),
+            ("example.com:80", "example.com:80"),
+            ("localhost", "localhost"),
+            ("http://localhost:3000/", "localhost:3000"),
+            ("192.168.1.2:81", "192.168.1.2:81"),
+            ("[::1]:8080", "[::1]:8080"),
+            ("bücher.example/Käse", "xn--bcher-kva.example/K%C3%A4se"),
+            ("youtube.com/@school", "youtube.com/@school"),
+            ("my_site.example.com", "my_site.example.com"),
+            ("bbc.co.uk", "bbc.co.uk"),
+            ("http://example.com@evil.test/", "evil.test"),
+        ] {
+            assert_eq!(site(text).to_string(), spelling, "{text:?}");
+        }
+    }
+}
