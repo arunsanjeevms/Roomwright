@@ -4,6 +4,7 @@
 //! functions.
 
 pub mod clipboard;
+pub mod closing;
 pub mod dialogs;
 pub mod folders;
 pub mod input;
