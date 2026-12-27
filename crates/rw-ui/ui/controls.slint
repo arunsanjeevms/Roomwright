@@ -647,8 +647,11 @@ export component Segmented {
 // One choice from a longer list.
 export component Select {
     in property <[string]> options;
+    // -1 while nothing is chosen.
     in-out property <int> current;
     in property <string> label;
+    // Shown while nothing is chosen.
+    in property <string> placeholder;
     in property <bool> enabled: true;
     callback chosen(index: int);
     forward-focus: keys;
@@ -660,6 +663,7 @@ export component Select {
     accessible-role: combobox;
     accessible-label: root.label;
     accessible-value: root.options[root.current];
+    accessible-placeholder-text: root.placeholder;
     accessible-enabled: root.enabled;
     accessible-expandable: true;
     accessible-expanded: list.is-open;
@@ -686,8 +690,8 @@ export component Select {
 
         Words {
             horizontal-stretch: 1;
-            text: root.options[root.current];
-            color: root.enabled ? Theme.ink : Theme.soft;
+            text: root.current < 0 ? root.placeholder : root.options[root.current];
+            color: root.enabled && root.current >= 0 ? Theme.ink : Theme.soft;
             overflow: elide;
         }
 
