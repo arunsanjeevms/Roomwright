@@ -8,6 +8,7 @@
 mod console;
 mod session;
 mod settings;
+mod share;
 
 pub use console::{
     AddError, Console, ConsoleConfig, ConsoleError, ConsoleEvent, ConsoleHandle, LinkState,
@@ -18,3 +19,4 @@ pub use settings::{
     Colours, ConsoleSettings, Enrolment, KeySequence, KnownPc, LessonSettings, Place,
     SavedQuestion, ViewSettings, WindowPlace,
 };
+pub use share::{OpenScreen, Seat, ShareLook, ShareSource, Sharing};
