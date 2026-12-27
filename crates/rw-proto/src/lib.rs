@@ -41,3 +41,51 @@ pub fn agree_version(their_min: u16, their_max: u16) -> Option<u16> {
     let oldest = MIN_PROTOCOL_VERSION.max(their_min);
     (oldest <= newest).then_some(newest)
 }
+
+#[derive(Debug, thiserror::Error)]
+pub enum CodecError {
+    #[error("message could not be encoded: {0}")]
+    Encode(postcard::Error),
+    #[error("message could not be decoded: {0}")]
+    Decode(postcard::Error),
+    #[error("message has {0} unexpected trailing bytes")]
+    Trailing(usize),
+}
+
+pub fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, CodecError> {
+    postcard::to_stdvec(value).map_err(CodecError::Encode)
+}
+
+/// Decodes a complete message. Leftover bytes are an error, because they mean
+/// the two sides disagree about the message's shape.
+pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, CodecError> {
+    let (value, rest) = postcard::take_from_bytes(bytes).map_err(CodecError::Decode)?;
+    if rest.is_empty() { Ok(value) } else { Err(CodecError::Trailing(rest.len())) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_agree_on_the_newest_shared_one() {
+        assert_eq!(agree_version(1, 1), Some(1));
+        assert_eq!(agree_version(1, 9), Some(PROTOCOL_VERSION));
+        assert_eq!(agree_version(PROTOCOL_VERSION + 1, PROTOCOL_VERSION + 4), None);
+        assert_eq!(agree_version(0, 0), None);
+    }
+
+    #[test]
+    fn trailing_bytes_are_rejected() {
+        let mut bytes = encode(&ToStudent::Ping(7)).unwrap();
+        assert!(matches!(decode::<ToStudent>(&bytes), Ok(ToStudent::Ping(7))));
+        bytes.push(0);
+        assert!(matches!(decode::<ToStudent>(&bytes), Err(CodecError::Trailing(1))));
+    }
+
+    #[test]
+    fn unknown_commands_fail_to_decode_instead_of_being_misread() {
+        // 0xEE is far beyond any variant we define.
+        assert!(matches!(decode::<ToStudent>(&[0xEE, 0x01]), Err(CodecError::Decode(_))));
+    }
+}
