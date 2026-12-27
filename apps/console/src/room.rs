@@ -491,4 +491,59 @@ impl Room {
         self.refilter();
         self.places()
     }
+
+    /// Lines the shown desks up in rows, sorted by name.
+    pub fn tidy(&mut self) -> Vec<(PublicKey, Place)> {
+        let mut order = self.shown.clone();
+        order.sort_by(|&a, &b| natural(self.desks[a].pc.label(), self.desks[b].pc.label()));
+        let hidden: Vec<Place> = (0..self.desks.len())
+            .filter(|index| !order.contains(index))
+            .map(|index| self.desks[index].place)
+            .collect();
+        let mut free = FreePlaces::new(hidden.into_iter());
+        for index in order {
+            self.desks[index].place = free.next();
+        }
+        self.refilter();
+        self.places()
+    }
+
+    fn places(&self) -> Vec<(PublicKey, Place)> {
+        self.desks.iter().map(|desk| (desk.pc.key, desk.place)).collect()
+    }
+
+    /// How far the plan reaches, counted in desks.
+    pub fn plan_size(&self) -> (f32, f32) {
+        let most = |axis: fn(&Desk) -> f32| self.shown().map(axis).fold(0.0, f32::max) + 1.0;
+        (most(|desk| desk.place.x), most(|desk| desk.place.y))
+    }
+
+    /// The widest tile that still shows everyone without scrolling.
+    pub fn fit(&self, at: &Metrics) -> f32 {
+        let count = self.shown.len();
+        if count == 0 {
+            return at.tile.max(SMALLEST_TILE);
+        }
+        let inner_width = at.width - 2.0 * at.margin + GAP;
+        let inner_height = at.height - 2.0 * at.margin - at.head + GAP;
+        let widest = |columns: f32, rows: f32| {
+            let by_width = inner_width / columns - GAP;
+            let with_picture = by_width.min((inner_height / rows - 45.0 - GAP) / 0.625 + 10.0);
+            if with_picture >= PICTURE_FROM {
+                with_picture
+            } else {
+                // Without pictures the height no longer depends on the width.
+                by_width.min(PICTURE_FROM - 1.0)
+            }
+        };
+        let tile = if self.grid {
+            (1..=count)
+                .map(|columns| widest(columns as f32, count.div_ceil(columns) as f32))
+                .fold(0.0, f32::max)
+        } else {
+            let (columns, rows) = self.plan_size();
+            widest(columns, rows)
+        };
+        tile.floor().clamp(SMALLEST_TILE, LARGEST_TILE)
+    }
 }
