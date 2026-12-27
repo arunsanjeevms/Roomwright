@@ -141,4 +141,19 @@ impl Transform {
             Err(error) => Err(error),
         }
     }
+
+    /// The buffer for the output, emptied.
+    fn output(&mut self) -> Result<(IMFSample, IMFMediaBuffer)> {
+        let output = match self.output.take() {
+            Some(output) => output,
+            None => {
+                // SAFETY: stream 0 is the only one.
+                let size = unsafe { self.transform.GetOutputStreamInfo(0)? }.cbSize;
+                self.runtime.sample(size)?
+            }
+        };
+        // SAFETY: nothing is a valid length.
+        unsafe { output.1.SetCurrentLength(0)? };
+        Ok(self.output.insert(output).clone())
+    }
 }
