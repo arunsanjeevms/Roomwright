@@ -93,3 +93,14 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | RUL-09 | Rules hold after a restart and while the console is closed | 5 | Planned | |
 | RUL-10 | Shared rules or per-PC rules | 5 | Planned | The logic is tested, but isn't connected to Windows yet |
 | RUL-11 | Lesson presets and weekly schedules | 5 | Planned | Presets are our own addition. The logic is tested, but isn't connected to Windows yet |
+
+## Run the PCs
+
+| ID | Feature | Milestone | Status | Evidence and notes |
+|---|---|---|---|---|
+| RUN-01 | Wake, shut down, restart, sleep, hibernate | 5 | Planned | |
+| RUN-02 | Sign out; lock the PC | 5 | Planned | |
+| RUN-03 | Mute, set or cap the volume | 5 | Planned | |
+| RUN-04 | Open a website or document; start a program | 5 | Planned | |
+| RUN-05 | See running apps and processes; close them on one or many PCs | 5 | Planned | |
+| RUN-06 | Show the desktop; start or stop the screensaver | 5 | Planned | |
