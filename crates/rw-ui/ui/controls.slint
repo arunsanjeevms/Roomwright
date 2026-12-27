@@ -830,4 +830,53 @@ export component SliderBar {
             background: root.enabled ? Theme.blue : Theme.edge;
         }
     }
+
+    Rectangle {
+        x: (root.width - self.width) * root.share;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.enabled ? Theme.blue : Theme.edge;
+        border-width: 2px;
+        border-color: Theme.panel;
+
+        if keys.has-focus: FocusRing { radius: 8px; }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        moved => {
+            if (self.pressed) {
+                root.move-to(root.minimum + (self.mouse-x - 8px) / (root.width - 16px) * (root.maximum - root.minimum));
+            }
+        }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                keys.focus();
+                root.move-to(root.minimum + (self.mouse-x - 8px) / (root.width - 16px) * (root.maximum - root.minimum));
+            } else if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                root.released(root.value);
+            }
+        }
+    }
+
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow || event.text == Key.DownArrow) {
+                root.move-to(root.value - root.step);
+                root.released(root.value);
+                return accept;
+            }
+            if (event.text == Key.RightArrow || event.text == Key.UpArrow) {
+                root.move-to(root.value + root.step);
+                root.released(root.value);
+                return accept;
+            }
+            return reject;
+        }
+    }
 }
