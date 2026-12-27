@@ -28,6 +28,8 @@ use rw_win::usage::{self, Usage};
 use tempfile::TempDir;
 use tokio::{sync::mpsc, time::timeout};
 
+use crate::{build, root};
+
 const PATIENCE: Duration = Duration::from_secs(60);
 
 #[derive(clap::Args)]
@@ -47,23 +49,13 @@ pub struct Options {
 }
 
 pub fn run(options: Options) -> anyhow::Result<()> {
-    build(options.release)?;
+    build(&["roomwright-student", "roomwright-agent"], options.release, None)?;
     let runtime =
         tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
     let report = runtime.block_on(classroom(&options))?;
     if let Some(path) = &options.report {
         std::fs::write(path, report)?;
     }
-    Ok(())
-}
-
-fn build(release: bool) -> anyhow::Result<()> {
-    let mut cargo = Process::new("cargo");
-    cargo.args(["build", "--offline", "--quiet", "-p", "roomwright-student", "--bins"]);
-    if release {
-        cargo.arg("--release");
-    }
-    ensure!(cargo.status()?.success(), "the student programs could not be built");
     Ok(())
 }
 
@@ -187,7 +179,7 @@ impl Teacher {
 async fn classroom(options: &Options) -> anyhow::Result<String> {
     let place = TempDir::new()?;
     let kind = if options.release { "release" } else { "debug" };
-    let program = Path::new("target").join(kind).join("roomwright-student.exe").canonicalize()?;
+    let program = root()?.join("target").join(kind).join("roomwright-student.exe");
     let count = options.students as usize;
     let mut report = String::new();
     let mut note = |what: &str, result: String| {
@@ -196,6 +188,8 @@ async fn classroom(options: &Options) -> anyhow::Result<String> {
         let _ = writeln!(report, "{line}");
     };
     note("Student processes", format!("{count} ({kind} build)"));
+    let own_kind = if cfg!(debug_assertions) { "debug" } else { "release" };
+    note("Console core", format!("inside this program ({own_kind} build)"));
 
     let mut teacher = Teacher::start(place.path().join("console")).await?;
     let enrolment = place.path().join("room.rwenrol");
