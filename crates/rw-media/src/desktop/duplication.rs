@@ -211,3 +211,49 @@ impl Capture for Duplication {
         CapturePath::Duplication
     }
 }
+
+impl Drop for Duplication {
+    fn drop(&mut self) {
+        // It may well have been lost already, and then there is nothing to do.
+        _ = self.release();
+    }
+}
+
+/// A texture's memory, which the graphics card can't use until this is dropped.
+struct Mapped<'a> {
+    context: &'a ID3D11DeviceContext,
+    texture: &'a ID3D11Texture2D,
+    memory: D3D11_MAPPED_SUBRESOURCE,
+}
+
+impl<'a> Mapped<'a> {
+    fn new(context: &'a ID3D11DeviceContext, texture: &'a ID3D11Texture2D) -> Result<Self> {
+        let mut memory = D3D11_MAPPED_SUBRESOURCE::default();
+        // SAFETY: the texture was created to be read by the CPU.
+        unsafe { context.Map(texture, 0, D3D11_MAP_READ, 0, Some(&mut memory))? };
+        Ok(Self { context, texture, memory })
+    }
+}
+
+impl Drop for Mapped<'_> {
+    fn drop(&mut self) {
+        // SAFETY: `new` mapped this texture, and the memory isn't used any more.
+        unsafe { self.context.Unmap(self.texture, 0) };
+    }
+}
+
+/// Finds a monitor on whichever graphics card it is connected to.
+fn find_output(name: &str) -> Result<(IDXGIAdapter1, IDXGIOutput1)> {
+    // SAFETY: the call has no preconditions.
+    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1()? };
+    for adapter in adapters(&factory) {
+        for output in outputs(&adapter) {
+            // SAFETY: the call has no preconditions.
+            let description = unsafe { output.GetDesc()? };
+            if device_name(&description.DeviceName) == name {
+                return Ok((adapter.clone(), output.cast()?));
+            }
+        }
+    }
+    Err(DXGI_ERROR_NOT_FOUND.into())
+}
