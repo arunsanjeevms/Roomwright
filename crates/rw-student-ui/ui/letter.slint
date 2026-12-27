@@ -72,6 +72,7 @@ export component LetterWindow inherits Window {
     in property <string> place;
     in-out property <string> answer;
     in property <bool> can-send;
+    out property <length> wanted-height: all.preferred-height;
     callback pick(index: int);
     callback answer-edited;
     callback send;
@@ -85,7 +86,7 @@ export component LetterWindow inherits Window {
     default-font-family: Theme.font;
     default-font-size: Theme.body;
 
-    VerticalLayout {
+    all := VerticalLayout {
         padding: 22px;
         spacing: 16px;
 
