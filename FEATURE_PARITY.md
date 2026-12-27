@@ -37,11 +37,11 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | ID | Feature | Milestone | Status | Evidence and notes |
 |---|---|---|---|---|
 | HLP-01 | Full view with quality and scaling options | 3 | Tested | [interface tests](apps/console/tests/interface.rs) |
-| HLP-02 | Remote keyboard and mouse | 3 | Built | Both sides work in the [help tests](crates/rw-console/tests/help.rs). The console's buttons come next |
-| HLP-03 | Lock the student's own keyboard and mouse | 3 | Built | Both sides work in the [help tests](crates/rw-console/tests/help.rs), and the lock ends with the connection. The console's buttons come next |
-| HLP-04 | Blank the student's screen ("eyes up"), with your own text | 3 | Built | Both sides work in the [help tests](crates/rw-console/tests/help.rs). The console's buttons come next |
-| HLP-05 | Shared clipboard | 3 | Built | Differs: off until the teacher turns it on for that session. [help tests](crates/rw-console/tests/help.rs). The console's buttons come next |
-| HLP-06 | Send key combinations and saved key sequences | 3 | Built | Ctrl+Alt+Del only where Windows policy already allows it. [help tests](crates/rw-console/tests/help.rs). The console's buttons come next |
+| HLP-02 | Remote keyboard and mouse | 3 | Tested | [interface tests](apps/console/tests/interface.rs), [help tests](crates/rw-console/tests/help.rs). Not tried on a real keyboard yet |
+| HLP-03 | Lock the student's own keyboard and mouse | 3 | Tested | The lock ends with the connection. [interface tests](apps/console/tests/interface.rs), [help tests](crates/rw-console/tests/help.rs). Not tried on a real keyboard yet |
+| HLP-04 | Blank the student's screen ("eyes up"), with your own text | 3 | Tested | [interface tests](apps/console/tests/interface.rs), [help tests](crates/rw-console/tests/help.rs), [student window tests](apps/student/tests/windows.rs) |
+| HLP-05 | Shared clipboard | 3 | Tested | Differs: off until the teacher turns it on for that session. [interface tests](apps/console/tests/interface.rs), [help tests](crates/rw-console/tests/help.rs) |
+| HLP-06 | Send key combinations and saved key sequences | 3 | Tested | Ctrl+Alt+Del only where Windows policy already allows it. [interface tests](apps/console/tests/interface.rs), [help tests](crates/rw-console/tests/help.rs) |
 
 ## Talk
 
