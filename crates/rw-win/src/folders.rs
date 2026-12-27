@@ -91,3 +91,46 @@ pub fn keep_private(path: &Path) -> Result<(), PrivateFolderError> {
     unsafe { SetFileSecurityW(name, what, rules.0) }.ok().doing("protecting a private folder")?;
     Ok(())
 }
+
+fn is_owned_by_administrators(name: PCWSTR) -> Result<bool, WinError> {
+    let (mut owner, mut descriptor) = (PSID::default(), PSECURITY_DESCRIPTOR::default());
+    // SAFETY: `owner` points into `descriptor`, which is freed only after it has
+    // been looked at.
+    unsafe {
+        GetNamedSecurityInfoW(
+            name,
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            None,
+            None,
+            &mut descriptor,
+        )
+        .ok()
+        .doing("finding out who made a folder")?;
+        let _descriptor = Descriptor(descriptor);
+        Ok(IsWellKnownSid(owner, WinBuiltinAdministratorsSid).as_bool()
+            || IsWellKnownSid(owner, WinLocalSystemSid).as_bool())
+    }
+}
+
+/// Who may do what, in memory that Windows handed out.
+struct Descriptor(PSECURITY_DESCRIPTOR);
+
+impl Descriptor {
+    fn parse(rules: PCWSTR) -> Result<Self, WinError> {
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: the text ends in a zero, and the result is owned right away.
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                rules,
+                SDDL_REVISION_1,
+                &mut descriptor,
+                None,
+            )
+        }
+        .doing("reading access rules")?;
+        Ok(Self(descriptor))
+    }
+}
