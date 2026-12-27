@@ -512,4 +512,51 @@ impl Desk {
         self.publish_status();
         result
     }
+
+    fn scene(&self) -> Scene {
+        // Sorted, so that nothing changes just because a hash map was reordered.
+        let mut consoles: Vec<(&SessionId, &Attached)> = self.attached.iter().collect();
+        consoles.sort_by_key(|(session, _)| session.0);
+        let names = |matches: &dyn Fn(&Attached) -> bool| {
+            let matching = consoles.iter().filter(|(_, console)| matches(console));
+            let mut names: Vec<String> =
+                matching.map(|(_, console)| console.viewer.name.clone()).collect();
+            names.sort();
+            names.dedup();
+            names
+        };
+        let watching = Watching {
+            connected: names(&|_| true),
+            on_wall: names(&|a| a.streams.values().any(|s| !s.close_up)),
+            close_up: names(&|a| a.streams.values().any(|s| s.close_up)),
+            control: self.control.and_then(|(holder, _)| {
+                self.attached.get(&holder).map(|console| console.viewer.name.clone())
+            }),
+        };
+        let locking_letter = self.letters.iter().find(|kept| {
+            matches!(kept.letter.kind, LetterKind::Message { lock_input: true, .. })
+                && self.is_connected(kept.owner)
+        });
+        let locking_console = consoles.iter().find(|(_, console)| console.hold.lock_input);
+        Scene {
+            watching,
+            locked_by: locking_console
+                .map(|(_, console)| console.viewer.name.clone())
+                .or(locking_letter.map(|kept| kept.from.clone())),
+            eyes_up: consoles.iter().find_map(|(_, console)| {
+                let text = console.hold.eyes_up.clone()?;
+                Some(EyesUp { from: console.viewer.name.clone(), text })
+            }),
+            letters: self
+                .letters
+                .iter()
+                .map(|kept| Received {
+                    from: kept.from.clone(),
+                    letter: kept.letter.clone(),
+                    can_close: self.can_close(kept),
+                })
+                .collect(),
+            hand_up: self.hand_up,
+        }
+    }
 }
