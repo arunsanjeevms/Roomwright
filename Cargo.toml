@@ -8,11 +8,9 @@ edition = "2024"
 rust-version = "1.95"
 publish = false
 license = "GPL-3.0-or-later"
-repository = "https://github.com/arunsanjeevms/Roomwright"
 
 [workspace.dependencies]
 rw-proto = { path = "crates/rw-proto" }
-rw-policy = { path = "crates/rw-policy" }
 rw-link = { path = "crates/rw-link" }
 rw-media = { path = "crates/rw-media" }
 rw-win = { path = "crates/rw-win" }
@@ -34,7 +32,6 @@ getrandom = "0.4"
 hmac = "0.13"
 jiff = { version = "1.1", features = ["serde"] }
 jpeg-encoder = { version = "0.7", features = ["simd"] }
-parking_lot = "0.13"
 miniz_oxide = "0.9"
 png = "0.18"
 postcard = { version = "1.2", default-features = false, features = ["use-std"] }
@@ -44,8 +41,6 @@ redb = "5.0"
 serde = { version = "1.0", features = ["derive"] }
 sha2 = "0.11"
 snow = "0.10"
-socket2 = "0.6"
-subtle = "2.6"
 tempfile = "3.27"
 thiserror = "2.0"
 tokio = { version = "1.55", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util"] }
