@@ -6,7 +6,7 @@ const questions: [question: string, answer: ReactNode][] = [
   [
     "Can I use it with my class now?",
     <>
-      Not yet. Version 0.1 is for trying the console with its practice class. The student program
+      Not yet. Version 0.2 is for trying the console with its practice class. The student program
       still has to be tested on real student PCs, and Roomwright hasn’t been through an independent
       security review.
     </>,
