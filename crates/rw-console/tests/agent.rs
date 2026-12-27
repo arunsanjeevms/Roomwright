@@ -109,3 +109,45 @@ async fn wishes_made_before_anyone_signs_in_come_true_afterwards() {
     }
     drop(service.node);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_signed_out_student_is_noticed() {
+    let (mut teacher, service, key) = start().await;
+    let (student, served) = sign_in(&service.board, 1).await;
+    teacher
+        .wait_for(
+            "somebody is signed in",
+            |event| matches!(event, ConsoleEvent::Status { status, .. } if status.user.is_some()),
+        )
+        .await;
+    student.desk.student(StudentAction::RaiseHand(true));
+    teacher
+        .wait_for("the hand", |event| matches!(event, ConsoleEvent::Hand { raised: true, .. }))
+        .await;
+
+    student.agent.abort();
+    teacher.wait_for("nobody is signed in", |event| {
+        matches!(event, ConsoleEvent::Status { status, .. } if status.screen == ScreenState::NoUser)
+    }).await;
+    served.await.unwrap();
+    let ask = Command::Help(HelpCommand::GetClipboard);
+    let refused = teacher.handle.request(&key, ask).await;
+    assert_eq!(refused, Err(RequestError::Refused(Refusal::NoUser)));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_without_its_service_lets_go_of_everything() {
+    let (teacher, service, key) = start().await;
+    let (student, served) = sign_in(&service.board, 1).await;
+    teacher.handle.set_hold(&key, Hold { lock_input: true, eyes_up: Some(String::new()) });
+    eventually("the lock holds", || student.pc.is_locked()).await;
+
+    // The service stops without warning.
+    let Service { node, board, .. } = service;
+    let pc = Arc::clone(&student.pc);
+    node.stop().await;
+    served.abort();
+    drop(board);
+    eventually("the keyboard works again", || !pc.is_locked()).await;
+    eventually("nothing covers the screen", || pc.scene().eyes_up.is_none()).await;
+}
