@@ -8,7 +8,7 @@ use std::{
     collections::{HashMap, HashSet},
     net::{Ipv6Addr, SocketAddr},
     path::{Path, PathBuf},
-    rc::{Rc, Weak},
+    rc::Rc,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
@@ -20,7 +20,7 @@ use rw_console::{
 };
 use rw_link::discover::{self, FoundPc};
 use rw_proto::{
-    Command, LookCommand, MonitorChoice, PublicKey, Reply, Role, StreamId, WallOptions,
+    Command, LookCommand, MessageId, MonitorChoice, PublicKey, Reply, Role, StreamId, WallOptions,
 };
 use rw_student::DEFAULT_PORT;
 use slint::{
@@ -33,6 +33,7 @@ use crate::{
     look::Look,
     pictures::{CLOSE_UP, Pictures, Signals, WALL},
     room::{Area, Filter, Metrics, Room, parse_group},
+    talk::Talk,
     ui::{
         DeskView, FoundPc as FoundView, LogRow, LookWindow, MainWindow, NeedView, SettingsView,
         SheetKind, Theme,
@@ -175,6 +176,13 @@ pub struct App {
     was_minimized: Cell<bool>,
     fitted: Cell<Option<Fitted>>,
 
+    pub(crate) talk: RefCell<Talk>,
+    /// The message or question whose dialog is open.
+    pub(crate) opened: Cell<Option<MessageId>>,
+    pub(crate) last_message: Cell<u64>,
+    /// Which PCs didn't do something a moment ago, and why.
+    failures: RefCell<Vec<(PublicKey, String)>>,
+
     view_timer: Timer,
     toast_timer: Timer,
     failure_timer: Timer,
@@ -214,6 +222,10 @@ impl App {
             needs: Rc::default(),
             was_minimized: Cell::new(false),
             fitted: Cell::default(),
+            talk: RefCell::default(),
+            opened: Cell::default(),
+            last_message: Cell::default(),
+            failures: RefCell::default(),
             view_timer: Timer::default(),
             toast_timer: Timer::default(),
             failure_timer: Timer::default(),
@@ -254,6 +266,7 @@ impl App {
         self.apply_colours(settings.view.colours);
         self.known.borrow_mut().extend(settings.pcs.iter().map(|pc| pc.key));
         self.connect_callbacks();
+        self.connect_lesson();
         {
             let mut room = self.room.borrow_mut();
             room.set_grid(settings.view.grid);
@@ -403,6 +416,7 @@ impl App {
         let picture = |key: &PublicKey| images.get(key).cloned().unwrap_or_default();
         show(&self.desks, room.views(zone, picture));
         show(&self.needs, room.needs(now, zone));
+        self.show_audience(&room);
 
         let window = &self.window;
         let connected = format!("{} of {} connected", room.online_count(), room.count());
@@ -580,7 +594,8 @@ impl App {
                 self.change_room(|room| room.apply(event, Timestamp::now()));
                 self.with_look(|look| look.link_changed(self, *pc, *state));
             }
-            ConsoleEvent::Closed { .. } | ConsoleEvent::Answered { .. } => {}
+            ConsoleEvent::Closed { .. } | ConsoleEvent::Answered { .. } => self.talk_event(event),
+            ConsoleEvent::Failed { pc, reason, .. } => self.note_failure(*pc, reason),
             ConsoleEvent::Status { .. } | ConsoleEvent::Hand { .. } => {
                 self.change_room(|room| room.apply(event, Timestamp::now()));
             }
@@ -651,7 +666,7 @@ impl App {
 
     // ---- Looking closely
 
-    fn look_at_chosen(self: &Rc<Self>) {
+    pub(crate) fn look_at_chosen(self: &Rc<Self>) {
         let first = self.room.borrow().chosen_online().first().copied();
         if let Some(pc) = first {
             self.look_at(pc);
@@ -774,7 +789,14 @@ impl App {
                 });
             }
             SheetKind::ActionLog => self.fill_action_log(),
-            SheetKind::Regroup | SheetKind::About | SheetKind::Message | SheetKind::None => {}
+            SheetKind::EyesUp | SheetKind::Write | SheetKind::Ask | SheetKind::Keys => {
+                self.lesson_sheet_opening();
+            }
+            SheetKind::Regroup
+            | SheetKind::About
+            | SheetKind::Message
+            | SheetKind::Sent
+            | SheetKind::None => {}
         }
     }
 
@@ -882,8 +904,7 @@ impl App {
             self.console.reconnect();
         }
         self.apply_colours(colours);
-        window.set_sheet(SheetKind::None);
-        window.invoke_focus_board();
+        self.close_sheet();
         self.tick();
         self.update_walls();
     }
@@ -999,7 +1020,7 @@ impl App {
     // ---- Helpers
 
     /// Runs `work` on the async runtime and `then` back on this thread.
-    fn run<T: Send + 'static>(
+    pub(crate) fn run<T: Send + 'static>(
         &self,
         work: impl Future<Output = T> + Send + 'static,
         then: impl FnOnce(&Rc<Self>, T) + Send + 'static,
@@ -1011,7 +1032,7 @@ impl App {
         });
     }
 
-    fn change_settings(&self, change: impl FnOnce(&mut rw_console::ConsoleSettings)) {
+    pub(crate) fn change_settings(&self, change: impl FnOnce(&mut rw_console::ConsoleSettings)) {
         if let Err(error) = self.console.change_settings(change) {
             self.not_saved(&error);
         }
@@ -1047,7 +1068,12 @@ impl App {
         }
     }
 
-    fn toast(&self, text: &str) {
+    pub(crate) fn close_sheet(&self) {
+        self.window.set_sheet(SheetKind::None);
+        self.window.invoke_focus_board();
+    }
+
+    pub(crate) fn toast(&self, text: &str) {
         self.window.set_toast(text.into());
         let window = self.window.as_weak();
         self.toast_timer.start(TimerMode::SingleShot, TOAST_TIME, move || {
@@ -1231,7 +1257,7 @@ fn action_in_words(name: &str) -> &str {
     }
 }
 
-fn capital(text: &str) -> String {
+pub(crate) fn capital(text: &str) -> String {
     let mut letters = text.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
