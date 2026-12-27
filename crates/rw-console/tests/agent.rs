@@ -9,8 +9,8 @@ use common::{Teacher, eventually};
 use rw_console::{ConsoleEvent, LinkState, RequestError};
 use rw_link::Identity;
 use rw_proto::{
-    Capabilities, Command, HelpCommand, Hold, LookCommand, MediaPayload, MonitorChoice, PublicKey,
-    Refusal, Reply, Role, ScreenState, StreamId, WallOptions,
+    Capabilities, Command, HelpCommand, Hold, Letter, LetterKind, LookCommand, MediaPayload,
+    MessageId, MonitorChoice, PublicKey, Refusal, Reply, Role, ScreenState, StreamId, WallOptions,
 };
 use rw_store::SettingsFile;
 use rw_student::{
@@ -87,6 +87,14 @@ async fn wishes_made_before_anyone_signs_in_come_true_afterwards() {
     teacher.handle.set_wall(&key, Some(WALL));
     let hold = Hold { lock_input: true, eyes_up: None };
     teacher.handle.set_hold(&key, hold);
+    let letter = |id, keep_open| Letter {
+        id: MessageId(id),
+        text: "Test in progress".into(),
+        kind: LetterKind::Message { keep_open, lock_input: false },
+    };
+    teacher.handle.send_letter(&key, letter(1, true)).await.unwrap();
+    let refused = teacher.handle.send_letter(&key, letter(2, false)).await;
+    assert_eq!(refused, Err(RequestError::Refused(Refusal::NoUser)));
     let snapshot = Command::Look(LookCommand::Snapshot(MonitorChoice::Primary));
     let refused = teacher.handle.request(&key, snapshot.clone()).await;
     assert_eq!(refused, Err(RequestError::Refused(Refusal::NoUser)));
@@ -96,6 +104,11 @@ async fn wishes_made_before_anyone_signs_in_come_true_afterwards() {
     assert!(matches!(packet.payload, MediaPayload::Picture(_)));
     eventually("the lock holds", || student.pc.is_locked()).await;
     assert_eq!(student.pc.scene().watching.on_wall, ["Ms Okonkwo"]);
+    let has_message = |pc: &SimulatedPc| {
+        let letters = pc.scene().letters;
+        letters.len() == 1 && letters[0].letter.id == MessageId(1) && !letters[0].can_close
+    };
+    eventually("the message is there", || has_message(&student.pc)).await;
     let snapshot = teacher.handle.request(&key, snapshot).await;
     assert!(matches!(snapshot, Ok(Reply::Snapshot(_))));
 
@@ -103,6 +116,7 @@ async fn wishes_made_before_anyone_signs_in_come_true_afterwards() {
     drop(student);
     let (next, _served) = sign_in(&service.board, 2).await;
     eventually("the lock holds for the next one", || next.pc.is_locked()).await;
+    eventually("so does the message", || has_message(&next.pc)).await;
     served.await.unwrap();
     for _ in 0..5 {
         teacher.next_picture(WALL.stream).await;
