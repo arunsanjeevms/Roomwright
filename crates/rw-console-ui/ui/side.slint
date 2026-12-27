@@ -115,17 +115,27 @@ component Divider {
 
 export component SidePanel inherits Rectangle {
     in property <SelectionView> selection;
+    in property <AudienceView> audience;
     in property <[NeedView]> needs;
     in property <[SentView]> sent;
     in property <string> class-title;
     in property <string> class-subtitle;
     callback need-chosen(id: int);
     callback clear;
+    callback toggle-eyes-up;
+    callback toggle-lock;
+    callback write;
+    callback ask;
+    callback lower-hands;
+    callback open-sent(id: string);
     callback look;
+    callback take-control;
     callback save-picture;
     callback rename;
     callback regroup;
     callback remove;
+
+    property <bool> reachable: root.audience.count > 0;
 
     width: 288px;
 
@@ -173,93 +183,186 @@ export component SidePanel inherits Rectangle {
             }
         }
 
-        Rule { }
+        VerticalLayout {
+            padding-left: 1px;
 
-        ScrollView {
-            vertical-stretch: 1;
+            HorizontalLayout {
+                vertical-stretch: 0;
+                padding: 16px;
+                padding-right: 10px;
+                padding-bottom: 12px;
 
-            VerticalLayout {
-                padding: 8px;
-                alignment: start;
-                spacing: 2px;
-
-                if root.selection.count == 0: VerticalLayout {
+                VerticalLayout {
+                    horizontal-stretch: 1;
                     spacing: 2px;
+                    alignment: start;
 
-                    HorizontalLayout {
-                        padding: 8px;
-                        padding-bottom: 6px;
-                        Words { text: @tr("Needs you"); font-weight: 600; }
+                    Heading {
+                        text: root.selection.count > 0 ? root.selection.title : root.class-title;
+                        wrap: word-wrap;
                     }
 
-                    if root.needs.length == 0: HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        Fine {
-                            text: @tr("Nobody right now. Raised hands and lost connections appear here.");
-                            font-size: Theme.body;
-                            wrap: word-wrap;
-                        }
-                    }
-
-                    for need in root.needs: NeedRow {
-                        need: need;
-                        clicked => { root.need-chosen(need.id); }
+                    Fine {
+                        text: root.selection.count > 0 ? root.selection.subtitle : root.class-subtitle;
+                        font-size: Theme.body;
+                        wrap: word-wrap;
                     }
                 }
 
                 if root.selection.count > 0: VerticalLayout {
+                    alignment: start;
+                    IconButton {
+                        icon: Icons.close;
+                        label: @tr("Choose nobody");
+                        clicked => { root.clear(); }
+                    }
+                }
+            }
+
+            Rule { }
+
+            ScrollView {
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    padding: 8px;
+                    alignment: start;
                     spacing: 2px;
 
-                    if root.selection.facts.length > 0: VerticalLayout {
-                        padding: 8px;
-                        padding-bottom: 12px;
-                        spacing: 4px;
+                    // These stay in the same place, whether they reach one student,
+                    // several or the whole class.
+                    ActionRow {
+                        icon: Icons.eyes-up;
+                        tint: root.audience.eyes-up ? Theme.red : Theme.blue;
+                        text: root.audience.eyes-up ? @tr("End eyes up") : @tr("Eyes up");
+                        active: root.audience.eyes-up;
+                        enabled: root.reachable;
+                        clicked => { root.toggle-eyes-up(); }
+                    }
 
-                        for fact in root.selection.facts: HorizontalLayout {
-                            spacing: 10px;
-                            Fine { width: 84px; text: fact.label; vertical-alignment: top; }
-                            Words { horizontal-stretch: 1; text: fact.value; wrap: word-wrap; vertical-alignment: top; font-size: 13px; }
+                    ActionRow {
+                        icon: root.audience.locked ? Icons.keyboard : Icons.keyboard-locked;
+                        tint: root.audience.locked ? Theme.red : Theme.blue;
+                        text: root.audience.locked ? @tr("Unlock mouse and keyboard") : @tr("Lock mouse and keyboard");
+                        active: root.audience.locked;
+                        enabled: root.reachable;
+                        clicked => { root.toggle-lock(); }
+                    }
+
+                    ActionRow {
+                        icon: Icons.message;
+                        text: @tr("Send a message…");
+                        enabled: root.reachable;
+                        clicked => { root.write(); }
+                    }
+
+                    ActionRow {
+                        icon: Icons.ask;
+                        text: @tr("Ask a question…");
+                        enabled: root.reachable;
+                        clicked => { root.ask(); }
+                    }
+
+                    if root.audience.hands > 0: ActionRow {
+                        icon: Icons.hand;
+                        tint: Theme.orange;
+                        text: root.audience.hands == 1 ? @tr("Take the hand down") : @tr("Take {} hands down", root.audience.hands);
+                        clicked => { root.lower-hands(); }
+                    }
+
+                    Divider { }
+
+                    if root.selection.count == 0: VerticalLayout {
+                        spacing: 2px;
+
+                        Title { text: @tr("Needs you"); }
+
+                        if root.needs.length == 0: HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            Fine {
+                                text: @tr("Nobody right now. Raised hands and lost connections appear here.");
+                                font-size: Theme.body;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        for need in root.needs: NeedRow {
+                            need: need;
+                            clicked => { root.need-chosen(need.id); }
+                        }
+
+                        if root.sent.length > 0: VerticalLayout {
+                            spacing: 2px;
+                            padding-top: 10px;
+                            Title { text: @tr("Sent"); }
+                            for sent in root.sent: SentRow {
+                                sent: sent;
+                                clicked => { root.open-sent(sent.id); }
+                            }
                         }
                     }
 
-                    ActionRow {
-                        icon: Icons.look;
-                        text: root.selection.count == 1 ? @tr("Look at this screen") : @tr("Look at the first screen");
-                        enabled: root.selection.online > 0;
-                        clicked => { root.look(); }
-                    }
+                    if root.selection.count > 0: VerticalLayout {
+                        spacing: 2px;
 
-                    ActionRow {
-                        icon: Icons.snapshot;
-                        text: root.selection.count == 1 ? @tr("Save a picture") : @tr("Save a picture of each");
-                        enabled: root.selection.online > 0;
-                        clicked => { root.save-picture(); }
-                    }
+                        ActionRow {
+                            icon: Icons.look;
+                            text: root.selection.count == 1 ? @tr("Look at this screen") : @tr("Look at the first screen");
+                            enabled: root.selection.online > 0;
+                            clicked => { root.look(); }
+                        }
 
-                    Rectangle { height: 8px; }
-                    Rule { }
-                    Rectangle { height: 8px; }
+                        if root.selection.count == 1: ActionRow {
+                            icon: Icons.pointer;
+                            text: @tr("Help with mouse and keyboard");
+                            enabled: root.selection.online > 0;
+                            clicked => { root.take-control(); }
+                        }
 
-                    if root.selection.count == 1: ActionRow {
-                        icon: Icons.rename;
-                        tint: Theme.soft;
-                        text: @tr("Rename…");
-                        clicked => { root.rename(); }
-                    }
+                        ActionRow {
+                            icon: Icons.snapshot;
+                            text: root.selection.count == 1 ? @tr("Save a picture") : @tr("Save a picture of each");
+                            enabled: root.selection.online > 0;
+                            clicked => { root.save-picture(); }
+                        }
 
-                    ActionRow {
-                        icon: Icons.group;
-                        tint: Theme.soft;
-                        text: @tr("Move to a group…");
-                        clicked => { root.regroup(); }
-                    }
+                        Divider { }
 
-                    ActionRow {
-                        icon: Icons.remove;
-                        tint: Theme.red;
-                        text: @tr("Remove from Roomwright…");
-                        clicked => { root.remove(); }
+                        if root.selection.count == 1: ActionRow {
+                            icon: Icons.rename;
+                            tint: Theme.soft;
+                            text: @tr("Rename…");
+                            clicked => { root.rename(); }
+                        }
+
+                        ActionRow {
+                            icon: Icons.group;
+                            tint: Theme.soft;
+                            text: @tr("Move to a group…");
+                            clicked => { root.regroup(); }
+                        }
+
+                        ActionRow {
+                            icon: Icons.remove;
+                            tint: Theme.red;
+                            text: @tr("Remove from Roomwright…");
+                            clicked => { root.remove(); }
+                        }
+
+                        if root.selection.facts.length > 0: Divider { }
+
+                        if root.selection.facts.length > 0: VerticalLayout {
+                            padding: 8px;
+                            padding-bottom: 12px;
+                            spacing: 4px;
+
+                            for fact in root.selection.facts: HorizontalLayout {
+                                spacing: 10px;
+                                Fine { width: 84px; text: fact.label; vertical-alignment: top; }
+                                Words { horizontal-stretch: 1; text: fact.value; wrap: word-wrap; vertical-alignment: top; font-size: 13px; }
+                            }
+                        }
                     }
                 }
             }
