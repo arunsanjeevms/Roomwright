@@ -131,3 +131,52 @@ fn eyes_up_covers_every_monitor() {
     pupil.sees(|_| ());
     assert!(pupil.windows.covers().is_empty());
 }
+
+#[test]
+fn a_message_is_closed_by_reading_it() {
+    let pupil = Pupil::new();
+    let window = pupil.windows.letter();
+    let message = LetterKind::Message { keep_open: false, lock_input: false };
+    pupil.sees(|scene| scene.letters = vec![letter(4, message)]);
+    pupil.stage.show(window, 480.0, 260.0, 1.0).unwrap();
+    pupil.click(window, "Got it");
+    assert_eq!(*pupil.done.borrow(), [StudentAction::Close(MessageId(4))]);
+}
+
+#[test]
+fn a_message_that_has_to_stay_cannot_be_closed() {
+    let pupil = Pupil::new();
+    let window = pupil.windows.letter();
+    let message = LetterKind::Message { keep_open: true, lock_input: false };
+    pupil.sees(|scene| scene.letters = vec![letter(4, message)]);
+    pupil.stage.show(window, 480.0, 260.0, 1.0).unwrap();
+    assert!(ElementHandle::find_by_accessible_label(window, "Got it").next().is_none());
+    window.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+    assert!(pupil.done.borrow().is_empty() && window.window().is_visible());
+}
+
+#[test]
+fn a_question_is_answered_by_choosing_and_writing() {
+    let pupil = Pupil::new();
+    let window = pupil.windows.letter();
+    pupil.sees(|scene| scene.letters = vec![letter(9, question(false, true))]);
+    pupil.stage.show(window, 480.0, 460.0, 1.0).unwrap();
+    assert!(!window.get_can_send());
+    pupil.click(window, "Magic");
+    pupil.click(window, "Condensation");
+    let picked: Vec<bool> = window.get_picked().iter().collect();
+    assert_eq!(picked, [false, true, false], "one choice replaces the other");
+    pupil.click(window, "Your answer");
+    pupil.stage.on(window).type_text("and dust");
+
+    // Another message arrives in the middle of it.
+    let message = LetterKind::Message { keep_open: false, lock_input: false };
+    pupil.sees(|scene| {
+        scene.letters = vec![letter(9, question(false, true)), letter(10, message)];
+    });
+    assert_eq!(window.get_place(), "1 of 2");
+    assert_eq!(window.get_answer(), "and dust");
+    pupil.click(window, "Send answer");
+    let answer = Answer { choices: vec![1], text: "and dust".into() };
+    assert_eq!(*pupil.done.borrow(), [StudentAction::Answer { id: MessageId(9), answer }]);
+}
