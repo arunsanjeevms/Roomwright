@@ -155,3 +155,45 @@ async fn start(
     };
     Started { action, result }
 }
+
+impl Started {
+    async fn finish(self, shared: &Shared, viewer: &Viewer) -> Result<Reply, Refusal> {
+        let result = match self.result {
+            Ok(running) => running.finish().await,
+            Err(refusal) => Err(refusal),
+        };
+        if let Some(action) = self.action {
+            shared.record(ActionRecord {
+                actor: viewer.name.clone(),
+                target: shared.name.clone(),
+                action: action.to_owned(),
+                detail: String::new(),
+                outcome: match &result {
+                    Ok(_) => Outcome::Done,
+                    Err(refusal) => Outcome::Refused(refusal.to_string()),
+                },
+            });
+        }
+        result
+    }
+}
+
+async fn send(sender: &LinkSender, message: &ToConsole) -> Result<(), rw_link::SendError> {
+    match encode(message) {
+        Ok(bytes) => sender.send(Channel::Control, bytes).await,
+        Err(error) => {
+            tracing::error!(%error, "a message could not be encoded");
+            Ok(())
+        }
+    }
+}
+
+impl Shared {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities { dry_run: self.dry_run, ..self.media }
+    }
+
+    fn record(&self, record: ActionRecord) {
+        self.log.write(Timestamp::now(), record);
+    }
+}
