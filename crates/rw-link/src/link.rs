@@ -287,3 +287,44 @@ async fn next_chunk(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{DuplexStream, duplex};
+
+    use super::*;
+    use crate::{Identity, accept, connect};
+
+    type Side = (LinkSender, LinkReceiver);
+
+    async fn secure_pair(buffer: usize) -> (Secured<DuplexStream>, Secured<DuplexStream>) {
+        let (teacher, student) = (Identity::generate().unwrap(), Identity::generate().unwrap());
+        let (a, b) = duplex(buffer);
+        let (a, b) = tokio::join!(connect(a, &teacher, None), accept(b, &student));
+        (a.unwrap(), b.unwrap())
+    }
+
+    async fn pair(buffer: usize) -> (Side, Side) {
+        let (a, b) = secure_pair(buffer).await;
+        (start(a, LinkOptions::default()), start(b, LinkOptions::default()))
+    }
+
+    #[tokio::test]
+    async fn messages_of_every_size_arrive_whole_and_in_order() {
+        let ((tx, _keep), (_tx, mut rx)) = pair(64 * 1024).await;
+        let sizes = [0, 1, 16 * 1024, 16 * 1024 + 1, 700_000];
+        let sending = async {
+            for size in sizes {
+                tx.send(Channel::Media, vec![size as u8; size]).await.unwrap();
+            }
+        };
+        let receiving = async {
+            for size in sizes {
+                let (channel, message) = rx.recv().await.unwrap();
+                assert_eq!((channel, message.len()), (Channel::Media, size));
+                assert!(message.iter().all(|b| *b == size as u8));
+            }
+        };
+        tokio::join!(sending, receiving);
+    }
+}
