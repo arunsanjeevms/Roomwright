@@ -196,3 +196,62 @@ impl From<AppPattern> for String {
         pattern.0
     }
 }
+
+/// What is known about one running program. This is a view for a single check,
+/// so unlike the rules it is never stored or sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AppFacts<'a> {
+    /// The file name, such as `game.exe`.
+    pub exe_name: &'a str,
+    /// Where the file is, as a normal path with a drive letter and long folder
+    /// names. `None` if Windows won't say.
+    ///
+    /// Without it, an essential program is recognised by its name alone and
+    /// patterns that name a folder don't match. A student's own programs always
+    /// have a path that a service can read, so look it up from there.
+    pub full_path: Option<&'a str>,
+    /// The product name written in the file.
+    pub product_name: Option<&'a str>,
+    pub trusted: &'a TrustedDirs,
+}
+
+/// Which programs are allowed.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppPolicy {
+    pub mode: ListMode,
+    pub patterns: Vec<AppPattern>,
+}
+
+impl AppPolicy {
+    /// Decides whether a program may run. The ones that Windows, accessibility
+    /// or Roomwright depend on always may.
+    ///
+    /// Ask only about programs a student opens, which means those with a window
+    /// in their session. Drivers and updaters run there too, and the stricter
+    /// modes would stop them.
+    pub fn check(&self, app: &AppFacts<'_>) -> Verdict {
+        let path = app.full_path.map(paths::tidy).filter(|path| paths::is_full(path));
+        if essential::is_essential(app.exe_name, path.as_deref(), app.trusted) {
+            return Verdict::Allowed;
+        }
+        // The product name catches a blocked program that has been renamed. It
+        // never gets one allowed, because anyone can write a name into a file.
+        let product = app.product_name.filter(|_| self.mode == ListMode::BlockListed);
+        self.mode.judge(|| {
+            let matches = |pattern: &&AppPattern| {
+                pattern.matches_file(app.exe_name, path.as_deref())
+                    || product.is_some_and(|product| pattern.matches_product(product))
+            };
+            self.patterns.iter().find(matches).map(ToString::to_string)
+        })
+    }
+
+    pub fn is_unrestricted(&self) -> bool {
+        match self.mode {
+            ListMode::Open => true,
+            ListMode::BlockListed => self.patterns.is_empty(),
+            ListMode::OnlyListed | ListMode::BlockAll => false,
+        }
+    }
+}
