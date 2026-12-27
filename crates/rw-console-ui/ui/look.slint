@@ -73,14 +73,26 @@ export component LookWindow inherits Window {
         keys.focus();
     }
 
-            HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 14px;
-                spacing: 8px;
-                cross-axis-alignment: center;
+    // Everything typed goes to the student's PC while the teacher helps there.
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (!root.helping) { return reject; }
+            root.key(event.text, true, event.modifiers.control, event.modifiers.alt, event.modifiers.meta);
+            return accept;
+        }
+        key-released(event) => {
+            if (!root.helping) { return reject; }
+            root.key(event.text, false, event.modifiers.control, event.modifiers.alt, event.modifiers.meta);
+            return accept;
+        }
+        changed has-focus => {
+            if (!self.has-focus && root.helping) { root.let-go(); }
+        }
 
-                IconButton { icon: Icons.chevron-left; label: @tr("Previous student"); enabled: root.has-previous; clicked => { root.previous(); } }
-                IconButton { icon: Icons.chevron-right; label: @tr("Next student"); enabled: root.has-next; clicked => { root.next(); } }
+        VerticalLayout {
+            Rectangle {
+                height: 52px;
+                background: Theme.panel;
 
                 VerticalLayout {
                     horizontal-stretch: 1;
