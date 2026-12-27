@@ -249,3 +249,39 @@ impl<'a> Attributes<'a> {
         LPPROC_THREAD_ATTRIBUTE_LIST(self.buffer.as_ptr().cast_mut().cast())
     }
 }
+
+impl Drop for Attributes<'_> {
+    fn drop(&mut self) {
+        // SAFETY: the list was set up, or is all zeros, which this accepts.
+        unsafe { DeleteProcThreadAttributeList(self.list()) };
+    }
+}
+
+/// Puts arguments on one line, so that the program reads back the same ones.
+fn command_line(program: &OsStr, arguments: &[&str]) -> Vec<u16> {
+    let mut line = format!("\"{}\"", program.to_string_lossy());
+    for argument in arguments {
+        line.push(' ');
+        quote(argument, &mut line);
+    }
+    wide(line)
+}
+
+fn quote(argument: &str, line: &mut String) {
+    let is_plain = |letter: char| !letter.is_whitespace() && letter != '"';
+    if !argument.is_empty() && argument.chars().all(is_plain) {
+        line.push_str(argument);
+        return;
+    }
+    line.push('"');
+    let mut slashes = 0;
+    for letter in argument.chars() {
+        // Before a quote, every backslash has to be doubled.
+        let extra = if letter == '"' { slashes + 1 } else { 0 };
+        line.extend(std::iter::repeat_n('\\', extra));
+        line.push(letter);
+        slashes = if letter == '\\' { slashes + 1 } else { 0 };
+    }
+    line.extend(std::iter::repeat_n('\\', slashes));
+    line.push('"');
+}
