@@ -283,8 +283,13 @@ async fn stream<T: Send + 'static>(
         // wrong, unless its thread never got going.
         let starting = shot.number == 0 && shots.has_changed().is_ok();
         if starting || sent == Some(shot.number) {
+            let settling = settle_at.unwrap_or_else(Instant::now);
             tokio::select! {
                 Ok(()) = shots.changed() => {}
+                () = sleep_until(settling.into()), if settle_at.is_some() => {
+                    sent = None;
+                    want = Want::Sharp;
+                }
                 // Without a capture thread this is all that can still happen.
                 () = refresh.notified() => {
                     sent = None;
@@ -319,6 +324,12 @@ async fn stream<T: Send + 'static>(
             }
         };
         sent = Some(shot.number);
+        let Some(packet) = packet else {
+            want = Want::Changes;
+            continue;
+        };
+        let is_video = matches!(packet.payload, MediaPayload::H264 { .. });
+        settle_at = is_video.then(|| Instant::now() + SETTLE_AFTER);
         // If this packet is lost, what follows can't build on it.
         let is_state = matches!(packet.payload, MediaPayload::State(_));
         want = if port.send_media(packet) && !is_state { Want::Changes } else { Want::Full };
