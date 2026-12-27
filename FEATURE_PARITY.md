@@ -104,3 +104,19 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | RUN-04 | Open a website or document; start a program | 5 | Planned | |
 | RUN-05 | See running apps and processes; close them on one or many PCs | 5 | Planned | |
 | RUN-06 | Show the desktop; start or stop the screensaver | 5 | Planned | |
+
+## Record and report
+
+| ID | Feature | Milestone | Status | Evidence and notes |
+|---|---|---|---|---|
+| REC-01 | Record by hand, on a weekly schedule, or while connected | 6 | Planned | Students see a banner |
+| REC-02 | Interval, quality, monitor, only on change, split by size | 6 | Planned | |
+| REC-03 | Delete recordings after a set number of days | 6 | Planned | |
+| REC-04 | Encrypt recordings; export to MP4 | 6 | Planned | |
+| REC-05 | Save as MP4, MKV or numbered JPEG pictures | 6 | Planned | |
+| REP-01 | App use, active and idle time, sign-ins | 6 | Planned | Off by default |
+| REP-02 | Websites visited, by student, PC and time | 6 | Planned | Differs: Off by default, then site names only. An administrator can add page addresses and titles at install. Text after `?` or `#` and private windows are never recorded |
+| REP-03 | Filter by date, PC, student and app; tables and charts | 6 | Planned | |
+| REP-04 | Export to CSV and Excel | 6 | Planned | |
+| REP-05 | Retention limits on the PC and in the database | 6 | Planned | |
+| REP-06 | Programs started and processes running | 6 | Planned | Off by default |
