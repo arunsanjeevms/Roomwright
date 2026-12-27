@@ -92,3 +92,9 @@ impl Stage {
         Actor { stage: self, window }
     }
 }
+
+/// A window on the stage, ready to be used the way a person would.
+pub struct Actor<'a, W> {
+    stage: &'a Stage,
+    window: &'a W,
+}
