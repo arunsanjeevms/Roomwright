@@ -80,3 +80,47 @@ impl Drop for Student {
         let _ = self.process.wait();
     }
 }
+
+impl Student {
+    fn start(
+        program: &Path,
+        folder: &Path,
+        number: u32,
+        enrolment: Option<&Path>,
+        listen: SocketAddr,
+    ) -> anyhow::Result<Self> {
+        let mut command = Process::new(program);
+        command
+            .arg("try")
+            .arg("--folder")
+            .arg(folder.join(format!("student-{number}")))
+            .args(["--simulate", &number.to_string()])
+            .args(["--name", &format!("LAB-{number:02}")])
+            .args(["--listen", &listen.to_string()])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        if let Some(file) = enrolment {
+            command.arg("--enrol").arg(file);
+        }
+        let mut process = command.spawn().context("starting a student")?;
+        let mut line = String::new();
+        let output = process.stdout.take().context("no output")?;
+        BufReader::new(output).read_line(&mut line)?;
+        let address = line.trim().rsplit(' ').next().and_then(|address| address.parse().ok());
+        let Some(address) = address else { bail!("student {number} did not start: {line}") };
+        Ok(Self { number, process, address })
+    }
+
+    /// Ends it the way Windows shuts a service down.
+    fn close(mut self) -> anyhow::Result<bool> {
+        drop(self.process.stdin.take());
+        let end = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < end {
+            if let Some(status) = self.process.try_wait()? {
+                return Ok(status.success());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Ok(false)
+    }
+}
