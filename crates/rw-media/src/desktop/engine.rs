@@ -167,4 +167,49 @@ impl<P: Platform> Engine<P> {
             wait = left.min(LONGEST_WAIT);
         }
     }
+
+    /// Takes up to about `wait`, and returns `None` if the caller should look
+    /// again.
+    fn look(
+        &mut self,
+        choice: MonitorChoice,
+        wait: Duration,
+    ) -> Result<Option<Grab>, CaptureError> {
+        if self.is_protected() {
+            return Ok(self.report_protected(wait));
+        }
+        let pause = self.retry_at.saturating_duration_since(self.platform.now());
+        if !pause.is_zero() {
+            self.platform.sleep(pause.min(wait).min(BLOCKED_WAIT));
+            return Ok(None);
+        }
+        let frame = match self.capture(choice, wait) {
+            Ok(Some(frame)) => frame,
+            Ok(None) => return Ok(None),
+            Err(Setback::Refused(error)) => return Err(error),
+            Err(Setback::Lost(error)) => {
+                self.lose(&error);
+                return Ok(None);
+            }
+        };
+        // A prompt may have opened since the check above, and be in the frame.
+        if self.is_protected() {
+            return Ok(self.report_protected(Duration::ZERO));
+        }
+        self.seen.insert(choice, self.changes);
+        self.told_protected = false;
+        self.failing_since = None;
+        Ok(Some(Grab::Frame(frame)))
+    }
+
+    /// Lets go of everything while the screen is protected, and for a moment
+    /// after.
+    fn is_protected(&mut self) -> bool {
+        let now = self.platform.now();
+        if self.platform.is_protected() {
+            self.close();
+            self.protected_until = Some(now + SETTLE);
+        }
+        self.protected_until.is_some_and(|until| now < until)
+    }
 }
