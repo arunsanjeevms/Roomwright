@@ -5,6 +5,7 @@
 /shots/diff/
 node_modules/
 /site/dist/
+/site/dist-html/
 
 # Third-party archives and installers never belong in this repository.
 *.rar
