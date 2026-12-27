@@ -41,7 +41,9 @@ use crate::{
 
 /// Scrolling and zooming settle for this long before pictures are asked for.
 const VIEW_PAUSE: Duration = Duration::from_millis(200);
-const TOAST_TIME: Duration = Duration::from_secs(5);
+pub(crate) const TOAST_TIME: Duration = Duration::from_secs(5);
+/// Failures come in together when a whole class is asked. They are told as one.
+const FAILURE_PAUSE: Duration = Duration::from_millis(300);
 const SEARCH_TIME: Duration = Duration::from_secs(2);
 const LOG_ROWS: usize = 500;
 /// How large the main window opens, in logical pixels.
@@ -175,6 +177,7 @@ pub struct App {
 
     view_timer: Timer,
     toast_timer: Timer,
+    failure_timer: Timer,
     clock_timer: Timer,
 }
 
@@ -213,6 +216,7 @@ impl App {
             fitted: Cell::default(),
             view_timer: Timer::default(),
             toast_timer: Timer::default(),
+            failure_timer: Timer::default(),
             clock_timer: Timer::default(),
         });
         app.set_up();
@@ -582,6 +586,46 @@ impl App {
             }
         }
         self.with_look(|look| look.describe(self));
+    }
+
+    /// Asks several PCs for the same thing at once. `then` learns whose PC didn't
+    /// do it, and why.
+    pub(crate) fn ask_each(
+        &self,
+        pcs: &[PublicKey],
+        command: &Command,
+        then: impl FnOnce(&Rc<Self>, Vec<(String, String)>) + Send + 'static,
+    ) {
+        let ask = |pc: &PublicKey| self.runtime.spawn(self.console.request(pc, command.clone()));
+        let answers: Vec<_> = {
+            let room = self.room.borrow();
+            pcs.iter().map(|pc| (room.label(pc), ask(pc))).collect()
+        };
+        let work = async move {
+            let mut failed = Vec::new();
+            for (name, answer) in answers {
+                if let Ok(Err(error)) = answer.await {
+                    failed.push((name, error.to_string()));
+                }
+            }
+            failed
+        };
+        self.run(work, then);
+    }
+
+    pub(crate) fn note_failure(&self, pc: PublicKey, reason: &str) {
+        self.failures.borrow_mut().push((pc, reason.to_owned()));
+        let mailbox = self.mailbox.clone();
+        self.failure_timer.start(TimerMode::SingleShot, FAILURE_PAUSE, move || {
+            mailbox.post(|app| {
+                let failures = app.failures.take();
+                let named: Vec<(String, String)> = {
+                    let room = app.room.borrow();
+                    failures.into_iter().map(|(pc, reason)| (room.label(&pc), reason)).collect()
+                };
+                app.toast(&not_done(&named));
+            });
+        });
     }
 
     /// Once a second.
@@ -1137,6 +1181,23 @@ fn saved_message(folder: &Path, outcomes: &[(String, Result<(), String>)]) -> St
         }
         (Some((label, reason)), 0) => format!("Saved {pictures}. None of {label}: {reason}"),
         (Some(_), more) => format!("Saved {pictures}. {} PCs gave none", more + 1),
+    }
+}
+
+/// One sentence about every PC that didn't do something, by its name and reason.
+pub(crate) fn not_done(failures: &[(String, String)]) -> String {
+    let mut names: Vec<&str> = failures.iter().map(|(name, _)| name.as_str()).collect();
+    names.dedup();
+    let who = match names.as_slice() {
+        [only] => (*only).to_owned(),
+        many => format!("{} PCs", many.len()),
+    };
+    let mut reasons = failures.iter().map(|(_, reason)| reason);
+    let first = reasons.next().map(String::as_str).unwrap_or_default();
+    if reasons.all(|reason| reason == first) {
+        format!("It didn't work for {who}: {first}")
+    } else {
+        format!("It didn't work for {who}. The first reason: {first}")
     }
 }
 
