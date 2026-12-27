@@ -95,4 +95,38 @@ export component MainWindow inherits Window {
     callback search-network;
     callback tidy-plan;
     callback quit;
+
+    title: "Roomwright";
+    icon: Icons.mark;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 900px;
+    min-height: 560px;
+    background: Theme.board;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+
+    // A dialog has everyone's attention, so the menus rest until it is closed.
+    property <bool> free: root.sheet == SheetKind.none;
+    property <bool> chosen: root.free && root.selection.count > 0;
+    property <bool> reachable: root.free && root.selection.online > 0;
+    property <bool> one-chosen: root.free && root.selection.count == 1;
+
+    public function open(kind: SheetKind) {
+        root.sheet-opening(kind);
+        root.sheet = kind;
+    }
+
+    public function reveal(left: length, top: length, right: length, bottom: length) {
+        board.reveal(left, top, right, bottom);
+    }
+
+    public function focus-board() {
+        board.focus();
+    }
+
+    function close-sheet() {
+        root.sheet = SheetKind.none;
+        board.focus();
+    }
 }
