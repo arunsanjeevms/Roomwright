@@ -1,0 +1,37 @@
+[package]
+name = "roomwright-student"
+description = "Roomwright on a student PC."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "roomwright_student"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+jiff.workspace = true
+raw-window-handle.workspace = true
+rw-link.workspace = true
+rw-media.workspace = true
+rw-proto.workspace = true
+rw-student.workspace = true
+rw-store.workspace = true
+rw-student-ui.workspace = true
+rw-win.workspace = true
+slint = { workspace = true, features = ["raw-window-handle-06", "unstable-winit-030"] }
+tokio = { workspace = true, features = ["fs"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+i-slint-backend-testing.workspace = true
+rw-ui.workspace = true
+tempfile.workspace = true
