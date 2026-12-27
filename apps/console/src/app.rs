@@ -971,18 +971,19 @@ impl App {
         );
     }
 
-    /// Remembers how the board looks for next time.
+    /// Remembers for next time how the board looks and where the window is.
     pub fn remember_view(&self) {
         let window = &self.window;
-        let (grid, tile, side_panel) =
-            (window.get_grid(), window.get_tile(), window.get_side_panel());
-        let view = self.console.settings().view;
-        if (view.grid, view.tile, view.side_panel) != (grid, tile, side_panel) {
-            self.change_settings(|settings| {
-                settings.view.grid = grid;
-                settings.view.tile = tile;
-                settings.view.side_panel = side_panel;
-            });
+        let before = self.console.settings().view;
+        let view = ViewSettings {
+            grid: window.get_grid(),
+            tile: window.get_tile(),
+            side_panel: window.get_side_panel(),
+            window: window_place(window.window(), before.window),
+            ..before.clone()
+        };
+        if view != before {
+            self.change_settings(|settings| settings.view = view);
         }
     }
 
@@ -1008,6 +1009,25 @@ impl App {
         self.window.set_message(text.into());
         self.window.set_sheet(SheetKind::Message);
     }
+}
+
+/// A window that fills the screen or is out of sight keeps the place that it had
+/// `before`, to go back to.
+fn window_place(window: &slint::Window, before: Option<WindowPlace>) -> Option<WindowPlace> {
+    if window.is_minimized() || window.is_fullscreen() {
+        return before;
+    }
+    if window.is_maximized() {
+        return Some(WindowPlace { maximised: true, ..before.unwrap_or_default() });
+    }
+    let (corner, size) = (window.position(), window.size());
+    Some(WindowPlace {
+        left: corner.x,
+        top: corner.y,
+        width: size.width,
+        height: size.height,
+        maximised: false,
+    })
 }
 
 pub(crate) fn scheme(colours: Colours) -> ColorScheme {
