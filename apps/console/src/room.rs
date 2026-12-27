@@ -80,3 +80,50 @@ pub struct Filter {
     pub search: String,
     pub only_connected: bool,
 }
+
+#[derive(Clone, Debug)]
+struct Desk {
+    id: i32,
+    pc: KnownPc,
+    place: Place,
+    link: LinkState,
+    /// When it last went offline during this session.
+    lost: Option<Timestamp>,
+    status: Option<StudentStatus>,
+    hand: Option<Timestamp>,
+    has_picture: bool,
+}
+
+impl Desk {
+    fn state(&self, paused: bool) -> DeskState {
+        match self.link {
+            LinkState::Offline => DeskState::Offline,
+            LinkState::Incompatible => DeskState::Outdated,
+            LinkState::Online => match self.status.as_ref().map(|status| status.screen) {
+                Some(ScreenState::Protected) => DeskState::Protected,
+                Some(ScreenState::NoUser) => DeskState::Nobody,
+                Some(ScreenState::Unavailable) => DeskState::Unavailable,
+                _ if paused => DeskState::Paused,
+                _ if self.has_picture => DeskState::Live,
+                _ => DeskState::Waiting,
+            },
+        }
+    }
+
+    fn note(&self, zone: &TimeZone) -> String {
+        match (self.link, &self.status) {
+            (LinkState::Offline, _) => match self.lost {
+                Some(at) => format!("Off since {}", clock(at, zone)),
+                None => String::new(),
+            },
+            (LinkState::Online, Some(status)) if status.screen == ScreenState::Live => {
+                if status.idle_seconds >= IDLE_AFTER {
+                    format!("Idle for {}", minutes(i64::from(status.idle_seconds)))
+                } else {
+                    status.active_app.clone().unwrap_or_default()
+                }
+            }
+            _ => String::new(),
+        }
+    }
+}
