@@ -65,3 +65,13 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | SHR-03 | Full screen or window, closable or not | 4 | Planned | |
 | SHR-04 | Lock input during a share | 4 | Planned | |
 | SHR-05 | Let a student save a picture of the share, or take control | 4 | Planned | |
+
+## Files
+
+| ID | Feature | Milestone | Status | Evidence and notes |
+|---|---|---|---|---|
+| FIL-01 | Send files to a chosen folder, with conflict handling | 4 | Planned | |
+| FIL-02 | Open or run a file after sending | 4 | Planned | Running needs the Admin role |
+| FIL-03 | Collect files by name or pattern, sorted by PC or student | 4 | Planned | |
+| FIL-04 | Resume after a dropout; speed limit; cancel | 4 | Planned | |
+| FIL-05 | Find, then copy or delete files on student PCs | 4 | Planned | Deleting needs the Admin role |
