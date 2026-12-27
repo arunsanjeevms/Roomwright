@@ -354,3 +354,51 @@ async fn hold_and_talk(
     note("A question delivered to everyone after", seconds(since.elapsed()));
     Ok(())
 }
+
+/// Kills some students without warning and starts them again.
+async fn recover(
+    teacher: &mut Teacher,
+    students: &mut [Student],
+    program: &Path,
+    folder: &Path,
+    note: &mut impl FnMut(&str, String),
+) -> anyhow::Result<()> {
+    let count = students.len();
+    let some = count.div_ceil(10);
+    for student in &mut students[..some] {
+        student.process.kill()?;
+        student.process.wait()?;
+    }
+    let time = teacher.until("a killed PC is missed", |t, _| t.online().len() == count - some);
+    let time = time.await?;
+    note(&format!("{some} killed without warning, noticed after"), seconds(time));
+    for student in &mut students[..some] {
+        // Without the enrolment file: the console has to know it by its key.
+        *student = Student::start(program, folder, student.number, None, student.address)?;
+    }
+    let time = teacher.until("they are back", |t, _| t.online().len() == count).await?;
+    note("Started again and back after", seconds(time));
+    Ok(())
+}
+
+async fn refuse_strangers(
+    folder: &Path,
+    students: &[Student],
+    program: &Path,
+    note: &mut impl FnMut(&str, String),
+) -> anyhow::Result<()> {
+    let Some(student) = students.last() else {
+        return Ok(());
+    };
+    let stranger = Teacher::start(folder.join("stranger")).await?;
+    let refused = stranger.handle.add_by_address(student.address.to_string()).await;
+    ensure!(refused.is_err(), "a console without an enrolment got in");
+    note("A console that isn't enrolled", "refused".into());
+
+    let anywhere = SocketAddr::from(([127, 0, 0, 1], 0));
+    let unknown = Student::start(program, folder, 1000, None, anywhere)?;
+    let refused = stranger.handle.add_by_address(unknown.address.to_string()).await;
+    ensure!(refused.is_err(), "a PC without an enrolment was added");
+    note("A PC that isn't enrolled", "refused".into());
+    Ok(())
+}
