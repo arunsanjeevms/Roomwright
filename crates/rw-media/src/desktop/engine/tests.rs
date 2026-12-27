@@ -414,3 +414,36 @@ fn a_monitor_can_be_unplugged_while_it_is_watched() {
     assert!(matches!(missing, Err(CaptureError::NoSuchMonitor(1))));
     assert_eq!(frame(pc.ask(&mut engine, MonitorChoice::All).0).size(), (8, 6));
 }
+
+#[test]
+fn a_pc_without_any_monitor_is_unavailable_until_it_has_one() {
+    let pc = FakePc::new(&[]);
+    let mut engine = pc.engine();
+    for choice in [MonitorChoice::Primary, MonitorChoice::All, MonitorChoice::Index(0)] {
+        assert_eq!(pc.ask(&mut engine, choice), (Grab::Blocked(Unavailable), SECOND));
+    }
+    pc.world().shades.insert("A".into(), 1);
+    pc.world().monitors.extend(one_monitor());
+    assert!(frame(pc.ask(&mut engine, MonitorChoice::Primary).0).check().is_ok());
+}
+
+#[test]
+fn captures_nobody_needs_are_closed() {
+    let pc = FakePc::new(&two_monitors());
+    let mut engine = pc.engine();
+    frame(pc.ask(&mut engine, MonitorChoice::All).0);
+    assert_eq!(pc.world().open_now, 2);
+    for _ in 0..12 {
+        pc.ask(&mut engine, MonitorChoice::Primary);
+    }
+    assert_eq!(pc.world().open_now, 1);
+    frame(pc.ask(&mut engine, MonitorChoice::All).0);
+    drop(engine);
+    assert_eq!(pc.world().open_now, 0);
+}
+
+#[test]
+fn pauses_grow_up_to_a_second() {
+    let pauses = [0, 1, 2, 3, 4, 5, 6, 7, 8, u32::MAX].map(|n| back_off(n).as_millis());
+    assert_eq!(pauses, [0, 0, 50, 100, 200, 400, 800, 1000, 1000, 1000]);
+}
