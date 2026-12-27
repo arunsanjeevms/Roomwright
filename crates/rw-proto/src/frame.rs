@@ -80,3 +80,21 @@ impl Outgoing {
 pub struct Reassembler {
     partial: [Vec<u8>; 3],
 }
+
+impl Reassembler {
+    /// Takes one chunk and returns the message it completes, if any.
+    pub fn push(&mut self, chunk: &[u8]) -> Result<Option<(Channel, Vec<u8>)>, FrameError> {
+        let (&header, body) = chunk.split_first().ok_or(FrameError::BadHeader)?;
+        if header & !(CHANNEL_MASK | LAST) != 0 || body.len() > MAX_CHUNK_BODY {
+            return Err(FrameError::BadHeader);
+        }
+        let channel = Channel::from_bits(header & CHANNEL_MASK).ok_or(FrameError::BadHeader)?;
+        let partial = &mut self.partial[channel as usize];
+        let size = partial.len() + body.len();
+        if size > channel.max_message() {
+            return Err(FrameError::TooLarge { channel, size });
+        }
+        partial.extend_from_slice(body);
+        Ok((header & LAST != 0).then(|| (channel, std::mem::take(partial))))
+    }
+}
