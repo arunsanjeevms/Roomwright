@@ -89,4 +89,6 @@ export component Board inherits Rectangle {
 
     accessible-role: list;
     accessible-label: root.grid ? @tr("Students in a grid") : @tr("Seating plan");
+
+    Rectangle { background: Theme.board; }
 }
