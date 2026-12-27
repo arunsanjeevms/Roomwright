@@ -1,0 +1,410 @@
+// The dialogs for getting the class's attention and talking to it.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Fine, Glyph, PushButton, Tone, TextField, TextArea, CheckRow, Segmented, Select,
+    ProgressBar, Field, Notice, Sheet
+} from "@rw/controls.slint";
+
+export struct QuestionView {
+    text: string,
+    // Always twelve, so that there is room to add some. The rest are empty.
+    choices: [string],
+    count: int,
+    several: bool,
+    own-words: bool,
+}
+
+// A message or question that was sent, in the list and at the top of its dialog.
+export struct SentView {
+    id: string,
+    text: string,
+    note: string,
+    question: bool,
+    stays-open: bool,
+    // How many have read or answered it, from 0 to 1.
+    share: float,
+}
+
+export struct BarView {
+    label: string,
+    count: int,
+    share: float,
+}
+
+export enum AnswerState { waiting, done, missed }
+
+export struct AnswerView {
+    name: string,
+    text: string,
+    state: AnswerState,
+}
+
+export component EyesUpSheet inherits Sheet {
+    in property <string> audience;
+    in property <string> initial;
+    callback start(text: string);
+    title: @tr("Eyes up for {}", root.audience);
+    sheet-width: 460px;
+
+    Field {
+        title: @tr("What the screens say");
+        note: @tr("It covers every monitor until you give the screens back. Used again next time.");
+        words := TextArea {
+            label: parent.title;
+            text: root.initial;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton { text: @tr("Eyes up"); icon: Icons.eyes-up; tone: Tone.primary; clicked => { root.start(words.text); } }
+    }
+
+    init => { words.focus(); }
+}
+
+export component WriteSheet inherits Sheet {
+    in property <string> audience;
+    in property <[string]> used;
+    in property <string> problem;
+    callback send(text: string, keep-open: bool, lock-input: bool);
+    title: @tr("Message to {}", root.audience);
+    sheet-width: 500px;
+
+    words := TextArea {
+        label: @tr("Message");
+        placeholder: @tr("What do you want to say?");
+        min-height: 110px;
+    }
+
+    if root.used.length > 0: Select {
+        label: @tr("Use a message from before");
+        placeholder: self.label;
+        options: root.used;
+        current: -1;
+        chosen(index) => { words.text = root.used[index]; self.current = -1; words.focus(); }
+    }
+
+    VerticalLayout {
+        stays := CheckRow {
+            text: @tr("Keep it open until I take it away");
+            note: @tr("Otherwise students close it, and you see who has.");
+        }
+
+        locks := CheckRow {
+            text: @tr("Lock mouse and keyboard while it is open");
+            enabled: stays.checked;
+        }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton {
+            text: @tr("Send");
+            icon: Icons.message;
+            tone: Tone.primary;
+            clicked => { root.send(words.text, stays.checked, stays.checked && locks.checked); }
+        }
+    }
+
+    init => { words.focus(); }
+}
+
+export component AskSheet inherits Sheet {
+    in property <string> audience;
+    in property <[QuestionView]> used;
+    in property <[string]> used-texts;
+    in property <string> problem;
+    callback ask(question: QuestionView);
+    title: @tr("Question for {}", root.audience);
+    sheet-width: 620px;
+
+    property <[string]> own: ["", "", "", "", "", "", "", "", "", "", "", ""];
+    property <int> own-count: 3;
+    property <bool> several;
+    property <bool> own-words;
+    property <bool> has-choices: kind.current != 5;
+
+    function choices() -> [string] {
+        if (kind.current == 0) { return [@tr("Yes"), @tr("No")]; }
+        if (kind.current == 1) { return [@tr("True"), @tr("False")]; }
+        if (kind.current == 2) { return ["A", "B", "C", "D"]; }
+        if (kind.current == 3) { return ["1", "2", "3", "4", "5"]; }
+        if (kind.current == 4) { return root.own; }
+        return [];
+    }
+
+    words := TextArea {
+        label: @tr("Question");
+        placeholder: @tr("What do you want to know?");
+        min-height: 70px;
+    }
+
+    if root.used.length > 0: Select {
+        label: @tr("Use a question from before");
+        placeholder: self.label;
+        options: root.used-texts;
+        current: -1;
+        chosen(index) => {
+            words.text = root.used[index].text;
+            root.own = root.used[index].choices;
+            root.own-count = max(2, root.used[index].count);
+            kind.current = root.used[index].count == 0 ? 5 : 4;
+            root.several = root.used[index].several;
+            root.own-words = root.used[index].own-words;
+            self.current = -1;
+            words.focus();
+        }
+    }
+
+    Field {
+        title: @tr("Answers");
+        kind := Segmented {
+            label: parent.title;
+            options: [@tr("Yes or no"), @tr("True or false"), @tr("A to D"), @tr("1 to 5"), @tr("My own list"), @tr("Own words")];
+        }
+    }
+
+    if kind.current == 4: VerticalLayout {
+        spacing: 6px;
+
+        for index in root.own-count: TextField {
+            label: @tr("Answer {}", index + 1);
+            placeholder: self.label;
+            text: root.own[index];
+            edited(text) => { root.own[index] = text; }
+        }
+
+        if root.own-count < 12: HorizontalLayout {
+            alignment: start;
+            PushButton { text: @tr("Another answer"); icon: Icons.plus; tone: Tone.quiet; clicked => { root.own-count += 1; } }
+        }
+    }
+
+    if root.has-choices: VerticalLayout {
+        CheckRow {
+            text: @tr("Students can pick several answers");
+            checked <=> root.several;
+        }
+
+        CheckRow {
+            text: @tr("Students can add their own words");
+            checked <=> root.own-words;
+        }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton {
+            text: @tr("Ask");
+            icon: Icons.ask;
+            tone: Tone.primary;
+            clicked => {
+                root.ask({
+                    text: words.text,
+                    choices: root.choices(),
+                    count: 0,
+                    several: root.has-choices && root.several,
+                    own-words: !root.has-choices || root.own-words,
+                });
+            }
+        }
+    }
+
+    init => { words.focus(); }
+}
+
+component Bar {
+    in property <BarView> bar;
+    height: 26px;
+    accessible-role: progress-indicator;
+    accessible-label: root.bar.label;
+    accessible-value: root.bar.count;
+
+    HorizontalLayout {
+        spacing: 12px;
+        cross-axis-alignment: center;
+
+        Words { width: 170px; text: root.bar.label; overflow: elide; }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 14px;
+            border-radius: 4px;
+            background: Theme.sunken;
+
+            Rectangle {
+                x: 0px;
+                width: parent.width * root.bar.share;
+                border-radius: 4px;
+                background: Theme.blue;
+                animate width { duration: 200ms; easing: ease-out; }
+            }
+        }
+
+        Words { width: 34px; text: root.bar.count; horizontal-alignment: right; font-weight: 600; }
+    }
+}
+
+component AnswerRow {
+    in property <AnswerView> answer;
+    min-height: 32px;
+    accessible-role: list-item;
+    accessible-label: root.answer.name + ": " + root.answer.text;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        padding-top: 5px;
+        padding-bottom: 5px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: start;
+            padding-top: 3px;
+            Glyph {
+                source: root.answer.state == AnswerState.done ? Icons.check
+                    : root.answer.state == AnswerState.missed ? Icons.warning : Icons.clock;
+                size: 16px;
+                colorize: root.answer.state == AnswerState.done ? Theme.green
+                    : root.answer.state == AnswerState.missed ? Theme.orange : Theme.soft;
+            }
+        }
+
+        Words { width: 160px; text: root.answer.name; font-weight: 500; overflow: elide; vertical-alignment: top; }
+
+        Words {
+            horizontal-stretch: 1;
+            text: root.answer.text;
+            color: root.answer.state == AnswerState.done ? Theme.ink : Theme.soft;
+            wrap: word-wrap;
+            vertical-alignment: top;
+        }
+    }
+}
+
+export component SentSheet inherits Sheet {
+    in property <SentView> sent;
+    in property <[BarView]> bars;
+    in property <[AnswerView]> answers;
+    callback take-away;
+    callback copy-answers;
+    title: root.sent.question ? @tr("Your question") : @tr("Your message");
+    sheet-width: 620px;
+
+    Words {
+        text: root.sent.text;
+        wrap: word-wrap;
+        font-size: Theme.lead;
+        font-weight: 500;
+    }
+
+    VerticalLayout {
+        spacing: 6px;
+        ProgressBar { value: root.sent.share; label: root.sent.note; marker: Theme.green; }
+        Fine { text: root.sent.note; font-size: Theme.body; }
+    }
+
+    if root.bars.length > 0: VerticalLayout {
+        spacing: 4px;
+        for bar in root.bars: Bar { bar: bar; }
+    }
+
+    Rectangle {
+        height: clamp(root.answers.length * 32px + 2px, 66px, 250px);
+        border-width: 1px;
+        border-color: Theme.frame;
+        border-radius: Theme.corner;
+        clip: true;
+
+        ScrollView {
+            VerticalLayout {
+                alignment: start;
+                for answer in root.answers: AnswerRow { answer: answer; }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        PushButton { text: @tr("Copy as a table"); icon: Icons.clipboard; clicked => { root.copy-answers(); } }
+        Rectangle { horizontal-stretch: 1; }
+        PushButton { text: @tr("Take it away"); tone: Tone.danger; clicked => { root.take-away(); } }
+        done := PushButton { text: @tr("Close"); tone: Tone.primary; clicked => { root.closed(); } }
+    }
+
+    init => { done.focus(); }
+}
+
+export component KeysSheet inherits Sheet {
+    in property <string> audience;
+    in property <[string]> saved-names;
+    in property <[string]> saved-keys;
+    in property <string> problem;
+    callback press(name: string, keys: string);
+    callback forget(index: int);
+    title: @tr("Press keys at {}", root.audience);
+    sheet-width: 540px;
+
+    if root.saved-names.length > 0: Field {
+        title: @tr("Saved");
+        VerticalLayout {
+            spacing: 2px;
+            for saved[index] in root.saved-names: HorizontalLayout {
+                spacing: 6px;
+                PushButton {
+                    horizontal-stretch: 1;
+                    text: saved;
+                    clicked => { name.text = saved; keys.text = root.saved-keys[index]; }
+                }
+                PushButton { text: @tr("Forget"); tone: Tone.quiet; clicked => { root.forget(index); } }
+            }
+        }
+    }
+
+    Field {
+        title: @tr("Keys");
+        note: @tr("One step per line: a key such as Enter or Ctrl+Shift+Esc, text in quotes, or a pause such as “wait 500”, counted in thousandths of a second. Windows keeps Ctrl+Alt+Del and Win+L for itself.");
+        keys := TextArea {
+            label: parent.title;
+            placeholder: "Win+R\nwait 500\n\"notepad\"\nEnter";
+            min-height: 120px;
+        }
+    }
+
+    Field {
+        title: @tr("Name");
+        note: @tr("Give it a name to use it again. Without one it is pressed once and forgotten.");
+        name := TextField { label: parent.title; placeholder: @tr("Open Notepad"); }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton {
+            text: @tr("Press");
+            icon: Icons.keyboard;
+            tone: Tone.primary;
+            clicked => { root.press(name.text, keys.text); }
+        }
+    }
+
+    init => { keys.focus(); }
+}
