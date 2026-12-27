@@ -303,4 +303,44 @@ mod tests {
             self.now_ms = 0;
         }
     }
+
+    fn limit(minutes: u32, countdown_secs: u32) -> DailyLimit {
+        DailyLimit {
+            minutes,
+            countdown_secs,
+            warning: Some("Save your work".to_owned()),
+            action: LimitAction::Lock,
+            include_admins: false,
+        }
+    }
+
+    fn countdown(seconds_left: u32) -> LimitStep {
+        LimitStep::Countdown { seconds_left }
+    }
+
+    const ACT: LimitStep = LimitStep::ActNow(LimitAction::Lock);
+
+    #[test]
+    fn only_active_time_counts() {
+        let mut clock = UsageClock::default();
+        for (now_ms, is_active) in
+            [(0, true), (10_000, true), (20_000, false), (50_000, true), (55_000, false)]
+        {
+            clock.record(MONDAY, now_ms, is_active);
+        }
+        assert_eq!(clock.used(), Duration::from_secs(25));
+        assert!(!clock.is_active());
+    }
+
+    #[test]
+    fn a_gap_over_a_minute_counts_as_inactive() {
+        let mut clock = UsageClock::default();
+        clock.record(MONDAY, 0, true);
+        clock.record(MONDAY, 60_000, true);
+        assert_eq!(clock.used(), Duration::from_secs(60));
+        clock.record(MONDAY, 120_001, true);
+        assert_eq!(clock.used(), Duration::from_secs(60));
+        clock.record(MONDAY, 9_000_000, true);
+        assert_eq!(clock.used(), Duration::from_secs(60));
+    }
 }
