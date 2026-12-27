@@ -126,4 +126,26 @@ impl Canvas {
         let previous = self.frame.replace(Frame { width, height, pixels: decoded });
         self.part = previous.map(|frame| frame.pixels).unwrap_or_default();
     }
+
+    fn patch(&mut self, patches: &[Patch], size: (u32, u32)) -> Result<Applied, MediaError> {
+        let Some(frame) = self.frame.as_mut().filter(|frame| frame.size() == size) else {
+            return Ok(Applied::NeedsRefresh);
+        };
+        let mut budget = frame.area().pixels();
+        for patch in patches {
+            let area = area_of(patch);
+            if !area.is_inside(frame.width, frame.height) {
+                return Err(MediaError::PatchOutside);
+            }
+            // Honest patches never overlap. Without this check, a small packet
+            // could keep the receiver decoding for minutes.
+            budget = budget.checked_sub(area.pixels()).ok_or(MediaError::TooManyPatches)?;
+        }
+        for patch in patches {
+            let area = area_of(patch);
+            jpeg::decode_sized(&patch.jpeg, (area.width, area.height), &mut self.part)?;
+            frame.paste(area, &self.part);
+        }
+        Ok(if patches.is_empty() { Applied::Unchanged } else { Applied::Updated })
+    }
 }
