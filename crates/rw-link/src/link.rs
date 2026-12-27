@@ -146,3 +146,57 @@ where
     });
     (sender, LinkReceiver { inbox })
 }
+
+/// Records why the link ended. The first reason wins.
+fn set_reason(closed: &watch::Sender<Option<CloseReason>>, reason: CloseReason) {
+    closed.send_if_modified(|current| {
+        let first = current.is_none();
+        current.get_or_insert(reason);
+        first
+    });
+}
+
+async fn wait_for_reason(mut closed: watch::Receiver<Option<CloseReason>>) -> CloseReason {
+    match closed.wait_for(Option::is_some).await {
+        Ok(reason) => reason.unwrap_or(CloseReason::Local),
+        Err(_) => CloseReason::Local,
+    }
+}
+
+async fn read_loop(
+    reader: impl AsyncRead + Unpin,
+    transport: &StatelessTransportState,
+    inbox: mpsc::Sender<(Channel, Vec<u8>)>,
+    options: LinkOptions,
+) -> CloseReason {
+    let mut reader = BufReader::with_capacity(64 * 1024, reader);
+    let mut sealed = vec![0u8; MAX_SEALED];
+    let mut chunk = vec![0u8; MAX_SEALED];
+    let mut parts = Reassembler::default();
+    for nonce in 0u64.. {
+        let size = tokio::select! {
+            () = inbox.closed() => return CloseReason::Local,
+            read = timeout(options.silence_limit, read_sealed(&mut reader, &mut sealed)) => match read {
+                Err(_) => return CloseReason::Silent,
+                Ok(Err(error)) => return read_failure(&error),
+                Ok(Ok(size)) => size,
+            },
+        };
+        let Ok(length) = transport.read_message(nonce, &sealed[..size], &mut chunk) else {
+            return CloseReason::Corrupt;
+        };
+        if length == 0 {
+            continue; // A heartbeat.
+        }
+        match parts.push(&chunk[..length]) {
+            Ok(None) => {}
+            Ok(Some(message)) => {
+                if inbox.send(message).await.is_err() {
+                    return CloseReason::Local;
+                }
+            }
+            Err(_) => return CloseReason::Corrupt,
+        }
+    }
+    CloseReason::Local
+}
