@@ -1,0 +1,133 @@
+// The installer's only window.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Fine, Heading, Glyph, Rule, PushButton, Tone, CheckRow, Notice } from "@rw/controls.slint";
+
+export enum Step { ready, working, done }
+
+export component SetupWindow inherits Window {
+    in property <string> version;
+    // The version that is on this PC already, or nothing.
+    in property <string> installed;
+    in property <string> folder;
+    in property <int> megabytes;
+    in property <string> problem;
+    in-out property <Step> step: Step.ready;
+    in-out property <bool> on-desktop: true;
+
+    callback install(on-desktop: bool);
+    callback open(practice: bool);
+    callback leave;
+
+    title: @tr("Roomwright setup");
+    icon: Icons.mark;
+    width: 560px;
+    height: 430px;
+    background: Theme.panel;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 28px;
+            padding-bottom: 20px;
+            spacing: 16px;
+            cross-axis-alignment: center;
+
+            Rectangle {
+                width: 56px;
+                height: 56px;
+                border-radius: 12px;
+                background: Theme.blue;
+                Glyph { source: Icons.mark; size: 34px; colorize: Theme.on-marker; }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Heading {
+                    text: root.step == Step.done ? @tr("Roomwright is ready") : root.installed == "" ? @tr("Install Roomwright") : @tr("Update Roomwright");
+                    font-size: Theme.title;
+                }
+                Fine {
+                    text: root.installed == "" || root.step == Step.done ? @tr("Version {}, the teacher console", root.version) : @tr("From version {} to {}", root.installed, root.version);
+                    font-size: Theme.body;
+                }
+            }
+        }
+
+        VerticalLayout {
+            vertical-stretch: 1;
+            alignment: start;
+            padding-left: 28px;
+            padding-right: 28px;
+            spacing: 14px;
+
+            if root.step != Step.done: VerticalLayout {
+                spacing: 14px;
+                Words {
+                    wrap: word-wrap;
+                    text: @tr("This installs the program for a teacher's PC, for your Windows account only. It needs {} MB and no administrator.", root.megabytes);
+                }
+                Fine { text: root.folder; overflow: elide; font-size: 13px; }
+                CheckRow {
+                    text: @tr("Put a shortcut on the desktop");
+                    enabled: root.step == Step.ready;
+                    checked <=> root.on-desktop;
+                }
+                if root.problem != "" && root.step == Step.ready: Notice { text: root.problem; icon: Icons.warning; }
+            }
+
+            if root.step == Step.done: VerticalLayout {
+                spacing: 14px;
+                Words {
+                    wrap: word-wrap;
+                    text: @tr("You find it in the Start menu. To look around without a classroom, open the practice class: 24 made-up students on this PC only.");
+                }
+                Words {
+                    wrap: word-wrap;
+                    text: @tr("The program for student PCs comes with a later version, once it has been tested on them.");
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 28px;
+            padding-right: 28px;
+            padding-bottom: 14px;
+            Fine {
+                wrap: word-wrap;
+                text: @tr("Roomwright is free software under the GNU General Public License, version 3 or later. It comes without any warranty. The licence is installed with it.");
+            }
+        }
+
+        Rule { }
+
+        HorizontalLayout {
+            padding: 16px;
+            padding-left: 28px;
+            padding-right: 28px;
+            spacing: 10px;
+            alignment: end;
+
+            if root.step != Step.done: PushButton {
+                text: @tr("Cancel");
+                enabled: root.step == Step.ready;
+                clicked => { root.leave(); }
+            }
+            if root.step != Step.done: PushButton {
+                text: root.step == Step.working ? @tr("Installing…") : root.installed == "" ? @tr("Install") : @tr("Update");
+                tone: Tone.primary;
+                enabled: root.step == Step.ready;
+                clicked => {
+                    root.step = Step.working;
+                    root.install(root.on-desktop);
+                }
+            }
+            if root.step == Step.done: PushButton { text: @tr("Close"); clicked => { root.leave(); } }
+            if root.step == Step.done: PushButton { text: @tr("Open the practice class"); icon: Icons.group; clicked => { root.open(true); } }
+            if root.step == Step.done: PushButton { text: @tr("Open Roomwright"); tone: Tone.primary; clicked => { root.open(false); } }
+        }
+    }
+}
