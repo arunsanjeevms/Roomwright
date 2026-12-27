@@ -150,3 +150,65 @@ impl EnrolmentFile {
         Ok(file)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use jiff::ToSpan;
+
+    use super::*;
+
+    fn now() -> Timestamp {
+        "2026-12-27T12:00:00Z".parse().unwrap()
+    }
+
+    fn sample() -> EnrolmentFile {
+        let expires = now() + 48.hours();
+        EnrolmentFile::new("Hill Road", "Room 12", PublicKey([7; 32]), Role::Teacher, expires)
+            .unwrap()
+    }
+
+    #[test]
+    fn file_round_trips() {
+        let mut file = sample();
+        file.console_addresses = vec!["10.0.4.2:47800".into()];
+        assert_eq!(EnrolmentFile::from_text(&file.to_text().unwrap(), now()).unwrap(), file);
+    }
+
+    #[test]
+    fn expired_newer_and_damaged_files_are_refused() {
+        let file = sample();
+        let text = file.to_text().unwrap();
+        let late = file.expires + 1.second();
+        assert!(matches!(EnrolmentFile::from_text(&text, late), Err(EnrolmentError::Expired(_))));
+
+        let newer = "format = 2\nsomething_new = true\n";
+        assert!(matches!(EnrolmentFile::from_text(newer, now()), Err(EnrolmentError::TooNew)));
+
+        for damaged in [
+            text.replace("console_key = \"07", "console_key = \"zz"),
+            text.replace("role = \"teacher\"", "role = \"owner\""),
+            "not toml at all [".to_owned(),
+        ] {
+            let result = EnrolmentFile::from_text(&damaged, now());
+            assert!(matches!(result, Err(EnrolmentError::Unreadable(_))), "{result:?}");
+        }
+    }
+
+    #[test]
+    fn a_proof_only_works_for_its_own_connection_and_device() {
+        let token = Token::generate().unwrap();
+        let (binding, student) = ([1; 32], PublicKey([2; 32]));
+        let proof = token.prove(&binding, &student);
+        assert!(token.verify(&binding, &student, &proof));
+        assert!(!token.verify(&[9; 32], &student, &proof));
+        assert!(!token.verify(&binding, &PublicKey([3; 32]), &proof));
+        assert!(!Token::generate().unwrap().verify(&binding, &student, &proof));
+    }
+
+    #[test]
+    fn debug_output_hides_the_token() {
+        let file = sample();
+        let secret = data_encoding::BASE32_NOPAD.encode(file.token.0.as_slice());
+        assert!(!format!("{file:?}").contains(&secret));
+    }
+}
