@@ -492,6 +492,35 @@ export component MainWindow inherits Window {
                 }
 
                 Rectangle { horizontal-stretch: 1; }
+
+                HorizontalLayout {
+                    spacing: 2px;
+                    cross-axis-alignment: center;
+
+                    IconButton {
+                        size: 30px;
+                        icon: Icons.minus;
+                        label: @tr("Smaller pictures");
+                        enabled: board.tile > board.smallest-tile;
+                        clicked => { board.zoom-step(1 / 1.2); }
+                    }
+
+                    IconButton {
+                        size: 30px;
+                        icon: Icons.fit;
+                        label: @tr("Fit everyone in the window");
+                        clicked => { root.fit(); }
+                    }
+
+                    IconButton {
+                        size: 30px;
+                        icon: Icons.plus;
+                        label: @tr("Larger pictures");
+                        enabled: board.tile < board.largest-tile;
+                        clicked => { board.zoom-step(1.2); }
+                    }
+                }
+
                 Words { text: root.clock; font-weight: 600; }
             }
         }
