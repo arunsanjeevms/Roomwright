@@ -396,4 +396,26 @@ impl Board {
             }
         }
     }
+
+    /// Keeps what stays true until the console says otherwise. Returns whether
+    /// this command is of that kind.
+    fn remember(&mut self, session: SessionId, command: &Command) -> bool {
+        let Some(known) = self.sessions.get_mut(&session) else {
+            return false;
+        };
+        match command {
+            Command::Look(LookCommand::WatchWall(options)) => known.wall = Some(*options),
+            Command::Look(LookCommand::StopWall) => known.wall = None,
+            Command::Look(LookCommand::OpenView(options)) => {
+                known.views.insert(options.stream, *options);
+            }
+            Command::Look(LookCommand::CloseView(stream)) => {
+                known.views.remove(stream);
+            }
+            Command::Look(LookCommand::Refresh(_)) => {}
+            Command::Help(HelpCommand::Hold(hold)) => known.hold = hold.clone(),
+            _ => return false,
+        }
+        true
+    }
 }
