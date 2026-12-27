@@ -53,3 +53,30 @@ nothing.
 then passed 29 times in a row, alone and beside the other tests. It draws one of
 Windows' own mouse pointers and counts the pixels that changed. The cause isn't known.
 The test now says which pointer it was, so that the next failure tells more.
+
+## Thirty students
+
+`cargo run --release -p xtask -- e2e --students 30 --release` starts one console core
+and 30 student programs, each a process of its own with a made-up screen, all on this
+PC and connected through its own network address.
+
+| What | Result |
+|---|---|
+| All 30 programs started | 2.18 s |
+| Everyone enrolled and connected | 0.14 s |
+| First picture from everyone | 39 ms |
+| Pictures from each PC, with one a second wanted | 0.99 a second |
+| Console core: processor | 0.1% of this PC |
+| Console core: most memory | 21 MB |
+| One student: processor | 0.03% of this PC |
+| One student: most memory | 8 MB |
+| Everyone locked, with eyes up | 1.4 ms, the middle one of 21 times |
+| Everyone released | 1.3 ms, the middle one of 21 times |
+| A question delivered to everyone | 0.8 ms, the middle one of 21 times |
+| 3 students killed and started again | Back after 0.30 s |
+| A console that isn't enrolled | Refused |
+| A PC that isn't enrolled | Refused |
+| Everyone closed cleanly | 0.12 s |
+
+What this does not measure: a real network, real screen capture on 30 PCs, a real
+keyboard lock, and drawing the console's windows.
