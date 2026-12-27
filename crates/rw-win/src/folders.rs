@@ -21,8 +21,8 @@ use windows::{
         Storage::FileSystem::{CreateDirectoryW, FILE_ATTRIBUTE_REPARSE_POINT},
         System::Com::CoTaskMemFree,
         UI::Shell::{
-            FOLDERID_LocalAppData, FOLDERID_Pictures, FOLDERID_ProgramData, KF_FLAG_DEFAULT,
-            SHGetKnownFolderPath,
+            FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Pictures, FOLDERID_ProgramData,
+            FOLDERID_Programs, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
         },
     },
     core::{GUID, PCWSTR, w},
@@ -38,6 +38,20 @@ pub fn pictures() -> Result<PathBuf, WinError> {
 /// For data that belongs to this user on this PC.
 pub fn local_app_data() -> Result<PathBuf, WinError> {
     known(&FOLDERID_LocalAppData).doing("finding the folder for program data")
+}
+
+/// Where this user's own programs belong.
+pub fn programs() -> Result<PathBuf, WinError> {
+    Ok(local_app_data()?.join("Programs"))
+}
+
+/// Holds this user's shortcuts in the Start menu.
+pub fn start_menu() -> Result<PathBuf, WinError> {
+    known(&FOLDERID_Programs).doing("finding the Start menu")
+}
+
+pub fn desktop() -> Result<PathBuf, WinError> {
+    known(&FOLDERID_Desktop).doing("finding the desktop")
 }
 
 /// For data that belongs to the PC, whoever is signed in.
@@ -161,6 +175,8 @@ mod tests {
         assert!(pictures().unwrap().is_absolute());
         assert!(local_app_data().unwrap().is_dir());
         assert!(program_data().unwrap().is_dir());
+        assert!(start_menu().unwrap().is_dir());
+        assert!(desktop().unwrap().is_absolute());
     }
 
     /// Making a private folder needs an administrator, but refusing somebody
