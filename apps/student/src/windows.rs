@@ -289,4 +289,40 @@ impl StudentWindows {
         }
         window.show()
     }
+
+    fn pick(&self, index: usize) {
+        let was = self.picked.row_data(index).unwrap_or(false);
+        if self.letter.get_several() {
+            self.picked.set_row_data(index, !was);
+        } else {
+            for row in 0..self.picked.row_count() {
+                self.picked.set_row_data(row, row == index);
+            }
+        }
+        self.check_answer();
+    }
+
+    fn answer(&self) -> Answer {
+        let choices = self.picked.iter().enumerate().filter(|(_, picked)| *picked);
+        Answer {
+            choices: choices.map(|(index, _)| index as u8).collect(),
+            text: self.letter.get_answer().trim().into(),
+        }
+    }
+
+    fn check_answer(&self) {
+        let answer = self.answer();
+        let scene = self.scene.borrow();
+        let fits = scene.letters.first().is_some_and(|first| first.letter.accepts(&answer));
+        self.letter.set_can_send(fits);
+    }
+
+    fn dismiss(&self) {
+        let closable = self.letter.get_can_close() && !self.letter.get_question();
+        if let Some(id) = *self.reading.borrow()
+            && closable
+        {
+            (self.act)(StudentAction::Close(id));
+        }
+    }
 }
