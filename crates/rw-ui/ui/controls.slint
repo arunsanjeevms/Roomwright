@@ -1,0 +1,40 @@
+// Controls shared by every Roomwright window. Each one works with the keyboard
+// and has a name for screen readers.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export enum Tone { plain, primary, danger, quiet }
+
+export component Words inherits Text {
+    color: Theme.ink;
+    font-size: Theme.body;
+    vertical-alignment: center;
+}
+
+export component Fine inherits Text {
+    color: Theme.soft;
+    font-size: Theme.small;
+    vertical-alignment: center;
+}
+
+export component Heading inherits Text {
+    color: Theme.ink;
+    font-size: Theme.lead;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+
+export component Glyph inherits Image {
+    in property <length> size: 18px;
+    width: root.size;
+    height: root.size;
+    colorize: Theme.ink;
+    image-fit: contain;
+}
+
+export component Rule inherits Rectangle {
+    height: 1px;
+    background: Theme.frame;
+}
