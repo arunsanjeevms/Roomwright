@@ -258,4 +258,45 @@ impl<P: Platform> Engine<P> {
         }
         Ok(())
     }
+
+    fn choose(&self, choice: MonitorChoice) -> Result<Range<usize>, Setback> {
+        let count = self.screens.len();
+        let one = |index| index..index + 1;
+        match choice {
+            MonitorChoice::All => Ok(0..count),
+            MonitorChoice::Primary => {
+                let primary = self.screens.iter().position(|screen| screen.info.primary);
+                Ok(one(primary.unwrap_or(0)))
+            }
+            MonitorChoice::Index(index) if usize::from(index) < count => Ok(one(index.into())),
+            MonitorChoice::Index(index) => {
+                Err(Setback::Refused(CaptureError::NoSuchMonitor(index)))
+            }
+        }
+    }
+
+    /// Makes sure the chosen screens are being captured, and only those that
+    /// somebody still looks at.
+    fn open(&mut self, chosen: Range<usize>) -> WindowsResult<()> {
+        let now = self.platform.now();
+        let mut steady = true;
+        for screen in &mut self.screens[chosen] {
+            if let Some(open) = &mut screen.open {
+                open.used = now;
+                steady &= now - open.since >= STEADY;
+                continue;
+            }
+            steady = false;
+            let capture = self.platform.open(&screen.info, self.failures)?;
+            tracing::debug!(monitor = screen.info.name, path = ?capture.path(), "capture started");
+            screen.open = Some(Open { capture, since: now, used: now, changed: 0 });
+        }
+        if steady {
+            self.failures = 0;
+        }
+        for screen in &mut self.screens {
+            screen.open.take_if(|open| now - open.used > IDLE);
+        }
+        Ok(())
+    }
 }
