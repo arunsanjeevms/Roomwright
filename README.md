@@ -42,8 +42,9 @@ on your own network, without an account or a cloud service.
    and start it. It needs 64-bit Windows 10 or 11, but no administrator, because it
    installs only for your own Windows account.
 2. Choose **Open the practice class**. 24 made-up students take their seats on your
-   PC. One of them raises a hand, and another loses the connection. No real PC is
-   involved, and nothing leaves yours.
+   PC. They write, draw and play in programs of their own, and they react: help one
+   with your mouse and keyboard, ask everyone a question, or call for eyes up. No
+   real PC is involved, and nothing leaves yours.
 
 Windows warns about the installer, because it isn't signed yet. Every
 [release](https://github.com/arunsanjeevms/Roomwright/releases) lists the file's
