@@ -61,6 +61,18 @@ small replacement that writes the import libraries itself.
 | 8 | Voice, student-started cameras, cloud storage, shared database, event feed | Each works end to end with a test service | |
 | 9 | Installer, illustrated guide, long runs, DPI checks, performance, final documents | Install, upgrade and uninstall pass on the second PC; the guide covers every built feature | |
 
+## Releasing
+
+1. Raise the version in `Cargo.toml`, and in `site/src/measured.ts` for the website.
+2. `cargo xtask dist` builds `dist/RoomwrightSetup.exe` and its SHA-256 checksum.
+3. `tools/check-setup.ps1` installs that very file, opens the practice class, updates,
+   closes and uninstalls, and checks that nothing is left behind.
+4. Create a GitHub release with both files. The website's download button always
+   leads to the newest release, so its file name has to stay `RoomwrightSetup.exe`.
+
+The website is built from `site/` and published by GitHub Actions whenever it, or
+the feature list it shows, changes on `main`.
+
 ## Technical checks
 
 | Question | Result |
