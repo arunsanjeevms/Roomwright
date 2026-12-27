@@ -41,3 +41,53 @@ pub struct WallOptions {
     pub max_height: u16,
     pub quality: u8,
 }
+
+/// Settings for one student's full view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ViewOptions {
+    pub stream: StreamId,
+    pub monitor: MonitorChoice,
+    pub max_fps: u8,
+    pub max_width: u16,
+    pub max_height: u16,
+    pub quality: u8,
+    pub codec: Codec,
+}
+
+/// Why a picture is, or isn't, available.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ScreenState {
+    #[default]
+    Live,
+    /// Windows is showing its sign-in or administrator prompt. Those screens are
+    /// never captured.
+    Protected,
+    /// Nobody is signed in.
+    NoUser,
+    /// Capture failed and is being retried.
+    Unavailable,
+}
+
+/// A changed region, encoded as its own JPEG.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Patch {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+    pub jpeg: Bytes,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MediaPayload {
+    /// A complete picture. It replaces whatever was shown before.
+    Picture(Bytes),
+    /// Changes to apply on top of the previous picture, in order.
+    Patches(Vec<Patch>),
+    H264 {
+        key: bool,
+        data: Bytes,
+    },
+    /// No picture, and the reason.
+    State(ScreenState),
+}
