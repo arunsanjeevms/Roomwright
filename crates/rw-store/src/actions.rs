@@ -176,3 +176,33 @@ impl ActionWriter {
         }
     }
 }
+
+impl Drop for ActionWriter {
+    fn drop(&mut self) {
+        self.orders = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn write_all(log: &ActionLog, inbox: &mpsc::Receiver<Order>) {
+    while let Ok(first) = inbox.recv() {
+        let mut actions = Vec::new();
+        let mut waiting = Vec::new();
+        for order in std::iter::once(first).chain(inbox.try_iter()).take(BATCH) {
+            match order {
+                Order::Write(action) => actions.push(action),
+                Order::Flush(done) => waiting.push(done),
+            }
+        }
+        if !actions.is_empty()
+            && let Err(error) = log.append_all(&actions)
+        {
+            tracing::error!(%error, count = actions.len(), "actions could not be logged");
+        }
+        for done in waiting {
+            let _ = done.send(());
+        }
+    }
+}
