@@ -149,3 +149,8 @@ impl Canvas {
         Ok(if patches.is_empty() { Applied::Unchanged } else { Applied::Updated })
     }
 }
+
+fn area_of(patch: &Patch) -> Area {
+    let [x, y, width, height] = [patch.x, patch.y, patch.width, patch.height].map(u32::from);
+    Area { x, y, width, height }
+}
