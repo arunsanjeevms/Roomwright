@@ -45,3 +45,38 @@ pub struct Options {
     #[arg(long)]
     report: Option<PathBuf>,
 }
+
+pub fn run(options: Options) -> anyhow::Result<()> {
+    build(options.release)?;
+    let runtime =
+        tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
+    let report = runtime.block_on(classroom(&options))?;
+    if let Some(path) = &options.report {
+        std::fs::write(path, report)?;
+    }
+    Ok(())
+}
+
+fn build(release: bool) -> anyhow::Result<()> {
+    let mut cargo = Process::new("cargo");
+    cargo.args(["build", "--offline", "--quiet", "-p", "roomwright-student", "--bins"]);
+    if release {
+        cargo.arg("--release");
+    }
+    ensure!(cargo.status()?.success(), "the student programs could not be built");
+    Ok(())
+}
+
+/// One student PC. It ends when this is dropped.
+struct Student {
+    number: u32,
+    process: Child,
+    address: SocketAddr,
+}
+
+impl Drop for Student {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
