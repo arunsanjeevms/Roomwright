@@ -250,6 +250,7 @@ pub(crate) async fn serve(
     shared.keep_dialling(key);
     shared.ask_for_wall(&key, false);
     shared.ask_for_hold(&key, false);
+    shared.ask_for_letters(&key);
 
     while let Some((_, bytes)) = receiver.recv().await {
         match decode(&bytes) {
