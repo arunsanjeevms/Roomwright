@@ -249,3 +249,58 @@ impl LimitTimer {
         LimitStep::Countdown { seconds_left }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    const MONDAY: i32 = 20_000;
+
+    /// A student at a PC, sampled every ten seconds.
+    #[derive(Default)]
+    struct Student {
+        clock: UsageClock,
+        timer: LimitTimer,
+        now_ms: u64,
+    }
+
+    impl Student {
+        fn new() -> Self {
+            let mut student = Self::default();
+            student.clock.record(MONDAY, 0, true);
+            student
+        }
+
+        /// Uses the PC on `day` and returns how many minutes it shows then.
+        fn use_pc(&mut self, day: i32, minutes: u64) -> u64 {
+            self.clock.record(day, self.now_ms, true);
+            for _ in 0..minutes * 6 {
+                self.now_ms += 10_000;
+                self.clock.record(day, self.now_ms, true);
+            }
+            self.used()
+        }
+
+        fn used(&self) -> u64 {
+            let used = self.clock.used();
+            assert_eq!(used.as_millis() % 60_000, 0, "not a whole number of minutes");
+            used.as_secs() / 60
+        }
+
+        /// One sample and one step, `secs` after the latest one.
+        fn step(&mut self, limit: &DailyLimit, secs: u64, is_active: bool) -> LimitStep {
+            self.now_ms += secs * 1000;
+            self.clock.record(MONDAY, self.now_ms, is_active);
+            self.timer.step(limit, &self.clock, self.now_ms)
+        }
+
+        /// Saves everything and loads it again, as when the PC restarts.
+        fn restart(&mut self) {
+            let saved = postcard::to_stdvec(&(&self.clock, &self.timer)).unwrap();
+            (self.clock, self.timer) = postcard::from_bytes(&saved).unwrap();
+            self.now_ms = 0;
+        }
+    }
+}
