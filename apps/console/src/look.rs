@@ -184,4 +184,44 @@ impl Look {
             ScreenState::Unavailable => DeskState::Unavailable,
         });
     }
+
+    /// Fills in everything around the picture.
+    pub fn describe(&self, app: &App) {
+        let pc = self.pc.get();
+        let room = app.room.borrow();
+        self.window.set_student(room.label(&pc).into());
+        let status = room.status(&pc);
+        let settings = app.console.settings();
+        let name = settings.pc(&pc).map(|known| known.name.clone()).unwrap_or_default();
+        let using = status.and_then(|status| status.active_app.clone());
+        self.window.set_note(match using {
+            Some(program) => format!("{name} · using {program}").into(),
+            None => name.into(),
+        });
+        if !self.has_picture.get() {
+            // "Live" is about the small picture on the board.
+            self.window.set_state(match room.state(&pc) {
+                DeskState::Live => DeskState::Waiting,
+                state => state,
+            });
+        }
+
+        let others = room.online();
+        let position = others.iter().position(|other| *other == pc);
+        self.window.set_has_previous(position.is_some_and(|position| position > 0));
+        self.window.set_has_next(position.is_some_and(|position| position + 1 < others.len()));
+
+        let monitors = status.map(|status| status.monitors.as_slice()).unwrap_or_default();
+        let mut names: Vec<String> = Vec::new();
+        if monitors.len() > 1 {
+            names.extend((1..=monitors.len()).map(|number| format!("Monitor {number}")));
+            names.push("All monitors".to_owned());
+        }
+        if *self.monitors.borrow() != names {
+            self.window.set_monitors(list(names.iter().map(SharedString::from).collect()));
+            let main = monitors.iter().position(|monitor| monitor.primary).unwrap_or(0);
+            self.window.set_monitor(main as i32);
+            *self.monitors.borrow_mut() = names;
+        }
+    }
 }
