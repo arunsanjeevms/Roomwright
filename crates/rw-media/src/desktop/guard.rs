@@ -212,3 +212,65 @@ fn program_name(process: u32) -> Result<Option<String>> {
     }
     Ok(None)
 }
+
+#[cfg(test)]
+mod tests {
+    use windows::{
+        Win32::System::StationsAndDesktops::{
+            CreateDesktopW, DESKTOP_CONTROL_FLAGS, DESKTOP_CREATEWINDOW, DESKTOP_READOBJECTS,
+        },
+        core::w,
+    };
+
+    use super::*;
+
+    /// This stands in for the real thing, because a test can't lock the PC: a
+    /// desktop that isn't being shown must count as out of use.
+    #[test]
+    fn a_desktop_that_is_not_shown_gets_no_input() {
+        // Creating a desktop fails without the right to create windows on it.
+        let access = DESKTOP_READOBJECTS.0 | DESKTOP_CREATEWINDOW.0;
+        // SAFETY: the name is a constant. The desktop is new, so it is ours to
+        // close, and it is never shown.
+        let hidden = unsafe {
+            let flags = DESKTOP_CONTROL_FLAGS::default();
+            CreateDesktopW(w!("RoomwrightTest"), None, None, flags, access, None)
+                .map(|desktop| Owned::new(desktop))
+        };
+        let hidden = hidden.expect("a new desktop");
+        assert!(!gets_input(*hidden));
+        assert_eq!(desktop_name(*hidden).unwrap(), "RoomwrightTest");
+    }
+
+    #[test]
+    fn a_broken_desktop_handle_counts_as_out_of_use() {
+        assert!(!gets_input(HDESK::default()));
+        assert!(desktop_name(HDESK::default()).is_err());
+    }
+
+    #[test]
+    fn programs_are_told_apart_by_name_and_place() {
+        let own = std::process::id();
+        let path = program_path(own).unwrap();
+        let name = program_name(own).unwrap().unwrap();
+        assert!(path.ends_with(&name), "{path} should end with {name}");
+        assert!(!is_administrator_prompt(own));
+        assert!(program_path(0).is_err() && !is_administrator_prompt(0));
+        assert!(prompt_path().unwrap().to_lowercase().ends_with(r"\system32\consent.exe"));
+    }
+
+    #[test]
+    fn closed_windows_are_not_open() {
+        assert!(Window::identify(HWND::default()).is_none());
+        assert!(!Window { handle: 0, process: 0 }.is_open());
+        assert!(!Window { handle: -1, process: std::process::id() }.is_open());
+    }
+
+    #[test]
+    fn the_answer_is_the_same_on_every_thread() {
+        let here = is_ordinary_desktop_in_use();
+        let there = std::thread::spawn(is_ordinary_desktop_in_use).join().unwrap();
+        assert_eq!(here, there);
+        assert!(session_flags().is_some(), "the session should know its state");
+    }
+}
