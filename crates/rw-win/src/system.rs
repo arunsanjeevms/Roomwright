@@ -89,3 +89,50 @@ impl AppWatcher {
         Some(name)
     }
 }
+
+fn process_of(window: HWND) -> u32 {
+    let mut process = 0;
+    // SAFETY: `process` outlives the call. A window that is gone gives 0.
+    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+    process
+}
+
+fn inner_process(frame: HWND) -> Option<u32> {
+    struct Search {
+        frame: u32,
+        found: Option<u32>,
+    }
+    unsafe extern "system" fn visit(window: HWND, search: LPARAM) -> BOOL {
+        // SAFETY: `search` is the pointer passed to EnumChildWindows below, which
+        // returns before the value goes away.
+        let search = unsafe { &mut *(search.0 as *mut Search) };
+        let process = process_of(window);
+        if process != 0 && process != search.frame {
+            search.found = Some(process);
+        }
+        BOOL::from(search.found.is_none())
+    }
+    let mut search = Search { frame: process_of(frame), found: None };
+    // SAFETY: the callback only uses `search` during this call.
+    let _ = unsafe { EnumChildWindows(Some(frame), Some(visit), LPARAM(&raw mut search as isize)) };
+    search.found
+}
+
+fn process_path(process: u32) -> Option<String> {
+    if process == 0 {
+        return None;
+    }
+    let mut buffer = [0u16; 1024];
+    let mut length = buffer.len() as u32;
+    // SAFETY: the handle is closed before returning, and `length` says how much
+    // room `buffer` has.
+    let read = unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).ok()?;
+        let text = PWSTR(buffer.as_mut_ptr());
+        let read = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, text, &mut length);
+        let _ = CloseHandle(handle);
+        read
+    };
+    read.ok()?;
+    Some(String::from_utf16_lossy(&buffer[..length as usize]))
+}
