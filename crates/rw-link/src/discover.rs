@@ -211,4 +211,25 @@ mod tests {
         let (length, _) = timeout_at(end, socket.recv_from(&mut buffer)).await.unwrap().unwrap();
         assert!(length <= QUESTION_LEN);
     }
+
+    #[test]
+    fn answers_to_another_question_are_ignored() {
+        let mut bytes = [&ANSWER[..], &[1; 16], &47800u16.to_be_bytes(), b"LAB-\x0701"].concat();
+        assert_eq!(read_answer(&bytes, &[1; 16]), Some((47800, "LAB-01".into())));
+        assert_eq!(read_answer(&bytes, &[2; 16]), None);
+        bytes.truncate(26);
+        assert_eq!(read_answer(&bytes, &[1; 16]), None, "a PC without a name");
+    }
+
+    #[test]
+    fn ranges_leave_out_the_network_and_broadcast_addresses() {
+        let range = |text| parse_range(text).map(|all| (all.len(), all[0].to_string()));
+        assert_eq!(range("10.0.4.77/24"), Some((254, "10.0.4.1".into())));
+        assert_eq!(range("10.0.4.77/32"), Some((1, "10.0.4.77".into())));
+        assert_eq!(range("10.0.4.10 - 10.0.4.12"), Some((3, "10.0.4.10".into())));
+        assert_eq!(range("10.0.0.0/20").unwrap().0, 4094);
+        for wrong in ["10.0.0.0/8", "10.0.4.9-10.0.4.1", "LAB-07", "10.0.4.1", "10.0.4.1/33", ""] {
+            assert_eq!(range(wrong), None, "{wrong}");
+        }
+    }
 }
