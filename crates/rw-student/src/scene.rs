@@ -50,7 +50,7 @@ pub struct Scene {
     /// Whose wish it is that this keyboard and mouse rest.
     pub locked_by: Option<String>,
     pub eyes_up: Option<EyesUp>,
-    /// Oldest first.
+    /// In the order to show them.
     pub letters: Vec<Received>,
     pub hand_up: bool,
 }
