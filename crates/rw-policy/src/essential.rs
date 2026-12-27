@@ -97,3 +97,45 @@ const WINDOWS_PROGRAMS: &[&str] = &[
     "sethc.exe",
     "EaseOfAccessDialog.exe",
 ];
+
+/// The parts of the Windows directory that students can't add files to. The rest
+/// can't be trusted: anyone may copy a program into `Temp`, `Tasks`,
+/// `System32\Tasks` and several others.
+const PROTECTED_FOLDERS: &[&str] =
+    &["", "System32", "SysWOW64", r"Speech\Common", r"System32\Speech_OneCore\Common"];
+
+/// Holds a protected folder for each part of the shell.
+const SHELL_PACKAGES: &str = "SystemApps";
+
+/// The touch keyboard, which Windows keeps outside its own directory.
+const TOUCH_KEYBOARD: &str = r"Program Files\Common Files\microsoft shared\ink\TabTip.exe";
+
+/// Whether a program must keep running whatever the rules say.
+///
+/// Without a `path` the name is taken at its word. Windows withholds the paths
+/// of its most protected programs, and closing one of those can crash the PC.
+pub(crate) fn is_essential(name: &str, path: Option<&str>, dirs: &TrustedDirs) -> bool {
+    let Some(path) = path else {
+        return is_windows_name(name) || wildcard::matches(OUR_PROGRAMS, name);
+    };
+    is_part_of_windows(path, &dirs.windows) || is_ours(path, &dirs.roomwright)
+}
+
+fn is_windows_name(name: &str) -> bool {
+    WINDOWS_PROGRAMS.iter().any(|known| known.eq_ignore_ascii_case(name))
+}
+
+fn is_part_of_windows(path: &str, windows: &str) -> bool {
+    let Some(place) = paths::below(path, windows) else {
+        return is_touch_keyboard(path, windows);
+    };
+    let (folder, name) = split_name(place);
+    let protected = PROTECTED_FOLDERS.iter().any(|known| known.eq_ignore_ascii_case(folder))
+        || paths::below(place, SHELL_PACKAGES).is_some();
+    protected && is_windows_name(name)
+}
+
+fn is_touch_keyboard(path: &str, windows: &str) -> bool {
+    let (drive, _) = windows.split_once('\\').unwrap_or((windows, ""));
+    paths::below(path, drive).is_some_and(|place| place.eq_ignore_ascii_case(TOUCH_KEYBOARD))
+}
