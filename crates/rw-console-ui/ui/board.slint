@@ -48,4 +48,45 @@ export component Board inherits Rectangle {
     callback fit;
 
     forward-focus: keys;
+
+    property <int> dragging: -1;
+    property <length> drag-x;
+    property <length> drag-y;
+
+    public function zoom-by(factor: float, x: length, y: length) {
+        let before = root.tile;
+        root.tile = clamp(root.tile * factor, root.smallest-tile, root.largest-tile);
+        let ratio = root.tile / before;
+        view.content-x = min(0px, max(view.visible-width - view.content-width, x - (x - view.content-x) * ratio));
+        view.content-y = min(0px, max(view.visible-height - view.content-height, y - (y - view.content-y) * ratio));
+        root.view-changed();
+    }
+
+    public function zoom-step(factor: float) {
+        root.zoom-by(factor, view.visible-width / 2, view.visible-height / 2);
+    }
+
+    public function reveal(left: length, top: length, right: length, bottom: length) {
+        if (left + view.content-x < 0px) {
+            view.content-x = -max(0px, left - root.margin);
+        } else if (right + view.content-x > view.visible-width) {
+            view.content-x = view.visible-width - right - root.margin;
+        }
+        if (top + view.content-y < 0px) {
+            view.content-y = -max(0px, top - root.margin);
+        } else if (bottom + view.content-y > view.visible-height) {
+            view.content-y = view.visible-height - bottom - root.margin;
+        }
+    }
+
+    function wheel(event: PointerScrollEvent, x: length, y: length) -> EventResult {
+        if (event.modifiers.control) {
+            root.zoom-by(event.delta-y > 0px ? 1.12 : 1 / 1.12, x, y);
+            return accept;
+        }
+        return reject;
+    }
+
+    accessible-role: list;
+    accessible-label: root.grid ? @tr("Students in a grid") : @tr("Seating plan");
 }
