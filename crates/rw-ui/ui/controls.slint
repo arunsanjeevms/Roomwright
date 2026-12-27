@@ -927,3 +927,37 @@ export component Field inherits VerticalLayout {
         wrap: word-wrap;
     }
 }
+
+// Something the reader has to know before going on.
+export component Notice {
+    in property <string> text;
+    in property <image> icon: Icons.off-list;
+    in property <color> marker: Theme.orange;
+    in property <color> wash: Theme.orange-wash;
+    vertical-stretch: 0;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+
+    Rectangle {
+        border-radius: Theme.corner;
+        background: root.wash;
+    }
+
+    HorizontalLayout {
+        padding: 10px;
+        padding-right: 14px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: start;
+            Glyph { source: root.icon; colorize: root.marker; }
+        }
+
+        Words {
+            horizontal-stretch: 1;
+            text: root.text;
+            wrap: word-wrap;
+            accessible-role: none;
+        }
+    }
+}
