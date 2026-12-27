@@ -95,3 +95,46 @@ impl Teacher {
         timeout(PATIENCE, search).await.expect("gave up waiting for a picture")
     }
 }
+
+pub struct Student {
+    pub node: Node,
+    pub pc: Arc<SimulatedPc>,
+    pub desk: DeskHandle,
+    pub folder: TempDir,
+}
+
+impl Student {
+    pub async fn start(seed: u32, consoles: Vec<EnrolledConsole>) -> Self {
+        let folder = TempDir::new().unwrap();
+        SettingsFile::new(folder.path().join("student.toml"))
+            .save(&StudentSettings { consoles, ..StudentSettings::default() })
+            .unwrap();
+        Self::resume(folder, seed, Identity::generate().unwrap(), 0).await
+    }
+
+    pub async fn resume(folder: TempDir, seed: u32, identity: Identity, port: u16) -> Self {
+        let pc = Arc::new(SimulatedPc::new(seed));
+        let config = NodeConfig {
+            name: format!("LAB-{seed:02}"),
+            folder: folder.path().into(),
+            listen: Some(SocketAddr::from(([127, 0, 0, 1], port))),
+            media: Capabilities::default(),
+            dry_run: true,
+        };
+        let desk = Desk::start(pc.clone());
+        let node = Node::start(config, identity, desk.clone()).await.unwrap();
+        Self { node, pc, desk, folder }
+    }
+
+    pub async fn sees(&self, what: &str, check: impl Fn(&Watching) -> bool) {
+        eventually(what, || check(&self.pc.watching())).await;
+    }
+
+    pub fn address(&self) -> String {
+        self.node.address().to_string()
+    }
+
+    pub fn settings(&self) -> StudentSettings {
+        SettingsFile::new(self.folder.path().join("student.toml")).load().unwrap().value
+    }
+}
