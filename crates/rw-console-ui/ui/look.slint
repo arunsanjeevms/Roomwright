@@ -169,17 +169,69 @@ export component LookWindow inherits Window {
                 }
             }
 
-            if root.has-picture && root.actual-size: ScrollView {
-                width: 100%;
-                height: 100%;
-                content-width: max(self.visible-width, shot.width);
-                content-height: max(self.visible-height, shot.height);
-                shot := Image {
+            stage := Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+
+                // The largest size at which the whole picture fits.
+                property <float> fit: min(
+                    (self.width - 24px) / 1px / max(1, root.picture.width),
+                    (self.height - 24px) / 1px / max(1, root.picture.height));
+
+                if root.has-picture && !root.actual-size: Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: root.picture.width * stage.fit * 1px;
+                    height: root.picture.height * stage.fit * 1px;
                     source: root.picture;
-                    // One picture dot per screen dot, whatever the scaling.
-                    width: self.source.width * 1phx;
-                    height: self.source.height * 1phx;
-                    image-rendering: pixelated;
+                    image-fit: fill;
+                    Hands {
+                        helping: root.helping;
+                        pointer(kind, button, x, y) => { keys.focus(); root.pointer(kind, button, x, y); }
+                        wheel(dx, dy) => { root.wheel(dx, dy); }
+                    }
+                }
+
+                if root.has-picture && root.actual-size: ScrollView {
+                    width: 100%;
+                    height: 100%;
+                    content-width: max(self.visible-width, shot.width);
+                    content-height: max(self.visible-height, shot.height);
+                    shot := Image {
+                        source: root.picture;
+                        // One picture dot per screen dot, whatever the scaling.
+                        width: self.source.width * 1phx;
+                        height: self.source.height * 1phx;
+                        image-rendering: pixelated;
+                        Hands {
+                            helping: root.helping;
+                            pointer(kind, button, x, y) => { keys.focus(); root.pointer(kind, button, x, y); }
+                            wheel(dx, dy) => { root.wheel(dx, dy); }
+                        }
+                    }
+                }
+
+                if !root.has-picture: VerticalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Glyph { source: States.icon(root.state); size: 44px; colorize: States.marker(root.state); }
+                    }
+                    Heading { horizontal-alignment: center; text: States.label(root.state); }
+                }
+
+                if root.toast != "": Rectangle {
+                    y: parent.height - self.height - 16px;
+                    width: min(parent.width - 80px, self.preferred-width);
+                    height: 38px;
+                    border-radius: 19px;
+                    background: Theme.ink;
+                    HorizontalLayout {
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        Words { text: root.toast; color: Theme.panel; overflow: elide; accessible-role: AccessibleRole.text; }
+                    }
                 }
             }
 
