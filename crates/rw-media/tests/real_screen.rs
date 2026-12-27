@@ -1,0 +1,58 @@
+//! Captures the screen of the PC the tests run on.
+//!
+//! What is on it is nobody's business, so these tests look at sizes, times and
+//! errors only. They must also pass on a PC that is locked or has no monitor.
+
+use std::{
+    sync::{Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
+
+use rw_media::{CaptureError, CapturePath, DesktopSource, Grab, ScreenSource};
+use rw_proto::{MonitorChoice, MonitorInfo};
+use windows::Win32::System::Threading::{GR_GDIOBJECTS, GetCurrentProcess, GetGuiResources};
+
+const TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Windows allows a program only one duplication of a monitor at a time.
+fn alone() -> MutexGuard<'static, ()> {
+    static SCREEN: Mutex<()> = Mutex::new(());
+    SCREEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn both_ways() -> [DesktopSource; 2] {
+    [DesktopSource::new(), DesktopSource::without_duplication()]
+}
+
+fn size(monitors: &[MonitorInfo]) -> (u32, u32) {
+    let side = |start: fn(&MonitorInfo) -> i32, length: fn(&MonitorInfo) -> u32| {
+        let end = monitors.iter().map(|m| start(m) + length(m) as i32).max().unwrap();
+        end.abs_diff(monitors.iter().map(start).min().unwrap())
+    };
+    (side(|m| m.left, |m| m.width), side(|m| m.top, |m| m.height))
+}
+
+#[test]
+fn frames_are_as_large_as_the_monitors() {
+    let _alone = alone();
+    for mut source in both_ways() {
+        let monitors = source.monitors().unwrap();
+        assert!(monitors.iter().filter(|m| m.primary).count() <= 1);
+        let mut expected = vec![(MonitorChoice::All, monitors.clone())];
+        expected.extend(monitors.first().map(|m| (MonitorChoice::Primary, vec![m.clone()])));
+        for (index, monitor) in monitors.iter().enumerate() {
+            expected.push((MonitorChoice::Index(index as u8), vec![monitor.clone()]));
+        }
+        for (choice, chosen) in expected {
+            match source.next_frame(choice, TIMEOUT).unwrap() {
+                Grab::Frame(frame) => {
+                    assert_eq!((frame.width, frame.height), size(&chosen), "{choice:?}");
+                    let bytes = frame.width as usize * frame.height as usize * 4;
+                    assert_eq!(frame.pixels.len(), bytes);
+                    assert!(source.capture_path().is_some());
+                }
+                grab => println!("no frame of {choice:?} to check: {grab:?}"),
+            }
+        }
+    }
+}
