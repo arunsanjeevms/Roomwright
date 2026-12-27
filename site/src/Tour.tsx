@@ -76,30 +76,51 @@ const notes: [icon: string, title: string, text: string][] = [
 export function Tour() {
   const usual = useMedia("(prefers-color-scheme: dark)");
   const [chosen, setChosen] = useState<boolean | null>(null);
+  const [at, setAt] = useState(0);
   const dark = chosen ?? usual;
+  const view = views[at]!;
   return (
     <section className="tour" aria-labelledby="tour-title">
       <div className="heading">
         <h2 id="tour-title">The seating plan is the whole idea</h2>
         <p>
-          This is the real console with a made-up class. Only desks you can see send pictures, so
-          zooming out costs nothing.
+          This is the real console with its practice class: made-up students who write, draw, play
+          and answer back. You can try all of this on your own PC.
         </p>
+      </div>
+      <div className="views" role="group" aria-label="What to look at">
+        {views.map(({ icon, name }, index) => (
+          <button
+            key={name}
+            type="button"
+            className="view"
+            aria-pressed={index === at}
+            onClick={() => setAt(index)}
+          >
+            <Icon name={icon} size={20} />
+            {name}
+          </button>
+        ))}
       </div>
       <figure className="window">
         <img
-          src={dark ? roomDark : room}
-          width="1280"
-          height="800"
+          key={view.name}
+          src={(dark && view.dark) || view.light}
+          width={view.size[0]}
+          height={view.size[1]}
           loading="lazy"
-          alt="The Roomwright console. Twenty-four desks stand in pairs with aisles between them, each showing a student’s screen. A panel on the right lists who needs help: Priya Nair has a hand up and Femi Adeyemi has lost the connection."
+          alt={view.alt}
         />
         <figcaption>
-          <span>Screenshot of version 0.1.0</span>
-          <button type="button" className="plain" onClick={() => setChosen(!dark)}>
-            <Icon name={dark ? "sun" : "moon"} size={18} />
-            {dark ? "Show it in light colours" : "Show it in dark colours"}
-          </button>
+          <span aria-live="polite">{view.text}</span>
+          {view.dark ? (
+            <button type="button" className="plain" onClick={() => setChosen(!dark)}>
+              <Icon name={dark ? "sun" : "moon"} size={18} />
+              {dark ? "Show it in light colours" : "Show it in dark colours"}
+            </button>
+          ) : (
+            <span className="version">Version {release.version}</span>
+          )}
         </figcaption>
       </figure>
       <ul className="notes">
