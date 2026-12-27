@@ -220,3 +220,46 @@ fn no_time_at_all_still_gives_what_is_ready() {
     let again = engine.next_frame(MonitorChoice::Primary, Duration::ZERO).unwrap();
     assert_eq!((again, pc.world().now), (Grab::Unchanged, start));
 }
+
+#[test]
+fn a_protected_screen_is_reported_at_once_and_then_waited_for() {
+    let pc = FakePc::new(&one_monitor());
+    let mut engine = pc.engine();
+    frame(pc.ask(&mut engine, MonitorChoice::Primary).0);
+
+    pc.world().protected = true;
+    let blocked = || Grab::Blocked(Protected);
+    assert_eq!(pc.ask(&mut engine, MonitorChoice::Primary), (blocked(), Duration::ZERO));
+    assert_eq!(pc.world().open_now, 0, "nothing may be captured now");
+    for _ in 0..3 {
+        assert_eq!(pc.ask(&mut engine, MonitorChoice::Primary), (blocked(), SECOND));
+    }
+    assert_eq!(pc.world().opened.len(), 1, "nothing may be tried either");
+
+    pc.after(Duration::from_millis(200), |world| world.protected = false);
+    let (grab, took) = pc.ask(&mut engine, MonitorChoice::Primary);
+    frame(grab);
+    let closed = Duration::from_millis(200);
+    assert!(took >= closed + SETTLE - BLOCKED_WAIT && took <= closed + SETTLE + BLOCKED_WAIT);
+}
+
+#[test]
+fn a_frame_taken_while_a_prompt_opened_is_thrown_away() {
+    let pc = FakePc::new(&one_monitor());
+    let mut engine = pc.engine();
+    pc.world().prompt_during_copy = true;
+    let (grab, _) = pc.ask(&mut engine, MonitorChoice::Primary);
+    assert_eq!(grab, Grab::Blocked(Protected));
+    assert_eq!(pc.world().open_now, 0);
+}
+
+#[test]
+fn a_prompt_that_opens_while_waiting_is_noticed_soon() {
+    let pc = FakePc::new(&one_monitor());
+    let mut engine = pc.engine();
+    frame(pc.ask(&mut engine, MonitorChoice::Primary).0);
+    pc.after(Duration::from_millis(300), |world| world.protected = true);
+    let (grab, took) = pc.ask(&mut engine, MonitorChoice::Primary);
+    assert_eq!(grab, Grab::Blocked(Protected));
+    assert!(took <= Duration::from_millis(300) + LONGEST_WAIT);
+}
