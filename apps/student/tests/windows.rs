@@ -11,15 +11,17 @@ use jiff::{SignedDuration, Timestamp};
 use roomwright_student::{
     SceneInbox, StudentWindows, Surroundings, View,
     ui::{
-        BannerKind, BannerWindow, EyesUpWindow, LetterWindow, NoteKind, NotesWindow, ShareWindow,
+        BannerKind, BannerWindow, EyesUpWindow, LetterWindow, MoreTimeWindow, NoteKind,
+        NotesWindow, ShareWindow,
     },
 };
 use rw_proto::{
-    Answer, InputEvent, Letter, LetterKind, MessageId, PointerButton, PowerAction, ScreenState,
-    ShareOptions, StreamId,
+    Answer, Blocked, InputEvent, Letter, LetterKind, MessageId, PointerButton, PowerAction,
+    ScreenState, ShareOptions, StreamId,
 };
 use rw_student::{
-    Deed, EyesUp, Leaving, News, Received, Scene, SharedScreen, SoundLimit, StudentAction,
+    Deed, Ending, EyesUp, Leaving, News, Password, Received, Refused, RulesShown, Scene,
+    SharedScreen, SoundLimit, StudentAction, TimeLeft,
 };
 use rw_ui::offscreen::Stage;
 use slint::{ComponentHandle, Model, Rgba8Pixel, SharedPixelBuffer, platform::Key};
@@ -59,6 +61,11 @@ impl Surroundings for NoScreen {
 
     fn raise_letter(&self, _window: &LetterWindow) {
         self.placed.borrow_mut().push("letter raised".into());
+    }
+
+    fn hand_over(&self, _window: &MoreTimeWindow) -> bool {
+        self.placed.borrow_mut().push("keyboard".into());
+        true
     }
 
     fn save_picture(
@@ -379,6 +386,217 @@ fn the_panel_says_how_loud_it_may_be() {
     assert_eq!(limits, ["Ms Okonkwo keeps the sound at 30% or lower for now"]);
     pupil.sees(|_| ());
     assert_eq!(panel.get_limits().row_count(), 0);
+}
+
+fn exam() -> RulesShown {
+    RulesShown {
+        from: "Ms Okonkwo".into(),
+        name: "Exam".into(),
+        lines: vec!["Only 3 websites are available".into(), "Printing is turned off".into()],
+        until: None,
+    }
+}
+
+/// So much is left, and a teacher can give more.
+fn left(minutes: u32) -> TimeLeft {
+    TimeLeft { minutes, can_extend: true, ..TimeLeft::default() }
+}
+
+#[test]
+fn the_panel_tells_which_rules_apply() {
+    let pupil = Pupil::new();
+    let panel = pupil.windows.panel();
+    pupil.sees(|scene| {
+        scene.rules = Some(exam());
+        scene.time = Some(TimeLeft { can_extend: false, ..left(80) });
+    });
+    pupil.stage.show(panel, 400.0, 560.0, 1.0).unwrap();
+    assert_eq!(
+        (panel.get_rules(), panel.get_rules_note()),
+        ("Exam".into(), "Ms Okonkwo set these rules.".into())
+    );
+    assert_eq!(panel.get_rule_lines().iter().collect::<Vec<_>>(), exam().lines);
+    assert_eq!(panel.get_time_left(), "1 hour 20 minutes left today");
+    let button = || ElementHandle::find_by_accessible_label(panel, "More time…").next();
+    assert!(button().is_none(), "nobody has set a password for that");
+    assert!(pupil.windows.summary().ends_with("1 hour 20 minutes left today"));
+
+    pupil.sees(|scene| scene.time = Some(left(80)));
+    panel.window().take_snapshot().unwrap();
+    assert!(button().is_some() && panel.get_rules().is_empty());
+    pupil.sees(|_| ());
+    assert!(panel.get_time_left().is_empty() && panel.get_rule_lines().row_count() == 0);
+}
+
+#[test]
+fn the_last_minutes_stand_in_the_corner_unless_they_are_in_the_way() {
+    let pupil = Pupil::new();
+    let notes = pupil.windows.notes();
+    let has = |minutes| pupil.sees(|scene| scene.time = Some(left(minutes)));
+    has(6);
+    assert!(!notes.window().is_visible());
+    has(5);
+    assert!(notes.window().is_visible());
+    assert_eq!((notes.get_time_left().as_str(), pupil.placed().len()), ("5 minutes left today", 1));
+    has(4);
+    assert_eq!(notes.get_time_left(), "4 minutes left today");
+    assert!(pupil.placed().is_empty(), "it doesn't jump around");
+
+    pupil.stage.show(notes, 380.0, notes.get_wanted_height(), 1.0).unwrap();
+    pupil.click(notes, "Hide the time");
+    assert!(!notes.window().is_visible());
+    has(3);
+    assert!(!notes.window().is_visible());
+    // The next time it is short again, that is news.
+    has(20);
+    has(5);
+    assert!(notes.window().is_visible());
+}
+
+#[test]
+fn the_time_for_today_ends_with_a_countdown() {
+    let pupil = Pupil::new();
+    let notes = pupil.windows.notes();
+    let starts = Timestamp::now();
+    let ends = |time: &mut TimeLeft| {
+        time.ending = Some(Ending { action: PowerAction::SignOut, at: starts + seconds(60) });
+    };
+    pupil.sees(|scene| ends(scene.time.insert(left(0))));
+    assert_eq!(notes.get_leaving(), "You will be signed out");
+    assert_eq!(notes.get_advice(), "Your time for today is up. Save your work now.");
+    assert!(notes.get_can_extend() && notes.get_time_left().is_empty());
+    pupil.windows.tick_at(starts + seconds(15));
+    assert_eq!(notes.get_remaining(), "0:45");
+
+    // A teacher switches the PC off before that, and their countdown can't be extended.
+    let action = PowerAction::ShutDown;
+    pupil.sees(|scene| {
+        ends(scene.time.insert(left(0)));
+        let at = starts + seconds(30);
+        scene.leaving = Some(Leaving { from: "Ms Okonkwo".into(), action, at });
+    });
+    assert_eq!(notes.get_leaving(), "This PC shuts down");
+    assert!(!notes.get_can_extend());
+    pupil.sees(|scene| scene.time = Some(left(15)));
+    assert!(!notes.window().is_visible());
+}
+
+#[test]
+fn a_teacher_gives_more_time_with_their_password() {
+    let pupil = Pupil::new();
+    let (panel, window) = (pupil.windows.panel(), pupil.windows.more_time());
+    pupil.sees(|scene| scene.time = Some(left(12)));
+    pupil.stage.show(panel, 400.0, 440.0, 1.0).unwrap();
+    pupil.click(panel, "More time…");
+    assert!(window.window().is_visible());
+    pupil.placed();
+    pupil.windows.keep_in_place();
+    pupil.windows.keep_in_place();
+    assert_eq!(pupil.placed(), ["keyboard"], "only once, or nobody could do anything else");
+
+    pupil.stage.show(window, 420.0, 330.0, 1.0).unwrap();
+    pupil.stage.on(window).type_text("wrong");
+    let field = ElementHandle::find_by_accessible_label(window, "The teacher's password").last();
+    assert_eq!(field.unwrap().accessible_value().unwrap(), "", "nobody else can read it");
+    pupil.stage.on(window).key(Key::Return);
+    let asks = |password: &str, minutes| {
+        [StudentAction::MoreTime { password: Password(password.into()), minutes }]
+    };
+    assert_eq!(pupil.done.take(), asks("wrong", 15));
+    assert!(window.get_password().is_empty() && window.get_busy());
+    // Pressed twice, it still counts as one try.
+    pupil.stage.on(window).key(Key::Return);
+    assert!(pupil.done.borrow().is_empty());
+
+    let refuse = |number| {
+        let reason = "That isn't the password".into();
+        let refused = Some(Refused { number, reason });
+        pupil.sees(|scene| scene.time = Some(TimeLeft { refused, ..left(12) }));
+    };
+    refuse(1);
+    assert_eq!(
+        (window.get_problem().as_str(), window.get_busy()),
+        ("That isn't the password", false)
+    );
+    window.window().take_snapshot().unwrap();
+    pupil.stage.on(window).type_text("also wrong");
+    pupil.stage.on(window).key(Key::Return);
+    assert!(window.get_problem().is_empty());
+    // The time goes on, and the old answer doesn't count for the new try.
+    pupil.sees(|scene| {
+        let refused = Some(Refused { number: 1, reason: "That isn't the password".into() });
+        scene.time = Some(TimeLeft { refused, ..left(11) });
+    });
+    assert!(window.get_busy() && window.get_problem().is_empty());
+    refuse(2);
+    assert!(!window.get_busy() && !window.get_problem().is_empty());
+    pupil.done.take();
+
+    window.window().take_snapshot().unwrap();
+    pupil.click(window, "30 min");
+    pupil.click(window, "The teacher's password");
+    pupil.stage.on(window).type_text("chalk dust");
+    pupil.click(window, "Give more time");
+    assert_eq!(pupil.done.take(), asks("chalk dust", 30));
+    let from = "A teacher at this PC".into();
+    pupil.inbox.tell(News { from, deed: Deed::GaveTime(30) });
+    pupil.sees(|scene| scene.time = Some(left(41)));
+    assert!(!window.window().is_visible());
+    let told = pupil.windows.notes().get_notes().row_data(0).unwrap();
+    assert_eq!(told.text, "A teacher at this PC gave you 30 minutes more");
+    assert_eq!(told.kind, NoteKind::Time);
+}
+
+#[test]
+fn nothing_is_left_of_a_password_that_nobody_used() {
+    let pupil = Pupil::new();
+    let (panel, window) = (pupil.windows.panel(), pupil.windows.more_time());
+    pupil.sees(|scene| scene.time = Some(left(12)));
+    pupil.stage.show(panel, 400.0, 440.0, 1.0).unwrap();
+    for close in [0, 1, 2] {
+        pupil.click(panel, "More time…");
+        pupil.stage.show(window, 420.0, 330.0, 1.0).unwrap();
+        pupil.stage.on(window).type_text("chalk");
+        assert_eq!(window.get_password(), "chalk");
+        match close {
+            0 => pupil.stage.on(window).key(Key::Escape),
+            1 => window.window().dispatch_event(slint::platform::WindowEvent::CloseRequested),
+            // The limit has gone while the teacher was typing.
+            _ => pupil.sees(|_| ()),
+        }
+        assert!(!window.window().is_visible() && window.get_password().is_empty(), "{close}");
+    }
+    assert!(pupil.done.borrow().is_empty());
+}
+
+#[test]
+fn what_the_rules_do_can_be_read_a_little_longer() {
+    let pupil = Pupil::new();
+    let notes = pupil.windows.notes();
+    let tell = |deed| {
+        pupil.inbox.tell(News { from: "Ms Okonkwo".into(), deed });
+        pupil.windows.update();
+    };
+    let page = || Deed::LeftPage {
+        what: Blocked::Site("starhopper.example".into()),
+        text: Some("Not in class, please.".into()),
+    };
+    tell(page());
+    tell(Deed::StoppedProgram("Star Hopper".into()));
+    assert_eq!(notes.get_notes().row_count(), 2);
+    assert_eq!(notes.get_notes().row_data(0).unwrap().kind, NoteKind::Blocked);
+    let now = Timestamp::now();
+    pupil.windows.tick_at(now + seconds(9));
+    let left: Vec<_> = notes.get_notes().iter().map(|note| note.text).collect();
+    assert_eq!(left, ["starhopper.example was closed. Not in class, please."]);
+    pupil.windows.tick_at(now + seconds(21));
+    assert!(!notes.window().is_visible());
+
+    // Trying the same again and again doesn't push everything else out of the list.
+    for _ in 0..5 {
+        tell(page());
+    }
+    assert_eq!(pupil.windows.panel().get_lately().row_count(), 3);
 }
 
 #[test]
