@@ -1,13 +1,21 @@
-//! The real PC behind the desk.
+//! The real PC, as the desk and the caretaker see it.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::{
+    fmt::Display,
+    sync::{Mutex, MutexGuard, PoisonError},
+};
 
 use rw_media::{CaptureError, DesktopSource, ScreenSource, TestPattern, monitors};
-use rw_proto::{InputEvent, KeyStep, MediaPacket, MonitorChoice, ScreenState, StudentStatus};
-use rw_student::{AskAgain, Platform, Player, Scene, SimulatedPc};
+use rw_proto::{
+    HardwareAddress, InputEvent, KeyStep, MediaPacket, MonitorChoice, Power, PowerAction, Reply,
+    RunCommand, ScreenState, StudentStatus,
+};
+use rw_student::{AskAgain, Machine, News, Platform, Player, Scene, SimulatedPc};
 use rw_win::{
-    WinError, clipboard,
+    clipboard, desktop,
     input::{self, Injector, InputLock},
+    launch, network, power, running,
+    sound::{self, SoundLimit},
     system::{self, AppWatcher},
 };
 
@@ -17,7 +25,8 @@ use crate::SceneInbox;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Practice {
     /// Whatever would disturb the person at this PC is only logged: locking,
-    /// remote input and changes to the clipboard.
+    /// remote input, changes to the clipboard and the sound, closing programs,
+    /// switching off and the like.
     pub careful: bool,
     /// Shows a made-up screen, program and user instead of the real ones.
     pub test_picture: bool,
@@ -36,6 +45,7 @@ pub struct RealPc {
     injector: Mutex<Injector>,
     /// Decodes a shared screen, for as long as there is one.
     player: Mutex<Option<Player>>,
+    sound: Mutex<SoundLimit>,
     /// Takes whatever must not reach this PC during practice.
     stand_in: Option<SimulatedPc>,
     test_picture: bool,
@@ -45,7 +55,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn in_words(error: &WinError) -> String {
+fn in_words(error: impl Display) -> String {
     tracing::warn!(%error, "Windows refused");
     error.to_string()
 }
@@ -59,6 +69,7 @@ impl RealPc {
             lock: Mutex::default(),
             injector: Mutex::default(),
             player: Mutex::default(),
+            sound: Mutex::default(),
             stand_in: (practice.careful || practice.test_picture).then(|| SimulatedPc::new(1)),
             test_picture: practice.test_picture,
         }
@@ -126,7 +137,7 @@ impl Platform for RealPc {
         if !locked {
             *held = None;
         } else if held.is_none() {
-            *held = Some(InputLock::engage().map_err(|error| in_words(&error))?);
+            *held = Some(InputLock::engage().map_err(in_words)?);
         }
         Ok(())
     }
@@ -147,22 +158,114 @@ impl Platform for RealPc {
         tracing::info!(steps = steps.len(), practice = self.stand_in.is_some(), "keys");
         match &self.stand_in {
             Some(stand_in) => stand_in.press_keys(steps),
-            None => input::press_keys(steps).map_err(|error| in_words(&error)),
+            None => input::press_keys(steps).map_err(in_words),
         }
     }
 
     fn clipboard(&self) -> Result<String, String> {
         match &self.stand_in {
             Some(stand_in) => stand_in.clipboard(),
-            None => clipboard::text().map_err(|error| in_words(&error)),
+            None => clipboard::text().map_err(in_words),
         }
     }
 
     fn set_clipboard(&self, text: &str) -> Result<(), String> {
         match &self.stand_in {
             Some(stand_in) => stand_in.set_clipboard(text),
-            None => clipboard::set_text(text).map_err(|error| in_words(&error)),
+            None => clipboard::set_text(text).map_err(in_words),
         }
+    }
+
+    fn run(&self, command: &RunCommand) -> Result<Reply, String> {
+        tracing::debug!(?command, practice = self.stand_in.is_some(), "running");
+        match &self.stand_in {
+            Some(stand_in) => stand_in.run(command),
+            None => run(command),
+        }
+    }
+
+    fn limit_volume(&self, loudest: Option<u8>) {
+        match &self.stand_in {
+            Some(stand_in) => stand_in.limit_volume(loudest),
+            None => lock(&self.sound).set(loudest),
+        }
+    }
+
+    fn tell(&self, news: &News) {
+        self.windows.tell(news.clone());
+    }
+}
+
+/// Does something once in the session of whoever is signed in.
+fn run(command: &RunCommand) -> Result<Reply, String> {
+    match command {
+        RunCommand::Open(what) => {
+            launch::open(&what.what, &what.arguments).map_err(in_words)?;
+        }
+        RunCommand::Programs => {
+            return running::programs().map(Reply::Programs).map_err(in_words);
+        }
+        RunCommand::Close { file, force } => {
+            let closing = running::close(file, *force).map_err(in_words)?;
+            return Ok(Reply::Closed { name: closing.name, left: closing.left });
+        }
+        RunCommand::Volume(percent) => sound::set_volume(*percent).map_err(in_words)?,
+        RunCommand::ShowDesktop => desktop::show().map_err(in_words)?,
+        RunCommand::Screensaver(true) => desktop::start_screensaver().map_err(in_words)?,
+        RunCommand::Screensaver(false) => desktop::stop_screensaver().map_err(in_words)?,
+        RunCommand::Power(Power { action: PowerAction::Lock, .. }) => {
+            desktop::lock().map_err(in_words)?;
+        }
+        RunCommand::Power(Power { action: PowerAction::SignOut, force, .. }) => {
+            desktop::sign_out(*force).map_err(in_words)?;
+        }
+        // The caretaker sees to these, and the desk to the limit.
+        RunCommand::Power(_) | RunCommand::StayOn | RunCommand::LimitVolume(_) => {
+            return Err("this can't be done for one user".into());
+        }
+    }
+    Ok(Reply::Done)
+}
+
+/// The PC as a whole, in the hands of the service.
+pub struct RealMachine;
+
+impl Machine for RealMachine {
+    fn can(&self, action: PowerAction) -> Result<(), String> {
+        let abilities = || power::abilities().map_err(in_words);
+        let missing = match action {
+            PowerAction::Sleep if !abilities()?.sleep => power::PowerError::CantSleep,
+            PowerAction::Hibernate if !abilities()?.hibernate => power::PowerError::CantHibernate,
+            _ => return Ok(()),
+        };
+        Err(missing.to_string())
+    }
+
+    fn power(&self, action: PowerAction, force: bool) -> Result<(), String> {
+        tracing::info!(?action, force, "leaving");
+        match action {
+            PowerAction::ShutDown => power::shut_down(false, force),
+            PowerAction::Restart => power::shut_down(true, force),
+            PowerAction::Sleep => power::rest(false),
+            PowerAction::Hibernate => power::rest(true),
+            PowerAction::SignOut | PowerAction::Lock => {
+                return Err("only the user's own session can do this".into());
+            }
+        }
+        .map_err(in_words)
+    }
+
+    fn cards(&self) -> Vec<HardwareAddress> {
+        let mut cards: Vec<_> = match network::local_addresses() {
+            Ok(found) => found.into_iter().filter_map(|card| card.hardware).collect(),
+            Err(error) => {
+                tracing::warn!(%error, "the network cards can't be read");
+                Vec::new()
+            }
+        };
+        cards.sort_unstable();
+        cards.dedup();
+        cards.into_iter().map(HardwareAddress).collect()
     }
 }
 
@@ -182,10 +285,43 @@ mod tests {
         pc.press_keys(&[KeyStep::Text("hello".into())]).unwrap();
         pc.set_clipboard("copied").unwrap();
         assert_eq!(pc.clipboard().unwrap(), "copied");
+        let lock_it = Power { action: PowerAction::Lock, seconds: 0, force: false };
+        for command in [
+            RunCommand::Volume(3),
+            RunCommand::Screensaver(true),
+            RunCommand::ShowDesktop,
+            RunCommand::Close { file: "starhopper.exe".into(), force: true },
+            RunCommand::Power(lock_it),
+        ] {
+            pc.run(&command).unwrap();
+        }
+        pc.limit_volume(Some(10));
         assert_eq!(pc.status().user.as_deref(), Some("student1"));
         let stand_in = pc.stand_in.as_ref().unwrap();
         assert!(stand_in.is_locked());
         assert_eq!(stand_in.pressed().len(), 2);
+        assert_eq!((stand_in.ran().len(), stand_in.loudest()), (5, Some(10)));
+    }
+
+    /// This only looks, except for what must not work anyway.
+    #[test]
+    fn the_real_pc_knows_what_it_can_do() {
+        let pc = RealMachine;
+        for action in [PowerAction::ShutDown, PowerAction::Restart, PowerAction::Lock] {
+            pc.can(action).unwrap();
+        }
+        let abilities = power::abilities().unwrap();
+        assert_eq!(pc.can(PowerAction::Sleep).is_ok(), abilities.sleep);
+        assert_eq!(pc.can(PowerAction::Hibernate).is_ok(), abilities.hibernate);
+        pc.power(PowerAction::Lock, true).unwrap_err();
+        let cards = pc.cards();
+        assert!(cards.windows(2).all(|pair| pair[0] != pair[1]));
+
+        run(&RunCommand::StayOn).unwrap_err();
+        let Reply::Programs(programs) = run(&RunCommand::Programs).unwrap() else {
+            panic!("that is no list of programs");
+        };
+        assert!(!programs.is_empty());
     }
 
     #[test]
