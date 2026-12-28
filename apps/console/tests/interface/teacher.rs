@@ -227,7 +227,8 @@ impl Teacher {
         let _runtime = self.runtime.enter();
         let desk = Desk::start(pc.clone());
         let identity = Identity::generate().unwrap();
-        let node = self.runtime.block_on(Node::start(config, identity, desk.clone())).unwrap();
+        let starting = Node::start(config, identity, desk.clone(), pc.clone());
+        let node = self.runtime.block_on(starting).unwrap();
         Student { pc, desk, node, folder }
     }
 

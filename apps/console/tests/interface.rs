@@ -3,6 +3,8 @@
 
 #[path = "interface/own_screen.rs"]
 mod own_screen;
+#[path = "interface/run.rs"]
+mod run;
 #[path = "interface/share.rs"]
 mod share;
 #[path = "interface/teacher.rs"]
@@ -836,6 +838,7 @@ fn large_room() -> Vec<KnownPc> {
         name: format!("LAB-{index:02}"),
         nickname: None,
         address: None,
+        cards: Vec::new(),
         group: Vec::new(),
         place: Some(Place { x: f32::from(index % 8), y: f32::from(index / 8) }),
     };
