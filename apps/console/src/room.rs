@@ -81,6 +81,12 @@ pub struct Filter {
     pub only_connected: bool,
 }
 
+impl Filter {
+    fn is_in_group(&self, desk: &Desk) -> bool {
+        self.group.as_ref().is_none_or(|group| desk.pc.group.starts_with(group))
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Desk {
     id: i32,
@@ -239,7 +245,7 @@ impl Room {
         let shows = |desk: &Desk| {
             let user = desk.status.as_ref().and_then(|status| status.user.as_deref());
             (!self.filter.only_connected || desk.link == LinkState::Online)
-                && self.filter.group.as_ref().is_none_or(|group| desk.pc.group.starts_with(group))
+                && self.filter.is_in_group(desk)
                 && (search.is_empty()
                     || [desk.pc.label(), &desk.pc.name, user.unwrap_or_default()]
                         .iter()
@@ -310,6 +316,10 @@ impl Room {
     /// Everyone who is shown and connected, in order.
     pub fn online(&self) -> Vec<PublicKey> {
         self.shown().filter(|d| d.link == LinkState::Online).map(|d| d.pc.key).collect()
+    }
+
+    pub fn is_online(&self, key: &PublicKey) -> bool {
+        self.desks.iter().any(|desk| desk.pc.key == *key && desk.link == LinkState::Online)
     }
 
     pub fn label(&self, key: &PublicKey) -> String {
