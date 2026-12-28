@@ -19,8 +19,8 @@ use std::{
 
 use rw_proto::{
     Command, HelpCommand, Hold, InputEvent, Letter, LookCommand, MediaPacket, Refusal, Reply,
-    ScreenState, SealedCommand, ShareCommand, ShareEvent, ShareOptions, StreamId, StudentEvent,
-    StudentStatus, TalkCommand, ViewOptions, WallOptions, decode, encode,
+    RunCommand, ScreenState, SealedCommand, ShareCommand, ShareEvent, ShareOptions, StreamId,
+    StudentEvent, StudentStatus, TalkCommand, ViewOptions, WallOptions, decode, encode,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::{
@@ -30,7 +30,7 @@ use tokio::{
 };
 
 use crate::{
-    ConsolePort, Desk, DeskHandle, Platform, SessionId, Viewer,
+    ConsolePort, Desk, DeskHandle, Leaving, Platform, SessionId, Viewer,
     desk::{Answering, Order},
 };
 
@@ -66,6 +66,8 @@ enum ToAgent {
         session: SessionId,
         packet: MediaPacket,
     },
+    /// A countdown that the student has to see, or none.
+    Announce(Option<Leaving>),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -194,6 +196,7 @@ pub async fn run_agent(
             }
             ToAgent::Input { session, event } => desk.input(session, event).await,
             ToAgent::Picture { session, packet } => desk.picture(session, packet),
+            ToAgent::Announce(leaving) => desk.announce(leaving).await,
             ToAgent::Run { id, session, command } => {
                 let running = match command.open() {
                     Ok(command) => desk.start_command(session, command).await,
@@ -240,6 +243,7 @@ struct Known {
     /// Messages that stay open until they are taken away.
     staying: Vec<Letter>,
     share: Option<ShareOptions>,
+    loudest: Option<u8>,
 }
 
 impl Drop for Known {
@@ -279,6 +283,7 @@ impl Switchboard {
         let (reports, from_agent) = mpsc::channel(64);
         let board = Board {
             sessions: HashMap::new(),
+            leaving: None,
             agent: None,
             number: 0,
             waiting: HashMap::new(),
@@ -324,6 +329,7 @@ struct Waiting {
 
 struct Board {
     sessions: HashMap<SessionId, Known>,
+    leaving: Option<Leaving>,
     agent: Option<Connected>,
     /// Tells a report by the current agent from a late one by its predecessor.
     number: u64,
@@ -386,6 +392,7 @@ impl Board {
                     hold: Hold::default(),
                     staying: Vec::new(),
                     share: None,
+                    loudest: None,
                 };
                 self.sessions.insert(session, known);
                 self.tell(ToAgent::Attach { session, viewer });
@@ -403,6 +410,10 @@ impl Board {
                     agent.shared.fetch_add(1, Ordering::Relaxed);
                     self.tell(ToAgent::Picture { session, packet });
                 }
+            }
+            Order::Announce(leaving) => {
+                self.leaving.clone_from(&leaving);
+                self.tell(ToAgent::Announce(leaving));
             }
             // The student's windows belong to the agent.
             Order::Student(_) | Order::RefreshShare => {}
@@ -456,6 +467,7 @@ impl Board {
             }
             Command::Share(ShareCommand::Show(options)) => known.share = Some(options.clone()),
             Command::Share(ShareCommand::Stop) => known.share = None,
+            Command::Run(RunCommand::LimitVolume(loudest)) => known.loudest = *loudest,
             _ => return false,
         }
         true
@@ -530,7 +542,14 @@ impl Board {
             again.extend(staying.map(|letter| (session, Command::Talk(letter))));
             let share = known.share.clone().map(ShareCommand::Show);
             again.extend(share.map(|share| (session, Command::Share(share))));
+            if known.loudest.is_some() {
+                let limit = RunCommand::LimitVolume(known.loudest);
+                again.push((session, Command::Run(limit)));
+            }
             self.tell(ToAgent::Attach { session, viewer });
+        }
+        if self.leaving.is_some() {
+            self.tell(ToAgent::Announce(self.leaving.clone()));
         }
         for (session, command) in again {
             let (reply, _) = tokio::sync::oneshot::channel();
