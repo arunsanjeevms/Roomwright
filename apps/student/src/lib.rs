@@ -8,9 +8,11 @@ pub mod agent;
 mod platform;
 mod screen;
 pub mod service;
+mod shared;
 mod windows;
 mod words;
 
 pub use platform::{Practice, RealPc};
 pub use rw_student_ui as ui;
-pub use windows::{Placement, SceneInbox, StudentWindows};
+pub use shared::View;
+pub use windows::{OnlyDrawn, SceneInbox, StudentWindows, Surroundings};

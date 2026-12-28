@@ -4,22 +4,33 @@ use std::{
     cell::RefCell,
     collections::HashMap,
     rc::{Rc, Weak},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-use rw_proto::{Answer, LetterKind, MessageId};
+use rw_proto::{Answer, LetterKind, MessageId, StreamId};
 use rw_student::{Received, Scene, StudentAction};
-use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{
+    CloseRequestResponse, ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer,
+    SharedString, VecModel,
+};
 
 use crate::{
-    ui::{BannerWindow, EyesUpWindow, LetterWindow, PanelWindow},
+    shared::{SharedView, View},
+    ui::{BannerWindow, EyesUpWindow, LetterWindow, PanelWindow, ShareWindow},
     words,
 };
 
-/// Carries the newest scene to the interface thread. Older ones are skipped.
+#[derive(Default)]
+struct Newest {
+    scene: Option<Scene>,
+    view: Option<(StreamId, View)>,
+}
+
+/// Carries the newest scene, and the newest picture of a shared screen, to the
+/// interface thread. Older ones are skipped.
 #[derive(Clone)]
 pub struct SceneInbox {
-    newest: Arc<Mutex<Option<Scene>>>,
+    newest: Arc<Mutex<Newest>>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -31,31 +42,75 @@ impl SceneInbox {
     }
 
     pub fn put(&self, scene: Scene) {
-        *self.newest.lock().unwrap_or_else(PoisonError::into_inner) = Some(scene);
+        self.newest().scene = Some(scene);
         (self.wake)();
     }
 
-    fn take(&self) -> Option<Scene> {
-        self.newest.lock().unwrap_or_else(PoisonError::into_inner).take()
+    /// A picture shows only in a scene with this share.
+    pub fn put_view(&self, stream: StreamId, view: View) {
+        self.newest().view = Some((stream, view));
+        (self.wake)();
+    }
+
+    fn newest(&self) -> MutexGuard<'_, Newest> {
+        self.newest.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-/// Places windows on the real screen, none of which may take the keyboard away
-/// from what the student is doing. Tests stand in for it.
-pub trait Placement {
+/// What the windows need from the PC they are on. Tests and the practice class
+/// stand in for it. No window may take the keyboard away from what the student is
+/// doing.
+pub trait Surroundings {
     /// How many monitors there are right now.
     fn monitors(&self) -> usize;
     /// The banner belongs at the top of the main monitor, in the middle.
     fn banner(&self, window: &BannerWindow);
     /// Makes a window cover one monitor.
     fn cover(&self, window: &EyesUpWindow, monitor: usize);
+    /// A shared screen covers the main monitor, or opens beside the student's work.
+    fn place_shared(&self, window: &ShareWindow);
+    /// Brings it to the front, where it stays if the student can't close it. False
+    /// if Windows doesn't know the window yet, right after it has been opened.
+    fn raise_shared(&self, window: &ShareWindow) -> bool;
+    /// Brings a message in front of a shared screen, wherever it is.
+    fn raise_letter(&self, window: &LetterWindow);
+    /// Keeps a picture for the student and says in which folder.
+    fn save_picture(
+        &self,
+        name: &str,
+        picture: &SharedPixelBuffer<Rgba8Pixel>,
+    ) -> Result<String, String>;
+}
+
+/// For windows that are only drawn as pictures: they have one monitor to
+/// themselves, and nothing needs a place.
+pub struct OnlyDrawn;
+
+impl Surroundings for OnlyDrawn {
+    fn monitors(&self) -> usize {
+        1
+    }
+    fn banner(&self, _window: &BannerWindow) {}
+    fn cover(&self, _window: &EyesUpWindow, _monitor: usize) {}
+    fn place_shared(&self, _window: &ShareWindow) {}
+    fn raise_shared(&self, _window: &ShareWindow) -> bool {
+        true
+    }
+    fn raise_letter(&self, _window: &LetterWindow) {}
+    fn save_picture(
+        &self,
+        _name: &str,
+        _picture: &SharedPixelBuffer<Rgba8Pixel>,
+    ) -> Result<String, String> {
+        Err("this PC is made up".into())
+    }
 }
 
 type OnDrawn = Box<dyn Fn(&StudentWindows)>;
 
 pub struct StudentWindows {
-    act: Box<dyn Fn(StudentAction)>,
-    placement: Box<dyn Placement>,
+    act: Rc<dyn Fn(StudentAction)>,
+    around: Box<dyn Surroundings>,
     inbox: SceneInbox,
     scene: RefCell<Scene>,
     on_drawn: RefCell<Option<OnDrawn>>,
@@ -63,6 +118,7 @@ pub struct StudentWindows {
     banner: BannerWindow,
     panel: PanelWindow,
     letter: LetterWindow,
+    shared: Rc<SharedView>,
     covers: RefCell<Vec<EyesUpWindow>>,
     /// The message on show and what is ticked in it.
     reading: RefCell<Option<MessageId>>,
@@ -80,18 +136,19 @@ impl StudentWindows {
     pub fn new(
         pc_name: &str,
         inbox: SceneInbox,
-        placement: Box<dyn Placement>,
-        act: Box<dyn Fn(StudentAction)>,
+        around: Box<dyn Surroundings>,
+        act: Rc<dyn Fn(StudentAction)>,
     ) -> Result<Rc<Self>, slint::PlatformError> {
         let windows = Rc::new(Self {
             act,
-            placement,
+            around,
             inbox,
             scene: RefCell::default(),
             on_drawn: RefCell::default(),
             banner: BannerWindow::new()?,
             panel: PanelWindow::new()?,
             letter: LetterWindow::new()?,
+            shared: Rc::new(SharedView::new()?),
             covers: RefCell::default(),
             reading: RefCell::default(),
             picked: Rc::default(),
@@ -145,13 +202,19 @@ impl StudentWindows {
             close();
             CloseRequestResponse::KeepWindowShown
         });
+        let act = Rc::clone(&self.act);
+        self.shared.connect(
+            move |action| act(action),
+            with(|windows| windows.shared.save(&*windows.around)),
+        );
         // It is only a strip, but Alt+F4 could reach it.
         self.banner.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
     }
 
     /// Shows whatever has come in since the last time.
     pub fn update(&self) {
-        if let Some(scene) = self.inbox.take()
+        let Newest { scene, view } = std::mem::take(&mut *self.inbox.newest());
+        if let Some(scene) = scene
             && scene != *self.scene.borrow()
         {
             self.draw(&scene);
@@ -159,6 +222,9 @@ impl StudentWindows {
             if let Some(on_drawn) = &*self.on_drawn.borrow() {
                 on_drawn(self);
             }
+        }
+        if let Some((stream, view)) = view {
+            self.shared.show(stream, view);
         }
     }
 
@@ -168,18 +234,22 @@ impl StudentWindows {
         *self.on_drawn.borrow_mut() = Some(Box::new(on_drawn));
     }
 
-    /// Puts the banner and the covers back where they belong. Call it now and
-    /// then: monitors come and go, and other programs also want to be on top.
+    /// Puts the windows that have a fixed place back there. Call it now and then:
+    /// monitors come and go, and other programs also want to be on top.
     pub fn keep_in_place(&self) {
         let scene = self.scene.borrow();
+        // From back to front, as when they are drawn.
+        self.shared.keep_in_place(&*self.around);
+        if self.shared.covers_everything() && !scene.letters.is_empty() {
+            self.around.raise_letter(&self.letter);
+        }
         if scene.eyes_up.is_some()
             && let Err(error) = self.draw_covers(&scene)
         {
             tracing::error!(%error, "a monitor could not be covered");
         }
-        // Last, so that the banner ends up on top of a cover.
         if self.banner.window().is_visible() {
-            self.placement.banner(&self.banner);
+            self.around.banner(&self.banner);
         }
     }
 
@@ -207,6 +277,10 @@ impl StudentWindows {
         &self.letter
     }
 
+    pub fn shared(&self) -> &ShareWindow {
+        self.shared.window()
+    }
+
     pub fn covers(&self) -> Vec<EyesUpWindow> {
         self.covers.borrow().iter().map(ComponentHandle::clone_strong).collect()
     }
@@ -220,15 +294,19 @@ impl StudentWindows {
     fn try_draw(&self, scene: &Scene) -> Result<(), slint::PlatformError> {
         self.panel.set_viewers(list(words::viewers(&scene.watching)));
         self.panel.set_hand_up(scene.hand_up);
+        // From back to front.
+        self.shared.draw(scene.shared.as_ref(), &*self.around)?;
         self.draw_letter(&scene.letters)?;
+        if scene.shared.is_some() && !scene.letters.is_empty() {
+            self.around.raise_letter(&self.letter);
+        }
         self.draw_covers(scene)?;
-        // Last, so that the banner ends up on top of a cover.
         match words::banner(scene) {
             Some((kind, text)) => {
                 self.banner.set_kind(kind);
                 self.banner.set_text(text.into());
                 self.banner.show()?;
-                self.placement.banner(&self.banner);
+                self.around.banner(&self.banner);
             }
             None => self.banner.hide()?,
         }
@@ -243,7 +321,7 @@ impl StudentWindows {
             }
             return Ok(());
         };
-        let monitors = self.placement.monitors().max(1);
+        let monitors = self.around.monitors().max(1);
         let still_needed = monitors.min(covers.len());
         for cover in covers.drain(still_needed..) {
             cover.hide()?;
@@ -261,7 +339,7 @@ impl StudentWindows {
             if !cover.window().is_visible() {
                 cover.show()?;
             }
-            self.placement.cover(cover, monitor);
+            self.around.cover(cover, monitor);
         }
         Ok(())
     }
