@@ -149,6 +149,31 @@ impl Default for LessonSettings {
     }
 }
 
+/// A website, program, document or folder, as the teacher typed it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenedThing {
+    pub what: String,
+    /// For programs. Usually empty.
+    pub options: String,
+}
+
+/// What this teacher used the last time to look after the PCs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RunSettings {
+    /// The latest first.
+    pub opened: Vec<OpenedThing>,
+    /// How many seconds students get before their PC is switched off.
+    pub countdown: u16,
+}
+
+impl Default for RunSettings {
+    fn default() -> Self {
+        Self { opened: Vec::new(), countdown: 60 }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ConsoleSettings {
@@ -159,6 +184,7 @@ pub struct ConsoleSettings {
     pub listen_port: Option<u16>,
     pub view: ViewSettings,
     pub lesson: LessonSettings,
+    pub run: RunSettings,
     pub enrolments: Vec<Enrolment>,
     pub pcs: Vec<KnownPc>,
 }
