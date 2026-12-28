@@ -8,8 +8,13 @@ use std::{error::Error, path::PathBuf, rc::Rc};
 use jiff::{SignedDuration, Timestamp};
 use roomwright_student::{OnlyDrawn, SceneInbox, StudentWindows, ui};
 use rw_media::TestPattern;
-use rw_proto::{Letter, LetterKind, MessageId, PowerAction, ScreenState, ShareOptions, StreamId};
-use rw_student::{Deed, EyesUp, Leaving, News, Received, Scene, SharedScreen, Showing, SoundLimit};
+use rw_proto::{
+    Blocked, Letter, LetterKind, MessageId, PowerAction, ScreenState, ShareOptions, StreamId,
+};
+use rw_student::{
+    Deed, Ending, EyesUp, Leaving, News, Received, Refused, RulesShown, Scene, SharedScreen,
+    Showing, SoundLimit, TimeLeft,
+};
 use rw_ui::offscreen::Stage;
 use slint::{ComponentHandle, Global, language::ColorScheme};
 
@@ -40,6 +45,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ui::Theme::get(windows.letter()).invoke_choose(scheme);
         ui::Theme::get(windows.shared()).invoke_choose(scheme);
         ui::Theme::get(windows.notes()).invoke_choose(scheme);
+        ui::Theme::get(windows.more_time()).invoke_choose(scheme);
         let file = |name: &str| folder.join(format!("student-{name}-{theme}.png"));
 
         show(&|scene| scene.watching.close_up = vec!["Ms Okonkwo".into()]);
@@ -82,6 +88,58 @@ fn main() -> Result<(), Box<dyn Error>> {
         });
         stage.show(windows.panel(), 400.0, 560.0, scale)?.save(&file("panel-lately"))?;
         windows.tick_at(Timestamp::now() + SignedDuration::from_secs(60));
+
+        let left = |minutes| TimeLeft { minutes, can_extend: true, ..TimeLeft::default() };
+        show(&|scene| {
+            scene.watching.on_wall = vec!["Ms Okonkwo".into()];
+            scene.time = Some(left(35));
+            scene.rules = Some(RulesShown {
+                from: "Ms Okonkwo".into(),
+                name: "Geography exam".into(),
+                lines: [
+                    "Only 3 websites are available",
+                    "2 apps are blocked",
+                    "USB drives are blocked",
+                    "Printing is turned off",
+                ]
+                .map(String::from)
+                .to_vec(),
+                until: None,
+            });
+        });
+        stage.show(windows.panel(), 400.0, 560.0, scale)?.save(&file("panel-rules"))?;
+        show(&|scene| scene.time = Some(left(4)));
+        for deed in [
+            Deed::LeftPage {
+                what: Blocked::Site("starhopper.example".into()),
+                text: Some("This website isn't available right now.".into()),
+            },
+            Deed::StoppingProgram { name: "Star Hopper".into(), seconds: 60 },
+        ] {
+            inbox.tell(News { from: "Ms Okonkwo".into(), deed });
+        }
+        windows.update();
+        notes("time-short")?;
+        windows.tick_at(Timestamp::now() + SignedDuration::from_secs(60));
+        let ending = |time: &mut TimeLeft| {
+            let at = Timestamp::now() + SignedDuration::from_secs(45);
+            time.ending = Some(Ending { action: PowerAction::SignOut, at });
+        };
+        show(&|scene| ending(scene.time.insert(left(0))));
+        notes("time-up")?;
+        windows.panel().invoke_more_time();
+        windows.more_time().set_password("chalk dust".into());
+        let more_time = |name: &str| -> Result<(), Box<dyn Error>> {
+            let height = windows.more_time().get_wanted_height();
+            stage.show(windows.more_time(), 420.0, height, scale)?.save(&file(name))
+        };
+        more_time("more-time")?;
+        windows.more_time().invoke_give();
+        show(&|scene| {
+            let refused = Some(Refused { number: 1, reason: "That isn't the password".into() });
+            ending(scene.time.insert(TimeLeft { refused, ..left(0) }));
+        });
+        more_time("more-time-refused")?;
 
         let message = LetterKind::Message { keep_open: false, lock_input: false };
         let text = "Five more minutes. Save your map as Rivers and your name.";
