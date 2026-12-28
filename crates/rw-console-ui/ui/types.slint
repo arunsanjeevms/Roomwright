@@ -8,6 +8,10 @@ export enum DeskState {
     live,
     paused,
     offline,
+    // Someone switched it off or sent it to sleep, or it is on its way back.
+    off,
+    asleep,
+    starting,
     protected,
     nobody,
     unavailable,
@@ -33,6 +37,8 @@ export struct DeskView {
     eyes-up: bool,
     locked: bool,
     controlled: bool,
+    // How long until it is switched off or left, such as "0:45". Empty if it stays.
+    leaving: string,
 }
 
 export struct NeedView {
@@ -51,6 +57,8 @@ export struct FactView {
 export struct SelectionView {
     count: int,
     online: int,
+    // PCs that are off and can be woken.
+    asleep: int,
     title: string,
     subtitle: string,
     facts: [FactView],
@@ -65,6 +73,8 @@ export struct AudienceView {
     eyes-up: bool,
     locked: bool,
     hands: int,
+    // How loud they may be at most, or -1 if nothing holds them back.
+    loudest: int,
 }
 
 export global States {
@@ -72,6 +82,9 @@ export global States {
         if (state == DeskState.live) { return Icons.look; }
         if (state == DeskState.paused) { return Icons.pause; }
         if (state == DeskState.offline) { return Icons.offline; }
+        if (state == DeskState.off) { return Icons.power; }
+        if (state == DeskState.asleep) { return Icons.moon; }
+        if (state == DeskState.starting) { return Icons.sun; }
         if (state == DeskState.protected) { return Icons.protected; }
         if (state == DeskState.nobody) { return Icons.empty-seat; }
         if (state == DeskState.outdated) { return Icons.update; }
@@ -83,6 +96,9 @@ export global States {
         if (state == DeskState.live) { return @tr("Live"); }
         if (state == DeskState.paused) { return @tr("Paused"); }
         if (state == DeskState.offline) { return @tr("Not connected"); }
+        if (state == DeskState.off) { return @tr("Switched off"); }
+        if (state == DeskState.asleep) { return @tr("Asleep"); }
+        if (state == DeskState.starting) { return @tr("Starting"); }
         if (state == DeskState.protected) { return @tr("Sign-in screen"); }
         if (state == DeskState.nobody) { return @tr("Nobody signed in"); }
         if (state == DeskState.outdated) { return @tr("Needs an update"); }
