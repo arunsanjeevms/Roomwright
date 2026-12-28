@@ -2,7 +2,9 @@
 
 import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
-import { Words, Fine, Heading, Glyph, Rule, PushButton, IconButton, Tone, TextField, Segmented, Select } from "@rw/controls.slint";
+import {
+    Words, Fine, Heading, Glyph, Rule, PushButton, IconButton, Tone, TextField, Segmented, Select, Toast
+} from "@rw/controls.slint";
 import { AudienceView, DeskView, NeedView, SelectionView } from "types.slint";
 import { Board, Direction } from "board.slint";
 import { SidePanel } from "side.slint";
@@ -13,6 +15,7 @@ import {
 import {
     AnswerView, AskSheet, BarView, EyesUpSheet, KeysSheet, QuestionView, SentSheet, SentView, WriteSheet
 } from "talk.slint";
+import { ShareBar, ShareLookView, ShareSheet, ShareView } from "share.slint";
 
 export component MainWindow inherits Window {
     // The room
@@ -22,6 +25,7 @@ export component MainWindow inherits Window {
     in property <AudienceView> audience;
     // What keeps students from working right now. Empty if nothing does.
     in property <string> attention;
+    in property <ShareView> share;
     in property <[SentView]> sent-list;
     in property <int> known-pcs;
     in property <string> class-title;
@@ -67,6 +71,11 @@ export component MainWindow inherits Window {
     in property <[AnswerView]> opened-answers;
     in property <[string]> sequence-names;
     in property <[string]> sequence-keys;
+    in property <string> share-whose;
+    in property <string> share-audience;
+    in property <[string]> share-monitors;
+    in property <int> share-monitor;
+    in property <ShareLookView> share-look;
 
     // A short confirmation along the bottom, such as "Saved 4 pictures".
     in property <string> toast;
@@ -109,6 +118,13 @@ export component MainWindow inherits Window {
     callback copy-answers;
     callback press-sequence(name: string, keys: string);
     callback forget-sequence(index: int);
+    // The screen of the student who is chosen, or the teacher's own.
+    callback share-screen(theirs: bool, monitor: int, look: ShareLookView);
+    callback stop-sharing;
+    // Shows it to whoever is chosen as well.
+    callback share-here;
+    // Lets the student who is chosen use the teacher's screen, or nobody.
+    callback let-use(on: bool);
     callback look;
     callback take-control;
     callback save-picture;
@@ -434,6 +450,7 @@ export component MainWindow inherits Window {
                 horizontal-stretch: 0;
                 selection: root.selection;
                 audience: root.audience;
+                share: root.share;
                 needs: root.needs;
                 sent: root.sent-list;
                 class-title: root.class-title;
@@ -444,6 +461,10 @@ export component MainWindow inherits Window {
                 toggle-lock => { root.toggle-lock(); }
                 write => { root.open(SheetKind.write); }
                 ask => { root.open(SheetKind.ask); }
+                show-or-stop => { root.show-or-stop(); }
+                share-theirs => { root.open(SheetKind.share-theirs); }
+                share-here => { root.share-here(); }
+                let-use(on) => { root.let-use(on); }
                 // The button goes away, and mustn't take the keyboard with it.
                 lower-hands => { root.lower-hands(); board.focus(); }
                 open-sent(id) => { root.open-sent(id); }
