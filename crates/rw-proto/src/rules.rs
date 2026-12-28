@@ -26,8 +26,10 @@ pub struct Rules {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RulesCommand {
     /// Takes the place of other rules, whoever set them. These stay after a restart
-    /// and while no console is connected.
+    /// and while no console is connected. Rules that go away by themselves only cover
+    /// up the ones before them.
     Use(Box<Rules>),
+    /// The ones that they covered up apply again.
     TakeAway,
     /// Lets the rules rest without forgetting them, or ends that.
     Pause(bool),
@@ -62,6 +64,8 @@ pub struct RulesInPlace {
     /// Who set them.
     pub from: String,
     pub until: Option<i64>,
+    /// The usual rules that apply again after these, if there are any.
+    pub then: Option<String>,
     pub paused: bool,
     /// Whether they apply right now. They may only be meant for certain times.
     pub on: bool,
@@ -70,11 +74,11 @@ pub struct RulesInPlace {
 }
 
 /// Something that the rules didn't let a student use.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Blocked {
     /// A program, by the name that people know it by.
     Program(String),
-    /// A website, by its host.
+    /// A website, by its name such as "example.com".
     Site(String),
     /// A page with this word in its title.
     Word(String),
