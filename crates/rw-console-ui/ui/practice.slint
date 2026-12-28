@@ -7,6 +7,9 @@ import { Icons } from "@rw/icons.slint";
 
 export enum Program { desktop, writer, browser, tables, graphs, draw, code, game }
 
+// What to do with an essay that isn't saved.
+export enum Unsaved { save, discard, keep-open }
+
 export struct Dot {
     x: float,
     y: float,
@@ -218,6 +221,62 @@ component WriterApp inherits Rectangle {
         text: root.heading + " – " + @tr("Writer");
         tone: Made.programs[0].tone;
         close => { root.close(); }
+    }
+}
+
+component Choice inherits Rectangle {
+    in property <string> text;
+    in property <bool> is-usual;
+    callback clicked;
+    width: 122px;
+    height: 36px;
+    border-radius: 6px;
+    border-width: root.is-usual ? 0px : 1px;
+    border-color: #b8c2cb;
+    background: root.is-usual ? Made.programs[0].tone : area.has-hover ? #eef1f3 : white;
+    Text { text: root.text; color: root.is-usual ? white : #2b3330; font-size: 16px; }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+// In front of an essay that someone wants to close.
+component SaveQuestion inherits Rectangle {
+    in property <string> heading;
+    callback decided(what: Unsaved);
+    background: #1a232966;
+
+    // Nothing behind it can be used.
+    TouchArea { }
+
+    Rectangle {
+        width: 460px;
+        height: 176px;
+        border-radius: 8px;
+        background: white;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000059;
+
+        Text {
+            x: 28px;
+            y: 26px;
+            width: parent.width - 56px;
+            text: @tr("Save “{}” before closing?", root.heading);
+            color: #1d2a24;
+            font-size: 20px;
+            font-weight: 700;
+            overflow: elide;
+        }
+
+        Text {
+            x: 28px;
+            y: 62px;
+            text: @tr("Otherwise, what you wrote is lost.");
+            color: #4c5852;
+            font-size: 16px;
+        }
+
+        Choice { x: 28px; y: 114px; text: @tr("Save"); is-usual: true; clicked => { root.decided(Unsaved.save); } }
+        Choice { x: 162px; y: 114px; text: @tr("Don't save"); clicked => { root.decided(Unsaved.discard); } }
+        Choice { x: 296px; y: 114px; text: @tr("Go on writing"); clicked => { root.decided(Unsaved.keep-open); } }
     }
 }
 
@@ -687,8 +746,32 @@ component DesktopApp inherits Rectangle {
     }
 }
 
+// The time wanders over a dark screen, so that nothing burns in.
+component Screensaver inherits Rectangle {
+    in property <string> clock;
+    in property <int> beat;
+    background: #05090d;
+
+    Text {
+        x: (parent.width - self.width) * (0.5 + 0.42 * sin(root.beat * 0.7deg));
+        y: (parent.height - self.height) * (0.5 + 0.42 * cos(root.beat * 0.45deg));
+        text: root.clock;
+        color: #7d97a8;
+        font-size: 96px;
+        font-weight: 600;
+    }
+
+    TouchArea { mouse-cursor: none; }
+}
+
 export component PracticeScreen inherits Window {
     in property <Program> program;
+    // Which programs are open, in the order of the buttons along the bottom.
+    in property <[bool]> running;
+    // Writer asks whether to save the essay before it closes.
+    in property <bool> asks-to-save;
+    in property <int> volume;
+    in property <bool> screensaver;
     in property <string> essay-title;
     in-out property <string> essay;
     in-out property <string> code;
@@ -702,6 +785,8 @@ export component PracticeScreen inherits Window {
     in property <int> beat;
     in property <string> clock;
     callback open(program: Program);
+    callback leave(program: Program);
+    callback decided(what: Unsaved);
     callback visit(address: string);
     callback paint(x: float, y: float);
 
@@ -726,9 +811,14 @@ export component PracticeScreen inherits Window {
         clip: true;
         heading: root.essay-title;
         text <=> root.essay;
-        close => { root.open(Program.desktop); }
+        close => { root.leave(Program.writer); }
         init => { self.go-to-end(); }
         changed typed => { self.go-to-end(); }
+
+        if root.asks-to-save: SaveQuestion {
+            heading: root.essay-title;
+            decided(what) => { root.decided(what); }
+        }
     }
 
     if root.program == Program.browser: BrowserApp {
@@ -738,7 +828,7 @@ export component PracticeScreen inherits Window {
         page: root.page;
         visited: root.visited;
         scroll <=> root.scroll;
-        close => { root.open(Program.desktop); }
+        close => { root.leave(Program.browser); }
         visit(address) => { root.visit(address); }
     }
 
@@ -747,7 +837,7 @@ export component PracticeScreen inherits Window {
         height: 752px;
         clip: true;
         filled: root.filled-rows;
-        close => { root.open(Program.desktop); }
+        close => { root.leave(Program.tables); }
     }
 
     if root.program == Program.graphs: GraphsApp {
@@ -755,7 +845,7 @@ export component PracticeScreen inherits Window {
         height: 752px;
         clip: true;
         bend <=> root.bend;
-        close => { root.open(Program.desktop); }
+        close => { root.leave(Program.graphs); }
     }
 
     if root.program == Program.draw: DrawApp {
@@ -764,7 +854,7 @@ export component PracticeScreen inherits Window {
         clip: true;
         dots: root.dots;
         tint <=> root.tint;
-        close => { root.open(Program.desktop); }
+        close => { root.leave(Program.draw); }
         paint(x, y) => { root.paint(x, y); }
     }
 
@@ -774,7 +864,7 @@ export component PracticeScreen inherits Window {
         height: 752px;
         clip: true;
         text <=> root.code;
-        close => { root.open(Program.desktop); }
+        close => { root.leave(Program.code); }
         init => { self.go-to-end(); }
         changed typed => { self.go-to-end(); }
     }
@@ -783,7 +873,7 @@ export component PracticeScreen inherits Window {
         y: 0px;
         height: 752px;
         beat: root.beat;
-        close => { root.open(Program.desktop); }
+        close => { root.leave(Program.game); }
     }
 
     // Along the bottom: a button for every program, Roomwright's icon, the time.
@@ -808,15 +898,30 @@ export component PracticeScreen inherits Window {
                 Text { text: launcher.letter; color: white; font-size: 17px; font-weight: 700; }
             }
 
-            if root.program == launcher.program: Rectangle {
+            if root.running[index] || root.program == launcher.program: Rectangle {
                 y: 43px;
-                width: 26px;
+                width: root.program == launcher.program ? 26px : 8px;
                 height: 3px;
                 border-radius: 2px;
-                background: #8bb8f7;
+                background: root.program == launcher.program ? #8bb8f7 : #8a9aa6;
             }
 
             TouchArea { clicked => { root.open(launcher.program); } }
+        }
+
+        Image {
+            x: parent.width - 216px;
+            width: 22px;
+            height: 22px;
+            source: root.volume == 0 ? Icons.sound-off : Icons.sound;
+            colorize: white;
+        }
+
+        Text {
+            x: parent.width - 188px;
+            text: root.volume + "%";
+            color: white;
+            font-size: 15px;
         }
 
         Image {
@@ -835,6 +940,13 @@ export component PracticeScreen inherits Window {
             color: white;
             font-size: 17px;
         }
+    }
+
+    if root.screensaver: Screensaver {
+        x: 0px;
+        y: 0px;
+        clock: root.clock;
+        beat: root.beat;
     }
 }
 
