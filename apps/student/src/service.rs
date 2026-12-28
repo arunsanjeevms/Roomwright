@@ -13,7 +13,9 @@ use rw_link::{Backoff, EnrolmentFile, Identity};
 use rw_media::h264;
 use rw_proto::Capabilities;
 use rw_store::SettingsFile;
-use rw_student::{Desk, DeskHandle, Node, NodeConfig, SimulatedPc, StudentSettings, Switchboard};
+use rw_student::{
+    Desk, DeskHandle, Machine, Node, NodeConfig, SimulatedPc, StudentSettings, Switchboard,
+};
 use rw_win::{
     folders,
     secrets::{Scope, SecretFile},
@@ -22,7 +24,7 @@ use rw_win::{
 use tokio::{fs::File, sync::watch, task::spawn_blocking, time::timeout};
 use zeroize::Zeroizing;
 
-use crate::Practice;
+use crate::{Practice, platform::RealMachine};
 
 pub const SERVICE_NAME: &str = "RoomwrightStudent";
 pub const AGENT_PROGRAM: &str = "roomwright-agent.exe";
@@ -82,8 +84,12 @@ impl Service {
         };
         let identity = identity(&folder)?;
         let changes = watch::Sender::new(0);
-        let (desk, keeper): (DeskHandle, _) = match seat {
-            Seat::MadeUp(seed) => (Desk::start(Arc::new(SimulatedPc::new(seed))), None),
+        type Parts = (DeskHandle, Arc<dyn Machine>, Option<tokio::task::JoinHandle<()>>);
+        let (desk, machine, keeper): Parts = match seat {
+            Seat::MadeUp(seed) => {
+                let pc = Arc::new(SimulatedPc::new(seed));
+                (Desk::start(Arc::clone(&pc) as _), pc, None)
+            }
             Seat::SignedInUser(practice) | Seat::ThisUser(practice) => {
                 let agent = std::env::current_exe()?.with_file_name(AGENT_PROGRAM);
                 if !agent.is_file() {
@@ -93,7 +99,11 @@ impl Service {
                 let desk = board.desk();
                 let as_user = matches!(seat, Seat::SignedInUser(_));
                 let keeper = keep_agent(board, agent, practice, as_user, changes.subscribe());
-                (desk, Some(tokio::spawn(keeper)))
+                let machine: Arc<dyn Machine> = match practice.careful {
+                    true => Arc::new(SimulatedPc::new(1)),
+                    false => Arc::new(RealMachine),
+                };
+                (desk, machine, Some(tokio::spawn(keeper)))
             }
         };
         let support = spawn_blocking(h264::probe).await.unwrap_or_default();
@@ -108,7 +118,7 @@ impl Service {
             },
             dry_run: seat.is_careful(),
         };
-        let node = Node::start(config, identity, desk).await?;
+        let node = Node::start(config, identity, desk, machine).await?;
         tracing::info!(address = %node.address(), "waiting for consoles");
         Ok(Self { node, changes, keeper })
     }
