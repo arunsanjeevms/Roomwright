@@ -34,6 +34,7 @@ use crate::{
     look::Look,
     own_screen::OwnScreen,
     pictures::{CLOSE_UP, Pictures, Signals, WALL},
+    programs::ProgramList,
     room::{Area, Filter, Metrics, Room, parse_group},
     share::OnShow,
     talk::Talk,
@@ -188,6 +189,8 @@ pub struct App {
     pub(crate) opened: Cell<Option<MessageId>>,
     pub(crate) last_message: Cell<u64>,
     pub(crate) on_show: OnShow,
+    /// What runs on the PCs that the dialog about programs is about.
+    pub(crate) programs: RefCell<ProgramList>,
     /// Which PCs didn't do something a moment ago, and why.
     failures: RefCell<Vec<(PublicKey, String)>>,
 
@@ -234,6 +237,7 @@ impl App {
             opened: Cell::default(),
             last_message: Cell::default(),
             on_show: OnShow::default(),
+            programs: RefCell::default(),
             failures: RefCell::default(),
             view_timer: Timer::default(),
             toast_timer: Timer::default(),
@@ -277,6 +281,7 @@ impl App {
         self.connect_callbacks();
         self.connect_lesson();
         self.connect_share();
+        self.connect_run();
         {
             let mut room = self.room.borrow_mut();
             room.set_grid(settings.view.grid);
@@ -424,15 +429,16 @@ impl App {
         let images = self.images.borrow();
         let (now, zone) = (Timestamp::now(), &self.around.zone);
         let picture = |key: &PublicKey| images.get(key).cloned().unwrap_or_default();
-        show(&self.desks, room.views(zone, picture));
+        show(&self.desks, room.views(now, zone, picture));
         show(&self.needs, room.needs(now, zone));
         self.show_audience(&room);
         self.show_share(&room);
+        self.show_leaving(&room, now);
 
         let window = &self.window;
         let connected = format!("{} of {} connected", room.online_count(), room.count());
         window.set_known_pcs(room.count() as i32);
-        window.set_selection(room.selection());
+        window.set_selection(room.selection(now));
         let (width, height) = room.plan_size();
         window.set_plan_width(width);
         window.set_plan_height(height);
@@ -608,6 +614,10 @@ impl App {
             ConsoleEvent::Status { .. } | ConsoleEvent::Hand { .. } => {
                 self.change_room(|room| room.apply(event, Timestamp::now()));
             }
+            ConsoleEvent::Power { pc, state } => {
+                self.power_changed(*pc, state);
+                self.change_room(|room| room.apply(event, Timestamp::now()));
+            }
             ConsoleEvent::ShareChanged => self.share_changed(),
             // These come in one after the other while a pointer moves.
             ConsoleEvent::SharedInput { pc, event } => return self.guest_input(*pc, *event),
@@ -615,29 +625,45 @@ impl App {
         self.with_look(|look| look.describe(self));
     }
 
-    /// Asks several PCs for the same thing at once. `then` learns whose PC didn't
-    /// do it, and why.
+    /// Asks several PCs for the same thing at once. `then` learns what each says.
+    pub(crate) fn gather(
+        &self,
+        pcs: &[PublicKey],
+        command: &Command,
+        then: impl FnOnce(&Rc<Self>, Vec<(PublicKey, Result<Reply, String>)>) + Send + 'static,
+    ) {
+        let ask = |pc: &PublicKey| self.runtime.spawn(self.console.request(pc, command.clone()));
+        let answers: Vec<_> = pcs.iter().map(|pc| (*pc, ask(pc))).collect();
+        let work = async move {
+            let mut heard = Vec::new();
+            for (pc, answer) in answers {
+                if let Ok(answer) = answer.await {
+                    heard.push((pc, answer.map_err(|error| error.to_string())));
+                }
+            }
+            heard
+        };
+        self.run(work, then);
+    }
+
+    /// The same if only success matters. `then` learns whose PC didn't do it, and
+    /// why.
     pub(crate) fn ask_each(
         &self,
         pcs: &[PublicKey],
         command: &Command,
         then: impl FnOnce(&Rc<Self>, Vec<(String, String)>) + Send + 'static,
     ) {
-        let ask = |pc: &PublicKey| self.runtime.spawn(self.console.request(pc, command.clone()));
-        let answers: Vec<_> = {
-            let room = self.room.borrow();
-            pcs.iter().map(|pc| (room.label(pc), ask(pc))).collect()
-        };
-        let work = async move {
-            let mut failed = Vec::new();
-            for (name, answer) in answers {
-                if let Ok(Err(error)) = answer.await {
-                    failed.push((name, error.to_string()));
-                }
-            }
-            failed
-        };
-        self.run(work, then);
+        self.gather(pcs, command, |app, answers| {
+            let failed = {
+                let room = app.room.borrow();
+                let named = |(pc, answer): (PublicKey, Result<Reply, String>)| {
+                    Some((room.label(&pc), answer.err()?))
+                };
+                answers.into_iter().filter_map(named).collect()
+            };
+            then(app, failed);
+        });
     }
 
     pub(crate) fn note_failure(&self, pc: PublicKey, reason: &str) {
@@ -659,9 +685,10 @@ impl App {
     fn tick(&self) {
         let now = Timestamp::now().to_zoned_datetime(self.around.zone.clone());
         let clock: SharedString = now.strftime("%H:%M").to_string().into();
-        if self.window.get_clock() != clock {
-            self.window.set_clock(clock);
-            // "Hand up for 3 minutes" follows the clock.
+        let is_next_minute = self.window.get_clock() != clock;
+        self.window.set_clock(clock);
+        // "Hand up for 3 minutes" follows the clock, and countdowns every second.
+        if is_next_minute || self.room.borrow().is_counting() {
             self.redraw();
         }
         let seconds = self.console.settings().view.picture_seconds;
@@ -781,7 +808,7 @@ impl App {
 
     // ---- Dialogs
 
-    fn sheet_opening(&self, kind: SheetKind) {
+    fn sheet_opening(self: &Rc<Self>, kind: SheetKind) {
         let window = &self.window;
         window.set_problem(SharedString::new());
         match kind {
@@ -818,6 +845,9 @@ impl App {
             }
             SheetKind::Share => self.share_sheet_opening(false),
             SheetKind::ShareTheirs => self.share_sheet_opening(true),
+            SheetKind::Open | SheetKind::Programs | SheetKind::Sound | SheetKind::Power => {
+                self.run_sheet_opening(kind);
+            }
             SheetKind::Regroup
             | SheetKind::About
             | SheetKind::Message
@@ -1263,6 +1293,24 @@ fn action_in_words(name: &str) -> &str {
         "share.show" => "Showed a screen here",
         "share.stop" => "Stopped showing a screen",
         "share.student-screen" => "Showed this screen to the class",
+        "run.shut-down" => "Shut the PC down",
+        "run.restart" => "Restarted the PC",
+        "run.sleep" => "Sent the PC to sleep",
+        "run.hibernate" => "Sent the PC into hibernation",
+        "run.sign-out" => "Signed the student out",
+        "run.lock" => "Locked Windows",
+        "run.stay-on" => "Called a countdown off",
+        "run.wake" => "Woke the PC",
+        "run.open" => "Opened something",
+        "run.programs" => "Looked at the programs",
+        "run.close" => "Closed a program",
+        "run.close.force" => "Closed a program without asking",
+        "run.volume" => "Set the sound",
+        "run.volume.limit" => "Limited the sound",
+        "run.volume.free" => "Ended the limit for the sound",
+        "run.desktop" => "Minimised every window",
+        "run.screensaver.start" => "Started the screensaver",
+        "run.screensaver.stop" => "Ended the screensaver",
         other => other,
     }
 }

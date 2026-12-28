@@ -46,7 +46,7 @@ impl App {
         });
     }
 
-    fn audience(&self) -> Vec<PublicKey> {
+    pub(crate) fn audience(&self) -> Vec<PublicKey> {
         self.room.borrow().audience()
     }
 
@@ -62,6 +62,7 @@ impl App {
             eyes_up: all(|hold| hold.eyes_up.is_some()),
             locked: all(|hold| hold.lock_input),
             hands: audience.iter().filter(|pc| room.has_hand_up(pc)).count() as i32,
+            loudest: self.loudest_of(&audience),
         });
 
         let holding = |held: fn(&Hold) -> bool| -> Vec<String> {
@@ -387,10 +388,10 @@ impl App {
     }
 }
 
-const NOBODY: &str = "Nobody who is chosen is connected right now.";
+pub(crate) const NOBODY: &str = "Nobody who is chosen is connected right now.";
 
 /// Puts something at the top of a list of things to offer again.
-fn put_first<T: PartialEq>(used: &mut Vec<T>, new: T) {
+pub(crate) fn put_first<T: PartialEq>(used: &mut Vec<T>, new: T) {
     used.retain(|old| *old != new);
     used.insert(0, new);
     used.truncate(REMEMBERED);
