@@ -22,6 +22,7 @@ use rw_link::discover::{self, FoundPc};
 use rw_proto::{
     Command, LookCommand, MessageId, MonitorChoice, PublicKey, Reply, Role, StreamId, WallOptions,
 };
+use rw_store::{file_name, save_new};
 use rw_student::DEFAULT_PORT;
 use slint::{
     ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel,
@@ -733,7 +734,10 @@ impl App {
                     let command = Command::Look(LookCommand::Snapshot(monitor));
                     let result = match console.request(&pc, command).await {
                         Ok(Reply::Snapshot(jpeg)) => {
-                            save_new(path, jpeg.into()).await.map_err(|error| error.to_string())
+                            let save = move || save_new(&path, &jpeg);
+                            let saved = tokio::task::spawn_blocking(save).await;
+                            let saved = saved.map_err(std::io::Error::other).flatten();
+                            saved.map(drop).map_err(|error| error.to_string())
                         }
                         Ok(_) => Err("no picture came back".to_owned()),
                         Err(error) => Err(error.to_string()),
@@ -1159,40 +1163,6 @@ fn with_port(address: &str) -> String {
     if has_port { address.to_owned() } else { format!("{address}:{DEFAULT_PORT}") }
 }
 
-/// Turns any label into a file name that Windows accepts.
-fn file_name(label: &str) -> String {
-    let clean: String = label
-        .chars()
-        .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
-        .take(80)
-        .collect();
-    let clean = clean.trim().trim_end_matches('.').to_owned();
-    if clean.is_empty() { "PC".to_owned() } else { clean }
-}
-
-/// Writes a file without ever replacing one, by counting up the name.
-async fn save_new(path: PathBuf, bytes: Vec<u8>) -> std::io::Result<()> {
-    let write = move || {
-        if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        for number in 1..100 {
-            let path = match number {
-                1 => path.clone(),
-                number => path.with_file_name(format!("{stem} ({number}).jpg")),
-            };
-            match std::fs::File::create_new(&path) {
-                Ok(mut file) => return std::io::Write::write_all(&mut file, &bytes),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error),
-            }
-        }
-        Err(std::io::ErrorKind::AlreadyExists.into())
-    };
-    tokio::task::spawn_blocking(write).await.map_err(std::io::Error::other)?
-}
-
 fn saved_message(folder: &Path, outcomes: &[(String, Result<(), String>)]) -> String {
     let saved = outcomes.iter().filter(|(_, result)| result.is_ok()).count();
     let mut failed =
@@ -1293,14 +1263,6 @@ mod tests {
         ] {
             assert_eq!(with_port(typed), expected);
         }
-    }
-
-    #[test]
-    fn labels_become_safe_file_names() {
-        assert_eq!(file_name(r"Year 8 / A:B?"), "Year 8 _ A_B_");
-        assert_eq!(file_name(r"..\..\evil"), ".._.._evil");
-        assert_eq!(file_name("Zoë."), "Zoë");
-        assert_eq!(file_name(" . "), "PC");
     }
 
     #[test]
