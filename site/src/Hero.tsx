@@ -13,9 +13,15 @@ export function Hero() {
         </h1>
         <p className="lead">
           Roomwright shows a teacher every student PC in a computer lab, laid out the way the room
-          really is. It runs on your own network, it is free and open source, and every program in
-          it is written in Rust.
+          really is. It runs on your own network, and it is free and open source.
         </p>
+        <a className="made-in" href="#rust">
+          <Icon name="crab" size={34} />
+          <span>
+            <strong>Built completely in Rust</strong>
+            Fast, light on old lab PCs, and memory-safe
+          </span>
+        </a>
         <div className="actions">
           <a className="button primary" href={DOWNLOAD}>
             <Icon name="download" />
