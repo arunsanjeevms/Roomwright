@@ -3,17 +3,21 @@
 
 use std::{
     cell::{Cell, RefCell},
+    path::Path,
     sync::Arc,
 };
 
 use rw_proto::{Launch, Reply, RunningProgram};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
-use super::screens::{Facts, lock};
+use super::{
+    files::{FileWindow, OwnFiles},
+    screens::{Facts, lock},
+};
 use crate::ui::{PracticeScreen, Program, Unsaved};
 
 /// In the order of the buttons along the bottom of the screen.
-const ALL: [Program; 7] = [
+const ALL: [Program; 8] = [
     Program::Writer,
     Program::Browser,
     Program::Tables,
@@ -21,6 +25,7 @@ const ALL: [Program; 7] = [
     Program::Draw,
     Program::Code,
     Program::Game,
+    Program::Files,
 ];
 
 /// Where the pages in the browser are, and what they are called. The windows know
@@ -54,6 +59,7 @@ fn facet(program: Program) -> Option<Facet> {
         Program::Draw => ("Draw", "draw.exe", 71),
         Program::Code => ("Code", "code.exe", 130),
         Program::Game => ("Star Hopper", "starhopper.exe", 640),
+        Program::Files => ("Files", "files.exe", 47),
     };
     Some(Facet { name, file, memory: memory * MB })
 }
@@ -65,6 +71,7 @@ pub fn name_of(program: Program) -> Option<&'static str> {
 pub struct Programs {
     screen: Weak<PracticeScreen>,
     facts: Arc<Facts>,
+    pub files: FileWindow,
     /// Those that are open, with the one that was used last at the end.
     open: RefCell<Vec<Program>>,
     has_backup: Cell<bool>,
@@ -74,10 +81,11 @@ pub struct Programs {
 
 impl Programs {
     /// Doesn't keep the screen, which has to be able to keep this.
-    pub fn new(screen: &PracticeScreen, facts: Arc<Facts>) -> Self {
+    pub fn new(screen: &PracticeScreen, facts: Arc<Facts>, files: Arc<OwnFiles>) -> Self {
         Self {
             screen: screen.as_weak(),
             facts,
+            files: FileWindow::new(screen, files),
             open: RefCell::default(),
             has_backup: Cell::new(true),
             lost: Cell::default(),
@@ -96,6 +104,19 @@ impl Programs {
     /// Opens a program or brings it to the front. The desktop comes to the front
     /// without closing anything.
     pub fn show(&self, program: Program) {
+        if program == Program::Files && !self.is_open(program) {
+            self.files.open();
+        }
+        self.bring(program);
+    }
+
+    /// Shows a file or folder in front.
+    pub fn look_at(&self, what: &Path) {
+        self.files.look_at(what);
+        self.bring(Program::Files);
+    }
+
+    fn bring(&self, program: Program) {
         if program != Program::Desktop {
             let mut open = self.open.borrow_mut();
             open.retain(|other| *other != program);
@@ -220,6 +241,7 @@ impl Programs {
             Program::Draw => "Landscape – Draw".into(),
             Program::Code => "rain_gauge.py – Code".into(),
             Program::Game => "Star Hopper".into(),
+            Program::Files => format!("{} – Files", screen.get_file_name()),
         }
     }
 
@@ -279,7 +301,7 @@ impl Programs {
             }
             None => Err(format!(
                 "{what} can't be found here. A made-up PC has websites, Writer, Browser, Tables, \
-                 Graphs, Draw, Code and Star Hopper"
+                 Graphs, Draw, Code, Star Hopper and Files"
             )),
         }
     }

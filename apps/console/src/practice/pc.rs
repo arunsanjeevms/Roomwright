@@ -12,10 +12,11 @@ use rw_proto::{
     HardwareAddress, InputEvent, KeyStep, MediaPacket, MonitorChoice, MonitorInfo, PowerAction,
     Reply, RunCommand, ScreenState, StudentStatus,
 };
-use rw_student::{AskAgain, Machine, News, Platform, Scene};
+use rw_student::{AskAgain, Disk, Machine, News, Platform, Scene};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::{
+    files::OwnFiles,
     screens::{Facts, Job, SIZE, Screens, Switched, lock},
     share::ClassShare,
 };
@@ -28,6 +29,7 @@ pub struct PracticePc {
     seat: usize,
     jobs: mpsc::Sender<Job>,
     facts: Arc<Facts>,
+    files: Arc<OwnFiles>,
     share: Arc<ClassShare>,
     power: UnboundedSender<PowerAction>,
 }
@@ -40,6 +42,7 @@ impl PracticePc {
             seat,
             jobs: screens.jobs.clone(),
             facts: Arc::clone(&screens.facts[seat]),
+            files: Arc::clone(&screens.files[seat]),
             share: Arc::clone(&screens.share),
             power,
         };
@@ -129,6 +132,10 @@ impl Platform for PracticePc {
         let (reply, answer) = mpsc::sync_channel(1);
         self.send(Job::Run { seat: self.seat, command: command.clone(), reply });
         answer.recv_timeout(PATIENCE).unwrap_or_else(|_| Err(LEAVING.into()))
+    }
+
+    fn disk(&self) -> Arc<dyn Disk> {
+        self.files.clone()
     }
 
     fn limit_volume(&self, loudest: Option<u8>) {

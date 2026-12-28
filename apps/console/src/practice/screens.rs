@@ -3,6 +3,7 @@
 
 use std::{
     cell::RefCell,
+    path::PathBuf,
     rc::Rc,
     sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
     thread,
@@ -28,6 +29,7 @@ use slint::{
 };
 
 use super::{
+    files::{OwnFiles, begun, petals},
     pc::monitor,
     programs::{PAGES, Programs},
     share::ClassShare,
@@ -53,6 +55,7 @@ const MOST_DOTS: usize = 400;
 /// What someone in the class is doing when the lesson begins.
 #[derive(Clone, Copy)]
 pub struct Work {
+    pub name: &'static str,
     pub program: Program,
     /// Which essay or page it is.
     pub number: usize,
@@ -75,6 +78,8 @@ pub enum Job {
         command: RunCommand,
         reply: mpsc::SyncSender<Result<Reply, String>>,
     },
+    /// Shows a file or folder.
+    LookAt(usize, PathBuf),
     /// How loud it may be at most.
     Limit(usize, Option<u8>),
     Tell(usize, News),
@@ -112,6 +117,7 @@ pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Screens {
     pub jobs: mpsc::Sender<Job>,
     pub facts: Vec<Arc<Facts>>,
+    pub files: Vec<Arc<OwnFiles>>,
     pub share: Arc<ClassShare>,
 }
 
@@ -120,16 +126,20 @@ impl Screens {
     pub fn start(class: Vec<Work>, haste: u32) -> anyhow::Result<Self> {
         let (jobs, inbox) = mpsc::channel();
         let facts: Vec<Arc<Facts>> = class.iter().map(|_| Arc::default()).collect();
+        let files = class.iter().enumerate();
+        let files = files.map(|(seat, work)| OwnFiles::new(seat, *work, jobs.clone()));
+        let files: Vec<_> = files.map(Arc::new).collect();
         let (ready, started) = mpsc::channel();
         let share = Arc::<ClassShare>::default();
-        let (own_facts, own_share) = (facts.clone(), Arc::clone(&share));
+        let own = facts.clone().into_iter().zip(files.clone());
+        let own_share = Arc::clone(&share);
         thread::Builder::new()
             .name("rw-practice".into())
             .spawn(move || {
                 let class = Stage::set_up().and_then(|stage| {
-                    let students = class.iter().zip(own_facts).enumerate();
-                    let students = students.map(|(seat, (work, facts))| {
-                        Student::new(seat, *work, facts, haste.max(1))
+                    let students = class.iter().zip(own).enumerate();
+                    let students = students.map(|(seat, (work, (facts, files)))| {
+                        Student::new(seat, *work, facts, files, haste.max(1))
                     });
                     Ok(Class {
                         students: students.collect::<Result<_, _>>()?,
@@ -151,7 +161,7 @@ impl Screens {
             })
             .context("starting the made-up screens")?;
         match started.recv() {
-            Ok(Ok(())) => Ok(Self { jobs, facts, share }),
+            Ok(Ok(())) => Ok(Self { jobs, facts, files, share }),
             Ok(Err(problem)) => anyhow::bail!("the made-up screens can't be drawn: {problem}"),
             Err(_) => anyhow::bail!("the made-up screens ended at once"),
         }
@@ -234,6 +244,10 @@ impl Class {
                 let result = self.students.get_mut(seat).map_or_else(nobody, run);
                 let _ = reply.send(result);
             }
+            Job::LookAt(seat, what) => self.with(seat, |student| {
+                student.rest(false);
+                student.programs.look_at(&what);
+            }),
             Job::Limit(seat, loudest) => self.with(seat, |student| {
                 student.sound.limit(loudest);
                 student.screen.set_volume(i32::from(student.sound.volume));
@@ -419,7 +433,13 @@ struct Student {
 }
 
 impl Student {
-    fn new(seat: usize, work: Work, facts: Arc<Facts>, haste: u32) -> Result<Self, PlatformError> {
+    fn new(
+        seat: usize,
+        work: Work,
+        facts: Arc<Facts>,
+        files: Arc<OwnFiles>,
+        haste: u32,
+    ) -> Result<Self, PlatformError> {
         let screen = PracticeScreen::new()?;
         let desk = Rc::<RefCell<Option<DeskHandle>>>::default();
         let act = Rc::clone(&desk);
@@ -431,7 +451,7 @@ impl Student {
         let inbox = SceneInbox::new(|| ());
         let name = format!("LAB-{:02}", seat + 1);
         let windows = StudentWindows::new(&name, inbox.clone(), Box::new(OnlyDrawn), act)?;
-        let programs = Rc::new(Programs::new(&screen, Arc::clone(&facts)));
+        let programs = Rc::new(Programs::new(&screen, Arc::clone(&facts), files));
         lock(&facts.status).monitors = vec![monitor()];
         // Everyone likes it at a different volume, and the player likes it loud.
         let volume = if work.program == Program::Game { 90 } else { 20 + (seat * 13 % 50) as u8 };
@@ -486,7 +506,7 @@ impl Student {
             Program::Code => self.begin_text(0, self.work.done),
             Program::Graphs => self.target = self.work.done,
             Program::Draw => {
-                for _ in 0..(self.work.done * 120.0) as u32 {
+                for _ in 0..petals(self.work.done) {
                     self.paint_something();
                 }
             }
@@ -500,6 +520,10 @@ impl Student {
         self.screen.on_decided(move |what| programs.decide(what));
         let programs = Rc::clone(&self.programs);
         self.screen.on_visit(move |address| programs.visit(&address));
+        let programs = Rc::clone(&self.programs);
+        self.screen.on_look(move |row| programs.files.look_into(row as usize));
+        let programs = Rc::clone(&self.programs);
+        self.screen.on_go_up(move || programs.files.go_up());
         let dots = Rc::downgrade(&self.dots);
         let screen = self.screen.as_weak();
         self.screen.on_paint(move |x, y| {
@@ -594,6 +618,9 @@ impl Student {
         if is_moving || self.screen.get_screensaver() {
             self.screen.set_beat(self.screen.get_beat() + 1);
         }
+        if self.screen.get_program() == Program::Files {
+            self.programs.files.go_on(now);
+        }
         if self.work.idle {
             let idle = now - self.began + Duration::from_secs(6 * 60);
             lock(&self.facts.status).idle_seconds = idle.as_secs() as u32;
@@ -645,7 +672,8 @@ impl Student {
             self.begin_text(self.work.number, 0.0);
         }
         let in_front = self.screen.get_program();
-        if in_front == Program::Desktop || self.programs.is_open(self.work.program) {
+        let is_work = !matches!(in_front, Program::Desktop | Program::Files);
+        if !is_work || self.programs.is_open(self.work.program) {
             return;
         }
         self.work.program = in_front;
@@ -699,6 +727,13 @@ impl Student {
                 }
                 self.takes(1_500, 3_000)
             }
+            // They have a look at what they got, and go back to their work.
+            Program::Files => {
+                if self.random.next().is_multiple_of(10) {
+                    self.programs.show(self.work.program);
+                }
+                self.takes(2_500, 4_500)
+            }
             Program::Writer | Program::Code if self.screen.get_program() == self.work.program => {
                 self.write_a_letter()
             }
@@ -745,11 +780,9 @@ impl Student {
         };
         self.work.number = number;
         // Whole words look better at the beginning.
-        let wanted = (text.len() as f32 * done) as usize;
-        let starts = text.char_indices().map(|(at, _)| at).filter(|at| *at <= wanted);
-        let end = starts.rev().find(|at| text[..*at].ends_with([' ', '\n'])).unwrap_or(0);
-        self.write(&text[..end], true);
-        self.rest = text[end..].chars();
+        let begun = begun(text, done);
+        self.write(begun, true);
+        self.rest = text[begun.len()..].chars();
     }
 
     fn write(&self, text: &str, anew: bool) {
@@ -800,19 +833,8 @@ impl Student {
         !text.ends_with(char::is_alphanumeric)
     }
 
-    /// Flowers for the meadow, petal by petal.
     fn paint_something(&mut self) {
-        let done = self.dots.row_count();
-        let (flower, petal) = (done / 6, done % 6);
-        let mut place = Random((self.seat as u64) << 32 | flower as u64);
-        let x = 0.04 + (place.next() % 92) as f32 / 100.0;
-        let y = 0.84 + (place.next() % 13) as f32 / 100.0;
-        let tint = [0, 1, 4, 5, 6][(place.next() % 5) as usize];
-        let angle = petal as f32 * std::f32::consts::TAU / 5.0;
-        self.dots.push(match petal {
-            5 => Dot { x, y, tint: 2 },
-            _ => Dot { x: x + angle.sin() * 0.011, y: y + angle.cos() * 0.019, tint },
-        });
+        self.dots.push(petal(self.seat, self.dots.row_count()));
     }
 
     /// Reads what the teacher sent, and answers it after a while.
@@ -1178,6 +1200,20 @@ impl Student {
     }
 }
 
+/// Flowers for a meadow, petal by petal. Everyone paints other ones.
+pub fn petal(seat: usize, index: usize) -> Dot {
+    let (flower, petal) = (index / 6, index % 6);
+    let mut place = Random((seat as u64) << 32 | flower as u64);
+    let x = 0.04 + (place.next() % 92) as f32 / 100.0;
+    let y = 0.84 + (place.next() % 13) as f32 / 100.0;
+    let tint = [0, 1, 4, 5, 6][(place.next() % 5) as usize];
+    let angle = petal as f32 * std::f32::consts::TAU / 5.0;
+    match petal {
+        5 => Dot { x, y, tint: 2 },
+        _ => Dot { x: x + angle.sin() * 0.011, y: y + angle.cos() * 0.019, tint },
+    }
+}
+
 /// Whether a student types in it.
 fn writes(program: Program) -> bool {
     matches!(program, Program::Writer | Program::Code)
@@ -1274,7 +1310,7 @@ pub(super) mod tests {
     const PATIENCE: Duration = Duration::from_secs(10);
 
     pub fn working(program: Program) -> Work {
-        Work { program, number: 0, done: 0.5, idle: false }
+        Work { name: "Amira Khan", program, number: 0, done: 0.5, idle: false }
     }
 
     pub fn eventually(what: &str, mut check: impl FnMut() -> bool) {
@@ -1304,6 +1340,7 @@ pub(super) mod tests {
             Program::Draw,
             Program::Code,
             Program::Game,
+            Program::Files,
         ];
         let screens = Screens::start(programs.map(working).to_vec(), 1).unwrap();
         let letter = |id, text: &str, kind| {

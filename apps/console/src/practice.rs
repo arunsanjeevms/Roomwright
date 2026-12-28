@@ -5,6 +5,7 @@
 //! enrolment and an encrypted connection. Only their screens are invented, and
 //! nothing leaves this PC.
 
+mod files;
 mod pc;
 mod power;
 mod programs;
@@ -73,7 +74,7 @@ pub struct PracticeClass {
     over: watch::Sender<bool>,
     events: JoinHandle<()>,
     /// Lets go of the desks when the class ends.
-    _screens: Screens,
+    screens: Screens,
     /// Goes away together with the class.
     _folder: TempDir,
 }
@@ -88,15 +89,16 @@ impl PracticeClass {
     pub async fn start_with_haste(console: &ConsoleHandle, haste: u32) -> anyhow::Result<Self> {
         let haste = haste.max(1);
         let folder = TempDir::with_prefix("Roomwright students ").context("making a folder")?;
-        let work = CLASS.iter().enumerate().map(|(index, (_, program, number, done))| Work {
+        let work = CLASS.iter().enumerate().map(|(index, (name, program, number, done))| Work {
+            name,
             program: *program,
             number: *number,
             done: *done,
             idle: index == IDLE,
         });
         let screens = Screens::start(work.collect(), haste)?;
-        // One file enrols them all.
-        let enrolment = console.create_enrolment(Role::Teacher, 1, vec![])?;
+        // One file enrols them all. Only administrators may delete files.
+        let enrolment = console.create_enrolment(Role::Admin, 1, vec![])?;
         // Each waits for the disk many times, so they do it at the same time.
         let coming = (0..CLASS.len()).map(|index| {
             let (machine, wishes) = PracticePc::new(&screens, index);
@@ -159,7 +161,7 @@ impl PracticeClass {
             // Someone tripped over the cable. The PC can be woken again.
             let _ = unplugged.power(PowerAction::ShutDown, true);
         });
-        Ok(Self { pcs, over, events, _screens: screens, _folder: folder })
+        Ok(Self { pcs, over, events, screens, _folder: folder })
     }
 
     pub async fn stop(self) {
@@ -167,6 +169,15 @@ impl PracticeClass {
         let _ = self.over.send(true);
         for pc in self.pcs {
             let _ = pc.await;
+        }
+        // Their files go with them. Someone may still be busy with one.
+        let files: Vec<_> = self.screens.files.iter().map(Arc::downgrade).collect();
+        drop(self.screens);
+        for _ in 0..200 {
+            if files.iter().all(|files| files.strong_count() == 0) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
 }
@@ -317,7 +328,7 @@ mod tests {
         let there = pattern().frame_at(0);
         // It fills the made-up monitor below the bar with the buttons.
         let sees = |seat| {
-            let mut picture = lesson.class._screens.picture(seat).unwrap();
+            let mut picture = lesson.class.screens.picture(seat).unwrap();
             let bar = (picture.height - LARGEST.1) as usize * picture.width as usize * 4;
             let below = picture.pixels.split_off(bar);
             let below = Frame { width: LARGEST.0, height: LARGEST.1, pixels: below };
