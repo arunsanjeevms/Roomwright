@@ -11,10 +11,11 @@ use std::{
 
 use rw_media::{CaptureError, Frame, ScreenSource, TestPattern};
 use rw_proto::{
-    InputEvent, KeyStep, MediaPacket, MediaPayload, MonitorChoice, StreamId, StudentStatus,
+    HardwareAddress, InputEvent, KeyStep, MediaPacket, MediaPayload, MonitorChoice, PowerAction,
+    Reply, RunCommand, RunningProgram, StreamId, StudentStatus,
 };
 
-use crate::{AskAgain, Platform, Player, Scene, Showing, Watching};
+use crate::{AskAgain, Machine, News, Platform, Player, Scene, Showing, Watching};
 
 /// How many of the last scenes it remembers.
 const MEMORY: usize = 50;
@@ -42,6 +43,14 @@ pub struct SimulatedPc {
     player: OnceLock<Option<Player>>,
     shared: Arc<Mutex<Option<(StreamId, Frame)>>>,
     played_video: AtomicBool,
+    programs: Mutex<Vec<RunningProgram>>,
+    /// What was done here once, oldest first, and what the student was told of it.
+    ran: Mutex<Vec<RunCommand>>,
+    news: Mutex<Vec<News>>,
+    loudest: Mutex<Option<u8>>,
+    went: Mutex<Vec<(PowerAction, bool)>>,
+    /// Why this PC can't do what it is asked.
+    trouble: Mutex<Option<String>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -67,6 +76,20 @@ impl SimulatedPc {
             player: OnceLock::new(),
             shared: Arc::default(),
             played_video: AtomicBool::default(),
+            programs: Mutex::new(vec![
+                program("Writer", "writer.exe", "Where rain comes from - Writer", 182_000),
+                program("Star Hopper", "starhopper.exe", "Star Hopper", 411_000),
+                program("Clipboard helper", "cliphelp.exe", "", 9_000),
+                RunningProgram {
+                    essential: true,
+                    ..program("Windows Explorer", "explorer.exe", "", 96_000)
+                },
+            ]),
+            ran: Mutex::default(),
+            news: Mutex::default(),
+            loudest: Mutex::default(),
+            went: Mutex::default(),
+            trouble: Mutex::default(),
         }
     }
 
@@ -120,6 +143,62 @@ impl SimulatedPc {
     /// What the teacher typed and clicked so far.
     pub fn pressed(&self) -> Vec<Pressed> {
         lock(&self.pressed).clone()
+    }
+
+    /// What was done here once, such as opening a website.
+    pub fn ran(&self) -> Vec<RunCommand> {
+        lock(&self.ran).clone()
+    }
+
+    pub fn news(&self) -> Vec<News> {
+        lock(&self.news).clone()
+    }
+
+    pub fn loudest(&self) -> Option<u8> {
+        *lock(&self.loudest)
+    }
+
+    /// How this PC was switched off, or the student signed out, and whether it was
+    /// forced. It stays there all the same.
+    pub fn went(&self) -> Vec<(PowerAction, bool)> {
+        lock(&self.went).clone()
+    }
+
+    /// From now on nothing works here, for this reason. `None` ends that.
+    pub fn break_down(&self, reason: Option<&str>) {
+        *lock(&self.trouble) = reason.map(str::to_owned);
+    }
+
+    fn check(&self) -> Result<(), String> {
+        lock(&self.trouble).clone().map_or(Ok(()), Err)
+    }
+
+    /// Writer asks whether to save, unless it is forced.
+    fn close(&self, file: &str, force: bool) -> Result<Reply, String> {
+        let mut programs = lock(&self.programs);
+        let position = programs.iter().position(|running| running.file == file);
+        let Some(position) = position else {
+            return Err(format!("{file} isn't running here"));
+        };
+        let (name, essential) = (programs[position].name.clone(), programs[position].essential);
+        if essential {
+            return Err(format!("{name} belongs to Windows and can't be closed"));
+        }
+        let asks = file == "writer.exe" && !force;
+        if !asks {
+            programs.remove(position);
+        }
+        Ok(Reply::Closed { name, left: u32::from(asks) })
+    }
+}
+
+fn program(name: &str, file: &str, window: &str, memory_kb: u64) -> RunningProgram {
+    RunningProgram {
+        name: name.into(),
+        file: file.into(),
+        windows: (!window.is_empty()).then(|| window.into()).into_iter().collect(),
+        memory_kb,
+        essential: false,
     }
 }
 
@@ -186,5 +265,48 @@ impl Platform for SimulatedPc {
     fn set_clipboard(&self, text: &str) -> Result<(), String> {
         text.clone_into(&mut lock(&self.clipboard));
         Ok(())
+    }
+
+    fn run(&self, command: &RunCommand) -> Result<Reply, String> {
+        self.check()?;
+        lock(&self.ran).push(command.clone());
+        match command {
+            RunCommand::Programs => Ok(Reply::Programs(lock(&self.programs).clone())),
+            RunCommand::Close { file, force } => self.close(file, *force),
+            RunCommand::Power(power) => {
+                lock(&self.went).push((power.action, power.force));
+                Ok(Reply::Done)
+            }
+            _ => Ok(Reply::Done),
+        }
+    }
+
+    fn limit_volume(&self, loudest: Option<u8>) {
+        *lock(&self.loudest) = loudest;
+    }
+
+    fn tell(&self, news: &News) {
+        lock(&self.news).push(news.clone());
+    }
+}
+
+impl Machine for SimulatedPc {
+    fn can(&self, action: PowerAction) -> Result<(), String> {
+        match action {
+            PowerAction::Hibernate => Err("this PC can't hibernate".into()),
+            _ => Ok(()),
+        }
+    }
+
+    fn power(&self, action: PowerAction, force: bool) -> Result<(), String> {
+        self.check()?;
+        lock(&self.went).push((action, force));
+        Ok(())
+    }
+
+    fn cards(&self) -> Vec<HardwareAddress> {
+        // The first bits say that no manufacturer has given this number away.
+        let [_, _, a, b] = self.seed.to_be_bytes();
+        vec![HardwareAddress([0x02, 0, 0, 0, a, b])]
     }
 }
