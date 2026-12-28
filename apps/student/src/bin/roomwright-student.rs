@@ -12,7 +12,7 @@ use std::{
 use anyhow::Context;
 use clap::{Args, Parser, Subcommand};
 use roomwright_student::{
-    Practice,
+    Practice, machine,
     service::{SERVICE_NAME, Seat, Service, ServiceOptions, enrol, installed_folder},
 };
 use rw_win::service::{self, ServiceEvent};
@@ -34,6 +34,9 @@ enum Command {
         /// The enrolment file that the console made.
         file: PathBuf,
     },
+    /// Takes back whatever rules have changed about Windows. Needs an administrator,
+    /// and the service must have been stopped.
+    Undo,
     /// Runs without being installed, until its input is closed.
     Try(TryOptions),
 }
@@ -71,6 +74,13 @@ fn main() -> ExitCode {
                 println!("{console} can see this PC once the service has been restarted.");
             })
         }
+        Command::Undo => installed_folder().and_then(|folder| {
+            start_log(&folder);
+            match machine::undo(&folder) {
+                problems if problems.is_empty() => Ok(()),
+                problems => Err(anyhow::anyhow!(problems.join("\n"))),
+            }
+        }),
         Command::Try(options) => try_out(options),
     };
     match result {
