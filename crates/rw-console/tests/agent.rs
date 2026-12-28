@@ -7,21 +7,27 @@ use std::{net::SocketAddr, sync::Arc};
 
 use common::{Teacher, eventually};
 use rw_console::{
-    Collection, ConsoleEvent, HandOut, LinkState, OpenScreen, Pickup, RequestError, Seat,
-    ShareLook, ShareSource, Sorting, TransferState,
+    Collection, ConsoleEvent, HandOut, LinkState, OpenScreen, Pickup, RequestError, RulesOrder,
+    Seat, ShareLook, ShareSource, Sorting, TransferState,
 };
 use rw_link::Identity;
 use rw_media::TestPattern;
+use rw_policy::{
+    apps::{AppPattern, AppPolicy, ListMode},
+    limits::{DailyLimit, LimitAction},
+    password::HashedPassword,
+    ruleset::{DeviceRules, RuleSet},
+};
 use rw_proto::{
-    Capabilities, Command, HelpCommand, Hold, Letter, LetterKind, LookCommand, MediaPayload,
-    MessageId, MonitorChoice, Power, PowerAction, PublicKey, Refusal, Reply, Role, RunCommand,
-    ScreenState, Shell, StreamId, TerminalCommand, TerminalEvent, TerminalId, TerminalSize,
-    WallOptions,
+    Blocked, Capabilities, Command, HelpCommand, Hold, Letter, LetterKind, LookCommand,
+    MediaPayload, MessageId, MonitorChoice, Power, PowerAction, PublicKey, Refusal, Reply, Role,
+    RunCommand, ScreenState, Shell, StreamId, TerminalCommand, TerminalEvent, TerminalId,
+    TerminalSize, WallOptions,
     files::{Afterwards, Folder, FoundFile, IfThere, Location, PART_SIZE},
 };
 use rw_store::SettingsFile;
 use rw_student::{
-    Node, NodeConfig, SimulatedPc, StudentAction, StudentSettings, Switchboard, run_agent,
+    Node, NodeConfig, Password, SimulatedPc, StudentAction, StudentSettings, Switchboard, run_agent,
 };
 use tempfile::TempDir;
 use tokio::{sync::oneshot, task::JoinHandle};
@@ -257,6 +263,57 @@ async fn a_limited_sound_stays_so_when_users_switch() {
         let (student, _served) = sign_in(&service.board, seed).await;
         eventually("the sound is limited", || student.pc.loudest() == Some(20)).await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rules_apply_to_whoever_signs_in() {
+    let (mut teacher, service, key) = start().await;
+    let set = RuleSet {
+        id: 7,
+        name: "An hour".into(),
+        apps: AppPolicy {
+            mode: ListMode::BlockListed,
+            patterns: vec![AppPattern::parse("starhopper").unwrap()],
+        },
+        devices: DeviceRules { block_printing: true, ..DeviceRules::default() },
+        limit: Some(DailyLimit {
+            minutes: 60,
+            countdown_secs: 60,
+            warning: None,
+            action: LimitAction::SignOut,
+            include_admins: true,
+        }),
+        ..RuleSet::default()
+    };
+    let written = teacher.handle.change_settings(|settings| {
+        settings.rules.sets.push(set);
+        settings.rules.password = Some(HashedPassword::new("open sesame", [1; 16]).unwrap());
+    });
+    written.unwrap();
+    // Nobody has to be there for it.
+    let order = RulesOrder::Use { set: 7, until: None };
+    teacher.handle.order_rules(&key, order).await.unwrap();
+    eventually("Windows follows", || service.machine.enforced().devices.block_printing).await;
+
+    let (student, _served) = sign_in(&service.board, 1).await;
+    let name = |desk: &Desk| desk.pc.scene().rules.map(|rules| rules.name);
+    let minutes = |desk: &Desk| desk.pc.scene().time.map(|time| time.minutes);
+    eventually("they see the rules", || name(&student).as_deref() == Some("An hour")).await;
+    eventually("and how long they have", || minutes(&student) == Some(60)).await;
+    let password = Password("open sesame".into());
+    student.desk.student(StudentAction::MoreTime { password, minutes: 10 });
+    eventually("there is more time", || minutes(&student) == Some(70)).await;
+    student.pc.open_program("Star Hopper", "starhopper.exe");
+    let is_hopper = |event: &ConsoleEvent| {
+        let hopper = Blocked::Program("Star Hopper".into());
+        matches!(event, ConsoleEvent::Blocked { pc, what } if *pc == key && *what == hopper)
+    };
+    teacher.wait_for("the program", is_hopper).await;
+
+    drop(student);
+    let (next, _served) = sign_in(&service.board, 2).await;
+    eventually("the next one sees the rules", || name(&next).is_some()).await;
+    eventually("with a time of their own", || minutes(&next) == Some(60)).await;
 }
 
 fn documents() -> Location {
