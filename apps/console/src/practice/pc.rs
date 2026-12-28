@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    sync::{Arc, mpsc},
+    sync::{Arc, Mutex, mpsc},
     thread,
     time::Duration,
 };
@@ -10,9 +10,11 @@ use std::{
 use rw_media::{CaptureError, Grab, ScreenSource};
 use rw_proto::{
     HardwareAddress, InputEvent, KeyStep, MediaPacket, MonitorChoice, MonitorInfo, PowerAction,
-    Reply, RunCommand, ScreenState, StudentStatus,
+    Reply, RunCommand, RunningProgram, ScreenState, Shell, StudentStatus, TerminalSize,
 };
-use rw_student::{AskAgain, Disk, Machine, News, Platform, Scene};
+use rw_student::{
+    AskAgain, CommandLine, Disk, Machine, News, Platform, Scene, ShellSetting, SimulatedShell,
+};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::{
@@ -54,8 +56,23 @@ impl PracticePc {
         let _ = self.jobs.send(job);
     }
 
+    /// What the PC is called.
+    pub fn name(seat: usize) -> String {
+        format!("LAB-{:02}", seat + 1)
+    }
+
     pub fn switched(&self, how: Switched) {
         self.send(Job::Switch(self.seat, how));
+    }
+}
+
+/// Which programs have their windows open on this PC.
+fn programs(seat: usize, jobs: &mpsc::Sender<Job>) -> Vec<RunningProgram> {
+    let (reply, answer) = mpsc::sync_channel(1);
+    let _ = jobs.send(Job::Run { seat, command: RunCommand::Programs, reply });
+    match answer.recv_timeout(PATIENCE) {
+        Ok(Ok(Reply::Programs(programs))) => programs,
+        _ => Vec::new(),
     }
 }
 
@@ -144,6 +161,21 @@ impl Platform for PracticePc {
 
     fn tell(&self, news: &News) {
         self.send(Job::Tell(self.seat, news.clone()));
+    }
+
+    fn open_shell(
+        &self,
+        shell: Shell,
+        _size: TerminalSize,
+    ) -> Result<Arc<dyn CommandLine>, String> {
+        let (seat, jobs) = (self.seat, Mutex::new(self.jobs.clone()));
+        let setting = ShellSetting {
+            user: self.status().user.unwrap_or_default(),
+            pc: Self::name(seat),
+            home: self.files.home(),
+            programs: Box::new(move || programs(seat, &lock(&jobs))),
+        };
+        Ok(Arc::new(SimulatedShell::open(setting, shell)))
     }
 }
 

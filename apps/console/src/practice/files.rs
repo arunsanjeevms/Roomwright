@@ -52,6 +52,11 @@ impl OwnFiles {
         Self { seat, work, jobs, disk: OnceLock::new() }
     }
 
+    /// The folder that has all the others in it.
+    pub fn home(&self) -> PathBuf {
+        self.disk().home().to_owned()
+    }
+
     fn disk(&self) -> &SimulatedDisk {
         self.disk.get_or_init(|| {
             let disk = SimulatedDisk::new();

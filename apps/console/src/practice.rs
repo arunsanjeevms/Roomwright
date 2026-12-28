@@ -115,7 +115,7 @@ impl PracticeClass {
                     ..StudentSettings::default()
                 })?;
                 let mut pc = MadeUpPc {
-                    name: format!("LAB-{:02}", index + 1),
+                    name: PracticePc::name(index),
                     folder: own_folder,
                     address: SocketAddr::from(([127, 0, 0, 1], 0)),
                     identity: Identity::generate()?,
