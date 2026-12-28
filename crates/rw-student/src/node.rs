@@ -13,8 +13,8 @@ use std::{
 };
 
 use rw_link::{Backoff, Identity, LinkSender, discover};
-use rw_proto::{Capabilities, PublicKey};
-use rw_store::{ActionWriter, SettingsFile, StoreError};
+use rw_proto::{Capabilities, Command, Power, PublicKey, RunCommand};
+use rw_store::{ActionRecord, ActionWriter, Outcome, SettingsFile, StoreError};
 use tokio::{
     net::{TcpListener, TcpStream, UdpSocket},
     sync::Semaphore,
@@ -22,7 +22,11 @@ use tokio::{
     time::timeout,
 };
 
-use crate::{DeskHandle, EnrolledConsole, SessionId, StudentSettings, session};
+use crate::{
+    DeskHandle, EnrolledConsole, Machine, SessionId, StudentSettings,
+    caretaker::{Caretaker, CaretakerHandle, Departure},
+    session,
+};
 
 /// Connections that haven't proved who they are yet. Strangers can use up these
 /// places, but no more than that.
@@ -54,6 +58,7 @@ pub(crate) struct Shared {
     pub(crate) name: String,
     pub(crate) identity: Identity,
     pub(crate) desk: DeskHandle,
+    pub(crate) caretaker: CaretakerHandle,
     pub(crate) log: ActionWriter,
     pub(crate) media: Capabilities,
     pub(crate) dry_run: bool,
@@ -119,6 +124,7 @@ impl Node {
         config: NodeConfig,
         identity: Identity,
         desk: DeskHandle,
+        machine: Arc<dyn Machine>,
     ) -> Result<Self, NodeError> {
         let file = SettingsFile::new(config.folder.join("student.toml"));
         let settings: StudentSettings = file.load()?.value;
@@ -135,6 +141,7 @@ impl Node {
         let shared = Arc::new(Shared {
             name: config.name,
             identity,
+            caretaker: Caretaker::start(machine, desk.clone()),
             desk,
             log,
             media: config.media,
@@ -161,6 +168,7 @@ impl Node {
         for console in dialled {
             tasks.spawn(keep_dialling(Arc::clone(&shared), console));
         }
+        tasks.spawn(note_failures(Arc::clone(&shared)));
         Ok(Self { shared, address, tasks })
     }
 
@@ -195,6 +203,26 @@ async fn released(whole: Weak<()>) {
             return;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// The request was granted long before its countdown ended, so what went wrong
+/// then gets a line of its own.
+async fn note_failures(shared: Arc<Shared>) {
+    let mut departure = shared.caretaker.departure();
+    while departure.changed().await.is_ok() {
+        let now = departure.borrow_and_update().clone();
+        if let Departure::Stuck { from, action, reason } = now {
+            let command =
+                Command::Run(RunCommand::Power(Power { action, seconds: 0, force: false }));
+            shared.record(ActionRecord {
+                actor: from,
+                target: shared.name.clone(),
+                action: command.audit_name().to_owned(),
+                detail: String::new(),
+                outcome: Outcome::Refused(reason),
+            });
+        }
     }
 }
 
