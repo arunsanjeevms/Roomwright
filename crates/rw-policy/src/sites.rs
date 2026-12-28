@@ -309,6 +309,17 @@ impl SitePolicy {
     }
 }
 
+/// What people call the site of this address, which is its host without "www.".
+/// `None` if it isn't on the web.
+pub fn site_name(address: &str) -> Option<String> {
+    let Address::Web(page) = Address::read(address) else {
+        return None;
+    };
+    let host = page.host.to_string();
+    let short = host.strip_prefix("www.").filter(|rest| rest.contains('.'));
+    Some(short.map_or_else(|| host.clone(), str::to_owned))
+}
+
 /// Lower case, with single spaces.
 fn simplify(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
@@ -402,6 +413,21 @@ mod tests {
 
     fn covers(pattern: &str, url: &str) -> bool {
         !policy(ListMode::BlockListed, &[pattern]).check_url(url).is_allowed()
+    }
+
+    #[test]
+    fn a_site_has_a_short_name() {
+        for (address, name) in [
+            ("https://www.Example.com/a/page?q=1#top", Some("example.com")),
+            ("rivers.example", Some("rivers.example")),
+            ("http://192.0.2.7:8080/", Some("192.0.2.7")),
+            // There is nothing left without its "www.".
+            ("https://www.example/", Some("www.example")),
+            ("edge://settings", None),
+            ("", None),
+        ] {
+            assert_eq!(site_name(address).as_deref(), name, "{address}");
+        }
     }
 
     #[test]

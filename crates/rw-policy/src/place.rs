@@ -40,7 +40,7 @@ impl fmt::Display for Place {
 /// The page a browser is showing.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Page {
-    host: Host<String>,
+    pub host: Host<String>,
     port: Option<u16>,
     steps: Vec<String>,
 }
