@@ -15,6 +15,7 @@ bytes.workspace = true
 jiff.workspace = true
 rw-link.workspace = true
 rw-media.workspace = true
+rw-policy.workspace = true
 rw-proto.workspace = true
 rw-store.workspace = true
 serde.workspace = true

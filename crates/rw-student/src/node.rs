@@ -13,8 +13,8 @@ use std::{
 };
 
 use rw_link::{Backoff, Identity, LinkSender, discover};
-use rw_proto::{Capabilities, Command, Power, PublicKey, RunCommand};
-use rw_store::{ActionRecord, ActionWriter, Outcome, SettingsFile, StoreError};
+use rw_proto::{Capabilities, PublicKey};
+use rw_store::{SettingsFile, StoreError};
 use tokio::{
     net::{TcpListener, TcpStream, UdpSocket},
     sync::Semaphore,
@@ -24,8 +24,10 @@ use tokio::{
 
 use crate::{
     DeskHandle, EnrolledConsole, Machine, SessionId, StudentSettings,
-    caretaker::{Caretaker, CaretakerHandle, Departure},
+    caretaker::{Caretaker, CaretakerHandle},
+    logbook::Logbook,
     session,
+    warden::{Helpers, Warden, WardenHandle},
 };
 
 /// Connections that haven't proved who they are yet. Strangers can use up these
@@ -59,16 +61,14 @@ pub(crate) struct Shared {
     pub(crate) identity: Identity,
     pub(crate) desk: DeskHandle,
     pub(crate) caretaker: CaretakerHandle,
-    pub(crate) log: ActionWriter,
+    pub(crate) warden: WardenHandle,
+    pub(crate) log: Arc<Logbook>,
     pub(crate) media: Capabilities,
     pub(crate) dry_run: bool,
     file: SettingsFile<StudentSettings>,
     settings: Mutex<StudentSettings>,
     active: Mutex<HashMap<PublicKey, (SessionId, LinkSender)>>,
     next_session: AtomicU64,
-    /// Dropped after everything above, so once it is gone the action log is on
-    /// disk and closed. The core's own count falls to zero before that.
-    whole: Arc<()>,
 }
 
 impl Shared {
@@ -128,7 +128,8 @@ impl Node {
     ) -> Result<Self, NodeError> {
         let file = SettingsFile::new(config.folder.join("student.toml"));
         let settings: StudentSettings = file.load()?.value;
-        let log = ActionWriter::open(config.folder.join("actions.redb"))?;
+        let log = Logbook::open(config.name.clone(), &config.folder.join("actions.redb"))?;
+        let log = Arc::new(log);
 
         let wanted =
             config.listen.unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], settings.port)));
@@ -138,10 +139,18 @@ impl Node {
 
         let dialled: Vec<_> =
             settings.consoles.iter().filter(|c| !c.addresses.is_empty()).cloned().collect();
+        let caretaker = Caretaker::start(Arc::clone(&machine), desk.clone(), Arc::clone(&log));
+        let helpers = Helpers {
+            machine,
+            desk: desk.clone(),
+            caretaker: caretaker.clone(),
+            log: Arc::clone(&log),
+        };
         let shared = Arc::new(Shared {
             name: config.name,
             identity,
-            caretaker: Caretaker::start(machine, desk.clone()),
+            caretaker,
+            warden: Warden::start(config.folder.join("rules.toml"), helpers),
             desk,
             log,
             media: config.media,
@@ -150,7 +159,6 @@ impl Node {
             settings: Mutex::new(settings),
             active: Mutex::default(),
             next_session: AtomicU64::new(1),
-            whole: Arc::default(),
         });
         let mut tasks = JoinSet::new();
         tasks.spawn(listen(Arc::clone(&shared), listener));
@@ -168,7 +176,6 @@ impl Node {
         for console in dialled {
             tasks.spawn(keep_dialling(Arc::clone(&shared), console));
         }
-        tasks.spawn(note_failures(Arc::clone(&shared)));
         Ok(Self { shared, address, tasks })
     }
 
@@ -187,42 +194,22 @@ impl Node {
             sender.close();
         }
         self.tasks.shutdown().await;
-        let whole = Arc::downgrade(&self.shared.whole);
+        let log = self.shared.log.whole();
         drop(self);
-        released(whole).await;
+        released(log).await;
     }
 }
 
-/// Waits until every task has let go of the core and it has been taken apart. The
-/// action log is then on disk and can be opened again.
-async fn released(whole: Weak<()>) {
+/// Waits until everybody has let go of the action log. It is then on disk and can be
+/// opened again.
+async fn released(log: Weak<()>) {
     let end = Instant::now() + CLOSE_LIMIT;
-    while whole.strong_count() > 0 {
+    while log.strong_count() > 0 {
         if Instant::now() >= end {
             tracing::warn!("something is still running after closing");
             return;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-}
-
-/// The request was granted long before its countdown ended, so what went wrong
-/// then gets a line of its own.
-async fn note_failures(shared: Arc<Shared>) {
-    let mut departure = shared.caretaker.departure();
-    while departure.changed().await.is_ok() {
-        let now = departure.borrow_and_update().clone();
-        if let Departure::Stuck { from, action, reason } = now {
-            let command =
-                Command::Run(RunCommand::Power(Power { action, seconds: 0, force: false }));
-            shared.record(ActionRecord {
-                actor: from,
-                target: shared.name.clone(),
-                action: command.audit_name().to_owned(),
-                detail: String::new(),
-                outcome: Outcome::Refused(reason),
-            });
-        }
     }
 }
 

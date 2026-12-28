@@ -5,14 +5,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use jiff::Timestamp;
 use rw_link::{CloseReason, LinkOptions, LinkSender, Secured};
 use rw_proto::{
     Capabilities, Command, Hello, LogFilter, MediaPacket, PowerState, Refusal, Reply, RunCommand,
     SealedCommand, StudentEvent, ToConsole, ToStudent, agree_version, decode, encode,
     frame::Channel,
 };
-use rw_store::{ActionRecord, Outcome};
+use rw_store::Outcome;
 use tokio::{net::TcpStream, time::timeout};
 
 use crate::{ConsolePort, EnrolledConsole, Running, SessionId, Viewer, node::Shared};
@@ -86,6 +85,8 @@ pub(crate) async fn serve(
     if is_leaving {
         departure.mark_changed();
     }
+    let mut rules = shared.warden.state();
+    rules.mark_changed();
     loop {
         tokio::select! {
             message = receiver.recv() => match message {
@@ -101,6 +102,10 @@ pub(crate) async fn serve(
             }
             Ok(()) = departure.changed() => {
                 let event = StudentEvent::Power(departure.borrow_and_update().state());
+                let _ = send(&sender, Channel::Control, &ToConsole::Event(event)).await;
+            }
+            Ok(()) = rules.changed() => {
+                let event = StudentEvent::Rules(rules.borrow_and_update().clone());
                 let _ = send(&sender, Channel::Control, &ToConsole::Event(event)).await;
             }
         }
@@ -171,6 +176,10 @@ async fn start(
         // These are about the PC and not about whoever sits there.
         Command::Run(RunCommand::Power(power)) => Some(power),
         Command::Run(RunCommand::StayOn) => None,
+        Command::Rules(rules) => {
+            let result = shared.warden.start_command(viewer.name.clone(), rules).await;
+            return Started { log, result };
+        }
         command => {
             let result = shared.desk.start_command(session, command).await;
             return Started { log, result };
@@ -187,16 +196,11 @@ impl Started {
             Err(refusal) => Err(refusal),
         };
         if let Some((action, detail)) = self.log {
-            shared.record(ActionRecord {
-                actor: viewer.name.clone(),
-                target: shared.name.clone(),
-                action: action.to_owned(),
-                detail,
-                outcome: match &result {
-                    Ok(_) => Outcome::Done,
-                    Err(refusal) => Outcome::Refused(refusal.to_string()),
-                },
-            });
+            let outcome = match &result {
+                Ok(_) => Outcome::Done,
+                Err(refusal) => Outcome::Refused(refusal.to_string()),
+            };
+            shared.log.note(&viewer.name, action, detail, outcome);
         }
         result
     }
@@ -220,9 +224,5 @@ async fn send(
 impl Shared {
     fn capabilities(&self) -> Capabilities {
         Capabilities { dry_run: self.dry_run, ..self.media }
-    }
-
-    pub(crate) fn record(&self, record: ActionRecord) {
-        self.log.write(Timestamp::now(), record);
     }
 }
