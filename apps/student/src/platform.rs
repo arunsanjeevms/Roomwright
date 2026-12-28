@@ -358,6 +358,10 @@ mod tests {
             let practice = std::env::temp_dir().join("Roomwright practice");
             assert!(pc.disk().folder(&folder).unwrap().starts_with(practice));
         }
+        let size = TerminalSize::new(80, 25);
+        let shells =
+            [Shell::CommandPrompt, Shell::PowerShell].map(|shell| pc.open_shell(shell, size));
+        assert_eq!((shells.iter().flatten().count(), stand_in.open_shells()), (2, 2));
         assert!(stand_in.is_locked());
         assert_eq!(stand_in.pressed().len(), 2);
         assert_eq!((stand_in.ran().len(), stand_in.loudest()), (5, Some(10)));
