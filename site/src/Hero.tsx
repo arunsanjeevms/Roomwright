@@ -36,7 +36,7 @@ export function Hero() {
           RoomwrightSetup.exe, version {release.version}, {release.size}, for 64-bit Windows 10 and
           11 (tested on 11). It installs the teacher console with a practice class of 24 made-up
           students. The student program is still being tested, so{" "}
-          <a href="#today">it isn’t ready for a real class yet</a>.
+          <a href="#features">it isn’t ready for a real class yet</a>.
         </p>
       </div>
       <Room />

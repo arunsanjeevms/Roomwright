@@ -1,4 +1,5 @@
 import { Connects } from "./Connects";
+import { Features } from "./Features";
 import { Hero } from "./Hero";
 import { Icon } from "./Icon";
 import { LeftOut } from "./LeftOut";
@@ -6,7 +7,6 @@ import { Pricing } from "./Pricing";
 import { Questions } from "./Questions";
 import { Speed } from "./Speed";
 import { Student } from "./Student";
-import { Today } from "./Today";
 import { Tour } from "./Tour";
 import { DOWNLOAD, LICENCE, REPOSITORY } from "./links";
 
@@ -22,7 +22,7 @@ export function App() {
           Roomwright
         </a>
         <nav aria-label="On this page">
-          <a href="#today">Features</a>
+          <a href="#features">Features</a>
           <a href="#rust">Rust</a>
           <a href="#pricing">Pricing</a>
           <a href={REPOSITORY}>GitHub</a>
@@ -35,11 +35,11 @@ export function App() {
         <Hero />
         <Tour />
         <Student />
+        <Features />
         <LeftOut />
         <Speed />
         <Connects />
         <Pricing />
-        <Today />
         <Questions />
         <section className="last" aria-labelledby="last-title">
           <h2 id="last-title">Try it with a class that can’t complain</h2>
