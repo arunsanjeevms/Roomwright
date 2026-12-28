@@ -71,8 +71,8 @@ pub trait InUse: Send + Sync + 'static {
     /// Asks a program to end, or ends it without asking.
     fn end(&self, process: u32, force: bool) -> Result<(), String>;
     fn pages(&self) -> Vec<OpenPage>;
-    /// Closes the tab with this page, and opens another address in its place if there
-    /// is one.
+    /// Closes the tab with this page, and opens another in its place if there is one.
+    /// That is always a full address on the web.
     fn leave(&self, page: &OpenPage, instead: Option<&str>) -> Result<(), String>;
     /// Where this PC keeps the programs that no rule may stop.
     fn trusted(&self) -> TrustedDirs;
@@ -273,10 +273,10 @@ impl Watcher {
             };
             pages.push((page, what));
         }
-        let (instead, text) = match &sites.on_block {
-            OnBlock::Redirect(address) => (Some(address.clone()), None),
-            OnBlock::ShowNotice(text) => (None, Some(text.trim().to_owned())),
-            OnBlock::CloseTab => (None, None),
+        let instead = sites.redirect_address();
+        let text = match &sites.on_block {
+            OnBlock::ShowNotice(text) => Some(text.trim().to_owned()),
+            OnBlock::Redirect(_) | OnBlock::CloseTab => None,
         };
         let text = text.filter(|text| !text.is_empty());
         self.leaving.retain(|window, _| pages.iter().any(|(page, _)| page.window == *window));
@@ -481,7 +481,8 @@ mod tests {
         scene.pc.open_page("starhopper.example", "Star Hopper");
         let caught = scene.look(0);
         assert!(matches!(&caught[..], [Caught::Stopped { tried: None, .. }]), "{caught:?}");
-        assert_eq!(scene.pc.pages()[0].address.as_deref(), Some("rivers.example/start"));
+        let front = scene.pc.pages()[0].address.clone();
+        assert_eq!(front.as_deref(), Some("https://rivers.example/start"));
         assert_eq!(scene.look(1), []);
         scene.pc.open_page("starhopper.example", "Star Hopper");
         assert_eq!(scene.look(60), [left("starhopper.example", None)]);
