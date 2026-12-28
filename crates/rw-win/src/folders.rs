@@ -19,7 +19,10 @@ use windows::{
             SetFileSecurityW, WinBuiltinAdministratorsSid, WinLocalSystemSid,
         },
         Storage::FileSystem::{CreateDirectoryW, FILE_ATTRIBUTE_REPARSE_POINT},
-        System::{Com::CoTaskMemFree, Environment::ExpandEnvironmentStringsW},
+        System::{
+            Com::CoTaskMemFree, Environment::ExpandEnvironmentStringsW,
+            SystemInformation::GetSystemWindowsDirectoryW,
+        },
         UI::Shell::{
             FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData,
             FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Profile, FOLDERID_ProgramData,
@@ -30,6 +33,15 @@ use windows::{
 };
 
 use crate::{Doing, WinError, wide};
+
+/// The folder of Windows itself. Unlike `%SystemRoot%`, nobody can make programs
+/// believe that it is another one.
+pub fn windows() -> PathBuf {
+    let mut buffer = [0; 260];
+    // SAFETY: Windows knows the length of the buffer.
+    let length = unsafe { GetSystemWindowsDirectoryW(Some(&mut buffer)) } as usize;
+    String::from_utf16_lossy(buffer.get(..length).unwrap_or_default()).into()
+}
 
 /// The user's Pictures folder, wherever it has been moved to.
 pub fn pictures() -> Result<PathBuf, WinError> {
@@ -223,6 +235,7 @@ mod tests {
         let root = std::env::var("SystemRoot").unwrap();
         assert_eq!(filled_in(r"%SystemRoot%\win.ini"), format!(r"{root}\win.ini"));
         assert_eq!(filled_in("%no such name% 100%"), "%no such name% 100%");
+        assert_eq!(windows().to_string_lossy().to_lowercase(), root.to_lowercase());
     }
 
     /// Making a private folder needs an administrator, but refusing somebody
