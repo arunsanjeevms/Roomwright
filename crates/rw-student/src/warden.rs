@@ -348,6 +348,7 @@ impl Warden {
         }
         match command {
             RulesCommand::Use(rules) => self.book.put(from, *rules),
+            RulesCommand::Update(rules) => self.book.update(&rules),
             RulesCommand::TakeAway => drop(self.book.take_away()),
             RulesCommand::Pause(paused) => {
                 if !self.book.pause(paused) {

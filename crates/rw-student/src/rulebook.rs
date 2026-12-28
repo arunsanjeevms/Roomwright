@@ -8,7 +8,7 @@ use rw_policy::{
     limits::{DailyLimit, LimitStep, LimitTimer, UsageClock},
     schedule::{MinuteOfDay, Weekday},
 };
-use rw_proto::{Rules, RulesInPlace};
+use rw_proto::{Rules, RulesInPlace, UsualRules};
 use serde::{Deserialize, Serialize};
 
 /// How many days the time of somebody is kept who doesn't come back.
@@ -105,6 +105,16 @@ impl RuleBook {
         self.current = Some(Kept { from, paused: false, rules });
     }
 
+    /// Takes over what has been changed about rules that are in place here, now or
+    /// again later. Who set them and until when stays as it was.
+    pub(crate) fn update(&mut self, new: &Rules) {
+        for kept in self.current.iter_mut().chain(&mut self.usual) {
+            if kept.rules.version().is_same_set(&new.version()) {
+                kept.rules = Rules { until: kept.rules.until, ..new.clone() };
+            }
+        }
+    }
+
     /// Takes the rules away. If they were only meant for a while, the usual ones
     /// apply again.
     pub(crate) fn take_away(&mut self) -> Option<Kept> {
@@ -176,11 +186,14 @@ impl RuleBook {
     /// How things stand, for the consoles.
     pub(crate) fn in_place(&self, reading: &Reading) -> Option<RulesInPlace> {
         self.current.as_ref().map(|Kept { from, paused, rules }| RulesInPlace {
-            id: rules.set.id,
+            version: rules.version(),
             name: rules.set.name.clone(),
             from: from.clone(),
             until: rules.until,
-            then: self.usual.as_ref().map(|usual| usual.rules.set.name.clone()),
+            then: self.usual.as_ref().map(|Kept { rules, .. }| UsualRules {
+                version: rules.version(),
+                name: rules.set.name.clone(),
+            }),
             paused: *paused,
             on: reading.on,
             minutes_left: reading.left.map(Left::minutes),
@@ -259,6 +272,7 @@ mod tests {
         ruleset::RuleSet,
         schedule::{DaySet, WeeklySchedule, WeeklyWindow},
     };
+    use rw_proto::PublicKey;
     use rw_store::SettingsFile;
 
     use super::*;
@@ -309,8 +323,12 @@ mod tests {
     }
 
     fn rules(name: &str) -> Rules {
-        let set = RuleSet { name: name.into(), block_internet: true, ..RuleSet::default() };
-        Rules { set, time_zone: "Europe/Berlin".into(), until: None, password: None }
+        // Every name has a number of its own.
+        let id = name.bytes().fold(0, |id, byte| id * 31 % 1_000_003 + u64::from(byte));
+        let set = RuleSet { id, name: name.into(), block_internet: true, ..RuleSet::default() };
+        let time_zone = "Europe/Berlin".into();
+        let library = PublicKey([1; 32]);
+        Rules { library, edition: u32::MAX, set, time_zone, until: None, password: None }
     }
 
     fn limited(minutes: u32) -> Rules {
@@ -360,7 +378,8 @@ mod tests {
         // Longer after all. That doesn't make the shorter ones usual.
         pc.book.put("Room 12".into(), second);
         let reading = pc.read();
-        assert_eq!(pc.book.in_place(&reading).unwrap().then.as_deref(), Some("Quiet"));
+        let then = pc.book.in_place(&reading).unwrap().then.unwrap();
+        assert_eq!((then.name.as_str(), then.version), ("Quiet", rules("Quiet").version()));
         assert_eq!(pc.book.quiet_for(pc.now, &reading), Some(Duration::from_secs(20 * 60)));
 
         pc.now += 1199.seconds();
@@ -389,6 +408,48 @@ mod tests {
         pc.book.put("Library".into(), rules("No games"));
         pc.book.take_away();
         assert!(pc.book.current().is_none());
+    }
+
+    #[test]
+    fn changes_reach_rules_wherever_they_are_and_leave_the_rest_alone() {
+        let mut pc = Pc::new();
+        let exam = Rules { until: Some(pc.now.as_second() + 600), ..rules("Exam") };
+        pc.book.put("Room 12".into(), limited(10));
+        pc.book.put("Library".into(), exam);
+        pc.book.pause(true);
+        let mut longer = limited(20);
+        longer.edition = 2;
+        pc.book.update(&longer);
+        let mut open = rules("Exam");
+        (open.edition, open.set.block_internet) = (3, false);
+        pc.book.update(&open);
+        // The same number means nothing in the library of somebody else.
+        pc.book.update(&Rules { library: PublicKey([2; 32]), edition: 4, ..limited(30) });
+        pc.book.update(&rules("Quiet"));
+
+        let kept = pc.book.current().unwrap();
+        assert!(kept.paused && !kept.rules.set.block_internet);
+        assert_eq!((kept.from.as_str(), kept.rules.edition), ("Library", 3));
+        assert_eq!(kept.rules.until, Some(pc.now.as_second() + 600));
+        pc.book.take_away();
+        assert_eq!(pc.book.current().unwrap().rules, longer);
+        assert_eq!(pc.left(), Some(20));
+    }
+
+    #[test]
+    fn more_time_for_everyone_helps_those_whose_time_was_up() {
+        let mut pc = Pc::new();
+        pc.book.put("Room 12".into(), limited(5));
+        pc.read();
+        assert_eq!(pc.wait(340).left.unwrap().remaining, Duration::ZERO);
+        pc.book.update(&limited(30));
+        let left = pc.read().left.unwrap();
+        assert!(matches!(left.step, LimitStep::Fine { .. }), "{left:?}");
+        assert_eq!(left.minutes(), 25);
+        // It works in the other direction too, with time to save something.
+        pc.book.update(&limited(5));
+        let step = pc.read().left.unwrap().step;
+        assert!(matches!(step, LimitStep::Countdown { seconds_left: 30 }), "{step:?}");
     }
 
     #[test]
