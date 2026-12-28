@@ -1,0 +1,115 @@
+// In the corner of the screen: how long it is until this PC is switched off, and
+// what a teacher has just done here. There is nothing to click in it.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Fine, Glyph } from "@rw/controls.slint";
+
+export enum NoteKind { opened, closed, sound, desktop }
+
+export struct NoteRow { kind: NoteKind, text: string }
+
+export component NotesWindow inherits Window {
+    // How the countdown is announced, such as "This PC shuts down". Empty without
+    // one.
+    in property <string> leaving;
+    in property <string> advice;
+    // What is left of it, such as "0:45". Empty once the time is up.
+    in property <string> remaining;
+    // The same as a share of the whole, from 1 to 0.
+    in property <float> share;
+    // Only a few seconds are left.
+    in property <bool> urgent;
+    in property <[NoteRow]> notes;
+    out property <length> wanted-height: all.preferred-height;
+
+    title: @tr("Roomwright");
+    icon: Icons.mark;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+    width: 380px;
+    height: all.preferred-height;
+
+    property <color> marker: root.urgent ? Theme.red : Theme.orange;
+
+    all := VerticalLayout {
+        alignment: end;
+        spacing: 8px;
+
+        if root.leaving != "": Rectangle {
+            border-radius: 10px;
+            background: root.marker;
+            clip: true;
+            accessible-role: AccessibleRole.text;
+            accessible-label: root.remaining == "" ? root.leaving : @tr("{} in {}", root.leaving, root.remaining);
+            accessible-description: root.advice;
+
+            VerticalLayout {
+                HorizontalLayout {
+                    padding: 14px;
+                    padding-left: 16px;
+                    padding-right: 18px;
+                    spacing: 14px;
+
+                    VerticalLayout {
+                        alignment: start;
+                        Glyph { source: Icons.power; size: 24px; colorize: Theme.on-marker; }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 3px;
+                        Words { text: root.leaving; color: Theme.on-marker; font-size: Theme.lead; font-weight: 700; wrap: word-wrap; }
+                        Words { text: root.advice; color: Theme.on-marker; wrap: word-wrap; }
+                    }
+
+                    if root.remaining != "": Words {
+                        text: root.remaining;
+                        color: Theme.on-marker;
+                        font-size: 32px;
+                        font-weight: 700;
+                    }
+                }
+
+                // Runs out from the right, like sand.
+                Rectangle {
+                    height: 5px;
+                    background: Theme.on-marker.with-alpha(0.25);
+                    Rectangle {
+                        x: 0px;
+                        width: parent.width * clamp(root.share, 0, 1);
+                        background: Theme.on-marker;
+                    }
+                }
+            }
+        }
+
+        for note in root.notes: Rectangle {
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.edge;
+            background: Theme.panel;
+            accessible-role: AccessibleRole.text;
+            accessible-label: note.text;
+
+            HorizontalLayout {
+                padding: 12px;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 12px;
+                cross-axis-alignment: center;
+                Glyph {
+                    source: note.kind == NoteKind.opened ? Icons.open
+                        : note.kind == NoteKind.closed ? Icons.close
+                        : note.kind == NoteKind.sound ? Icons.sound : Icons.desktop;
+                    colorize: Theme.blue;
+                }
+                Words { horizontal-stretch: 1; text: note.text; wrap: word-wrap; }
+            }
+        }
+    }
+}
