@@ -134,6 +134,8 @@ export component SidePanel inherits Rectangle {
     in property <[TransferView]> transfers;
     in property <string> class-title;
     in property <string> class-subtitle;
+    // Only administrators may type commands on the chosen PC.
+    in property <bool> can-command;
     callback need-chosen(id: int);
     callback clear;
     callback toggle-eyes-up;
@@ -157,6 +159,7 @@ export component SidePanel inherits Rectangle {
     callback look;
     callback take-control;
     callback save-picture;
+    callback command-line;
     callback rename;
     callback regroup;
     callback remove;
@@ -400,6 +403,12 @@ export component SidePanel inherits Rectangle {
                             text: @tr("Help with mouse and keyboard");
                             enabled: root.selection.online > 0;
                             clicked => { root.take-control(); }
+                        }
+
+                        if root.can-command: ActionRow {
+                            icon: Icons.terminal;
+                            text: @tr("Command line");
+                            clicked => { root.command-line(); }
                         }
 
                         ActionRow {
