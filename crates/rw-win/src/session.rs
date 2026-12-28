@@ -1,8 +1,9 @@
 //! Finds out who is signed in and starts programs in their session.
 
 use std::{
-    ffi::OsStr,
+    ffi::{OsStr, c_void},
     fs::File,
+    marker::PhantomData,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     path::Path,
 };
@@ -13,7 +14,7 @@ use windows::{
         Security::SECURITY_ATTRIBUTES,
         Storage::FileSystem::{FILE_TYPE_PIPE, GetFileType},
         System::{
-            Console::{GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle},
+            Console::{GetStdHandle, HPCON, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle},
             Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock},
             Pipes::CreatePipe,
             RemoteDesktop::{
@@ -24,8 +25,9 @@ use windows::{
                 CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, CreateProcessW,
                 DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
                 InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
-                PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
-                STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
+                PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+                PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess,
+                UpdateProcThreadAttribute, WaitForSingleObject,
             },
         },
     },
@@ -203,7 +205,7 @@ pub fn start(
 }
 
 /// The end to read from, and the end to write to.
-fn pipe() -> Result<(OwnedHandle, OwnedHandle), WinError> {
+pub(crate) fn pipe() -> Result<(OwnedHandle, OwnedHandle), WinError> {
     let (mut from, mut to) = (HANDLE::default(), HANDLE::default());
     // SAFETY: both handles are owned right away.
     unsafe {
@@ -213,30 +215,48 @@ fn pipe() -> Result<(OwnedHandle, OwnedHandle), WinError> {
     }
 }
 
-/// The list of handles that a new program gets.
-struct Attributes<'a> {
+/// Something special that a new program gets.
+pub(crate) struct Attributes<'a> {
     buffer: Vec<usize>,
-    _handles: &'a [HANDLE],
+    _handles: PhantomData<&'a [HANDLE]>,
 }
 
 impl<'a> Attributes<'a> {
+    /// It may use these handles, and no others.
     fn passing_on(handles: &'a [HANDLE]) -> Result<Self, WinError> {
+        let which = PROC_THREAD_ATTRIBUTE_HANDLE_LIST;
+        // SAFETY: the handles outlive the list.
+        unsafe { Self::with(which, handles.as_ptr().cast(), size_of_val(handles)) }
+    }
+
+    /// It reads and writes there.
+    pub(crate) fn in_console(console: HPCON) -> Result<Self, WinError> {
+        let which = PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE;
+        // SAFETY: here the value itself takes the place of a pointer to it.
+        unsafe { Self::with(which, console.0 as *const c_void, size_of::<HPCON>()) }
+    }
+
+    /// # Safety
+    ///
+    /// Unless `which` wants something else, `value` points to this many bytes, and they
+    /// stay there for as long as the list is used.
+    unsafe fn with(which: u32, value: *const c_void, length: usize) -> Result<Self, WinError> {
         let mut size = 0;
         // SAFETY: the first call only asks for the size, and the buffer made from
-        // it stays in place for as long as the list is used. `handles` outlives
-        // it too.
+        // it stays in place for as long as the list is used. The caller sees to the
+        // value.
         unsafe {
             let _ = InitializeProcThreadAttributeList(None, 1, None, &mut size);
             let buffer = vec![0usize; size.div_ceil(size_of::<usize>())];
-            let attributes = Self { buffer, _handles: handles };
+            let attributes = Self { buffer, _handles: PhantomData };
             InitializeProcThreadAttributeList(Some(attributes.list()), 1, None, &mut size)
                 .doing("preparing to start a program")?;
             UpdateProcThreadAttribute(
                 attributes.list(),
                 0,
-                PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
-                Some(handles.as_ptr().cast()),
-                size_of_val(handles),
+                which as usize,
+                Some(value),
+                length,
                 None,
                 None,
             )
@@ -245,7 +265,7 @@ impl<'a> Attributes<'a> {
         }
     }
 
-    fn list(&self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
+    pub(crate) fn list(&self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
         LPPROC_THREAD_ATTRIBUTE_LIST(self.buffer.as_ptr().cast_mut().cast())
     }
 }
@@ -258,7 +278,7 @@ impl Drop for Attributes<'_> {
 }
 
 /// Puts arguments on one line, so that the program reads back the same ones.
-fn command_line(program: &OsStr, arguments: &[&str]) -> Vec<u16> {
+pub(crate) fn command_line(program: &OsStr, arguments: &[&str]) -> Vec<u16> {
     let mut line = format!("\"{}\"", program.to_string_lossy());
     for argument in arguments {
         line.push(' ');
