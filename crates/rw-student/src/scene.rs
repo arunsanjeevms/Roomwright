@@ -102,6 +102,31 @@ pub enum Deed {
     Closing(String),
     SetVolume(u8),
     ShowedDesktop,
+    /// Files have arrived in this folder.
+    Received {
+        /// The first of them, by the name that it has here.
+        name: String,
+        count: usize,
+        folder: String,
+        opened: bool,
+    },
+    /// Looked for files whose names have this in them, or for all if it's empty.
+    LookedFor {
+        what: String,
+        folder: String,
+    },
+    /// Copied files from this folder to the teacher's PC.
+    Collected {
+        name: String,
+        count: usize,
+        folder: String,
+    },
+    /// Put files from this folder into the Recycle Bin.
+    Deleted {
+        name: String,
+        count: usize,
+        folder: String,
+    },
 }
 
 impl Deed {
