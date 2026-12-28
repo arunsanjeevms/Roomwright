@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     io,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, Weak,
@@ -13,11 +13,11 @@ use std::{
 use jiff::{Timestamp, ToSpan};
 use rw_link::{Backoff, EnrolmentFile, Identity, LinkError};
 use rw_proto::{
-    Answer, Capabilities, Command, HelpCommand, Hold, InputEvent, Letter, LookCommand, MediaPacket,
-    MessageId, PublicKey, Refusal, Reply, Role, ShareCommand, ShareEvent, StreamId, StudentStatus,
-    TalkCommand, WallOptions,
+    Answer, Capabilities, Command, HardwareAddress, HelpCommand, Hold, InputEvent, Letter,
+    LookCommand, MediaPacket, MessageId, PowerState, PublicKey, Refusal, Reply, Role, RunCommand,
+    ShareCommand, ShareEvent, StreamId, StudentStatus, TalkCommand, WallOptions,
 };
-use rw_store::{ActionWriter, LoggedAction, SettingsFile, StoreError};
+use rw_store::{ActionRecord, ActionWriter, LoggedAction, Outcome, SettingsFile, StoreError};
 use tokio::{
     net::{TcpListener, TcpStream},
     runtime::Handle,
@@ -30,6 +30,7 @@ use crate::{
     ConsoleSettings, Enrolment, KnownPc, Seat, ShareLook, ShareSource, Sharing,
     session::{self, Session},
     share::Show,
+    wake,
 };
 
 const DIAL_LIMIT: Duration = Duration::from_secs(5);
@@ -124,6 +125,11 @@ pub enum ConsoleEvent {
         action: &'static str,
         reason: String,
     },
+    /// A countdown started on this PC, was called off, or came to nothing.
+    Power {
+        pc: PublicKey,
+        state: PowerState,
+    },
     /// Someone joined or left the shared screen, or it ended.
     /// [`ConsoleHandle::sharing`] says how things stand.
     ShareChanged,
@@ -177,6 +183,8 @@ pub(crate) struct Shared {
     /// so it is asked for again as well.
     holds: Mutex<HashMap<PublicKey, Hold>>,
     letters: Mutex<HashMap<PublicKey, Letters>>,
+    /// How loud each PC may be at most.
+    limits: Mutex<HashMap<PublicKey, u8>>,
     /// The screen that is on show. There is only one at a time.
     share: Mutex<Option<Show>>,
     next_share: AtomicU32,
@@ -242,6 +250,16 @@ impl Shared {
             self.send(pc, &Command::Talk(TalkCommand::Send(letter.clone())));
         }
         drop(letters);
+    }
+
+    /// The same for how loud it may be.
+    pub(crate) fn ask_for_limit(self: &Arc<Self>, pc: &PublicKey, release: bool) {
+        let limits = lock(&self.limits);
+        let loudest = limits.get(pc).copied();
+        if loudest.is_some() || release {
+            self.send(pc, &Command::Run(RunCommand::LimitVolume(loudest)));
+        }
+        drop(limits);
     }
 
     /// The same for the screen on show, whether this PC watches it or it is its own.
@@ -450,12 +468,16 @@ impl Shared {
         key: PublicKey,
         name: &str,
         address: Option<String>,
+        cards: &[HardwareAddress],
     ) -> Result<(), StoreError> {
         let changed = self.change(|settings| match settings.pc_mut(&key) {
             Some(pc) => {
                 let before = pc.clone();
                 name.clone_into(&mut pc.name);
                 pc.address = address.clone().or(pc.address.take());
+                if !cards.is_empty() {
+                    pc.cards = cards.to_vec();
+                }
                 *pc != before
             }
             None => {
@@ -466,6 +488,7 @@ impl Shared {
                     address: address.clone(),
                     group: Vec::new(),
                     place: None,
+                    cards: cards.to_vec(),
                 });
                 true
             }
@@ -541,6 +564,7 @@ impl Console {
             walls: Mutex::default(),
             holds: Mutex::default(),
             letters: Mutex::default(),
+            limits: Mutex::default(),
             share: Mutex::default(),
             next_share: AtomicU32::new(FIRST_SHARE),
             dialling: Mutex::default(),
@@ -736,6 +760,7 @@ impl ConsoleHandle {
         lock(&self.shared.walls).remove(pc);
         lock(&self.shared.holds).remove(pc);
         lock(&self.shared.letters).remove(pc);
+        lock(&self.shared.limits).remove(pc);
         if let Some(show) = &*lock(&self.shared.share) {
             show.audience.remove(pc);
         }
@@ -781,6 +806,60 @@ impl ConsoleHandle {
 
     pub fn hold(&self, pc: &PublicKey) -> Hold {
         lock(&self.shared.holds).get(pc).cloned().unwrap_or_default()
+    }
+
+    /// Keeps a PC's sound at or below this many percent, now and after any
+    /// reconnection. `None` lets go of it.
+    pub fn set_loudest(&self, pc: &PublicKey, loudest: Option<u8>) {
+        match loudest {
+            Some(loudest) => lock(&self.shared.limits).insert(*pc, loudest),
+            None => lock(&self.shared.limits).remove(pc),
+        };
+        self.shared.ask_for_limit(pc, true);
+    }
+
+    pub fn loudest(&self, pc: &PublicKey) -> Option<u8> {
+        lock(&self.shared.limits).get(pc).copied()
+    }
+
+    /// Wakes PCs that are switched off or asleep. `nearby` are the broadcast
+    /// addresses of the networks this PC is in. Returns the PCs that can't be woken,
+    /// and why. For the others only time will tell: they connect when they are up.
+    pub async fn wake(&self, pcs: &[PublicKey], nearby: &[IpAddr]) -> Vec<(PublicKey, String)> {
+        let calls = pcs.iter().map(|key| {
+            let (shared, key, nearby) = (Arc::clone(&self.shared), *key, nearby.to_vec());
+            self.shared.runtime.spawn(async move {
+                let pc = shared.settings().pc(&key).cloned();
+                let (name, result) = match pc {
+                    None => return (key, Ok(())),
+                    Some(pc) if pc.cards.is_empty() => {
+                        let reason = "it has to be connected once before it can be woken";
+                        (pc.name, Err(reason.to_owned()))
+                    }
+                    Some(pc) => {
+                        let sent = wake::wake(&pc.cards, pc.address.as_deref(), &nearby).await;
+                        (pc.name, sent.map_err(|error| error.to_string()))
+                    }
+                };
+                let outcome = result.clone().map_or_else(Outcome::Refused, |()| Outcome::Done);
+                let record = ActionRecord {
+                    actor: shared.settings().display_name.clone(),
+                    target: name,
+                    action: "run.wake".into(),
+                    detail: String::new(),
+                    outcome,
+                };
+                shared.log.write(Timestamp::now(), record);
+                (key, result)
+            })
+        });
+        let mut failed = Vec::new();
+        for call in calls.collect::<Vec<_>>() {
+            if let Ok((key, Err(reason))) = call.await {
+                failed.push((key, reason));
+            }
+        }
+        failed
     }
 
     /// Shows a message or question at a PC, like any request. One that stays open
@@ -982,7 +1061,7 @@ mod tests {
             Console::start(config, identity, Arc::new(|_, _, _| ())).await.unwrap();
         let shared = Arc::clone(&console.shared);
         let key = PublicKey([1; 32]);
-        shared.remember(key, "LAB-01", Some("127.0.0.1:9".into())).unwrap();
+        shared.remember(key, "LAB-01", Some("127.0.0.1:9".into()), &[]).unwrap();
 
         shared.keep_dialling(key);
         assert_eq!(lock(&shared.dialling).len(), 1);
