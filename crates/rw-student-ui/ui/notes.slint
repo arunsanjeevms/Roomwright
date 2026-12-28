@@ -5,7 +5,16 @@ import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
 import { Words, Fine, Glyph } from "@rw/controls.slint";
 
-export enum NoteKind { opened, closed, sound, desktop }
+export enum NoteKind {
+    opened,
+    closed,
+    sound,
+    desktop,
+    received,
+    search,
+    collected,
+    deleted,
+}
 
 export struct NoteRow { kind: NoteKind, text: string }
 
@@ -105,7 +114,11 @@ export component NotesWindow inherits Window {
                 Glyph {
                     source: note.kind == NoteKind.opened ? Icons.open
                         : note.kind == NoteKind.closed ? Icons.close
-                        : note.kind == NoteKind.sound ? Icons.sound : Icons.desktop;
+                        : note.kind == NoteKind.sound ? Icons.sound
+                        : note.kind == NoteKind.received ? Icons.files
+                        : note.kind == NoteKind.search ? Icons.search
+                        : note.kind == NoteKind.collected ? Icons.collect
+                        : note.kind == NoteKind.deleted ? Icons.remove : Icons.desktop;
                     colorize: Theme.blue;
                 }
                 Words { horizontal-stretch: 1; text: note.text; wrap: word-wrap; }
