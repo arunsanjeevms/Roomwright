@@ -202,12 +202,13 @@ mod tests {
                 fs::create_dir(&path).unwrap();
                 path
             };
+            let name = root.path().file_name().unwrap().display();
             let places = Places {
                 folder: root.path().join("Programs").join("Roomwright"),
                 start_menu: folder("Start"),
                 desktop: folder("Desktop"),
-                list: format!(r"Software\Roomwright tests\{}", root.path().display())
-                    .replace([':', '/'], "_"),
+                // One key, so that nothing is left of it afterwards.
+                list: format!(r"Software\Roomwright tests {name}"),
             };
             Self { root, places }
         }
