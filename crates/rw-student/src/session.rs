@@ -1,12 +1,16 @@
 //! One console's connection to this PC, from first message to last.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use jiff::Timestamp;
 use rw_link::{CloseReason, LinkOptions, LinkSender, Secured};
 use rw_proto::{
-    Capabilities, Command, Hello, LookCommand, MediaPacket, Refusal, Reply, SealedCommand,
-    StudentEvent, ToConsole, ToStudent, agree_version, decode, encode, frame::Channel,
+    Capabilities, Command, Hello, LogFilter, MediaPacket, PowerState, Refusal, Reply, RunCommand,
+    SealedCommand, StudentEvent, ToConsole, ToStudent, agree_version, decode, encode,
+    frame::Channel,
 };
 use rw_store::{ActionRecord, Outcome};
 use tokio::{net::TcpStream, time::timeout};
@@ -48,6 +52,7 @@ pub(crate) async fn serve(
     let mut hello = Hello::new(shared.name.clone(), shared.capabilities());
     hello.enrolment_proof =
         console.token.as_ref().map(|t| t.prove(secured.binding(), &shared.identity.public()));
+    hello.cards = shared.caretaker.cards().await;
 
     let (sender, mut receiver) = rw_link::start(secured, LinkOptions::default());
     if send(&sender, &ToConsole::Hello(hello)).await.is_err() {
@@ -72,19 +77,28 @@ pub(crate) async fn serve(
     tracing::info!(console = %viewer.name, role = viewer.role.label(), "console connected");
     shared.desk.attach(session, viewer.clone(), Arc::new(NetworkPort(sender.clone()))).await;
 
-    let mut wall_logged = false;
+    let mut filter = LogFilter::default();
     let mut status = shared.desk.status();
     status.mark_changed();
+    let mut departure = shared.caretaker.departure();
+    let is_leaving = matches!(departure.borrow_and_update().state(), PowerState::Leaving { .. });
+    if is_leaving {
+        departure.mark_changed();
+    }
     loop {
         tokio::select! {
             message = receiver.recv() => match message {
                 Some((_, bytes)) => {
-                    receive(&shared, session, &viewer, &sender, &bytes, &mut wall_logged).await;
+                    receive(&shared, session, &viewer, &sender, &bytes, &mut filter).await;
                 }
                 None => break,
             },
             Ok(()) = status.changed() => {
                 let event = StudentEvent::Status(status.borrow_and_update().clone());
+                let _ = send(&sender, &ToConsole::Event(event)).await;
+            }
+            Ok(()) = departure.changed() => {
+                let event = StudentEvent::Power(departure.borrow_and_update().state());
                 let _ = send(&sender, &ToConsole::Event(event)).await;
             }
         }
@@ -102,7 +116,7 @@ async fn receive(
     viewer: &Viewer,
     sender: &LinkSender,
     bytes: &[u8],
-    wall_logged: &mut bool,
+    filter: &mut LogFilter,
 ) {
     match decode(bytes) {
         Ok(ToStudent::Ping(number)) => {
@@ -112,7 +126,7 @@ async fn receive(
             // Commands start in the order they came, or a "stop" could overtake
             // its "start". Only waiting for the result happens on the side, so a
             // slow command can't hold up the rest.
-            let started = start(shared, session, viewer, &command, wall_logged).await;
+            let started = start(shared, session, viewer, &command, filter).await;
             let (shared, viewer, sender) = (Arc::clone(shared), viewer.clone(), sender.clone());
             tokio::spawn(async move {
                 let result = started.finish(&shared, &viewer).await;
@@ -140,21 +154,26 @@ async fn start(
     session: SessionId,
     viewer: &Viewer,
     command: &SealedCommand,
-    wall_logged: &mut bool,
+    filter: &mut LogFilter,
 ) -> Started {
     let Ok(command) = command.open() else {
         return Started { action: None, result: Err(Refusal::Unsupported) };
     };
-    // Scrolling changes the wall all the time. Once per connection says it.
-    let is_wall = matches!(command, Command::Look(LookCommand::WatchWall(_)));
-    let repeated = is_wall && std::mem::replace(wall_logged, true);
-    let action = (!repeated && !command.is_routine()).then(|| command.audit_name());
+    let action = filter.wants(&command, Instant::now()).then(|| command.audit_name());
     let needed = command.required_role();
-    let result = if viewer.role.allows(needed) {
-        shared.desk.start_command(session, command).await
-    } else {
-        Err(Refusal::NeedsRole(needed))
+    let for_all = match command {
+        _ if !viewer.role.allows(needed) => {
+            return Started { action, result: Err(Refusal::NeedsRole(needed)) };
+        }
+        // These are about the PC and not about whoever sits there.
+        Command::Run(RunCommand::Power(power)) => Some(power),
+        Command::Run(RunCommand::StayOn) => None,
+        command => {
+            let result = shared.desk.start_command(session, command).await;
+            return Started { action, result };
+        }
     };
+    let result = shared.caretaker.start_command(session, viewer.name.clone(), for_all).await;
     Started { action, result }
 }
 
@@ -195,7 +214,7 @@ impl Shared {
         Capabilities { dry_run: self.dry_run, ..self.media }
     }
 
-    fn record(&self, record: ActionRecord) {
+    pub(crate) fn record(&self, record: ActionRecord) {
         self.log.write(Timestamp::now(), record);
     }
 }
