@@ -1,15 +1,15 @@
 //! Shows a [`Scene`] in the student's windows and passes on what they do there.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
     rc::{Rc, Weak},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
-use rw_proto::{Answer, LetterKind, MessageId, StreamId};
-use rw_student::{Leaving, News, Received, Scene, StudentAction};
+use rw_proto::{Answer, LetterKind, MessageId, PowerAction, StreamId};
+use rw_student::{Deed, News, Password, Received, Refused, Scene, StudentAction, TimeLeft};
 use slint::{
     CloseRequestResponse, ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer,
     SharedString, VecModel,
@@ -18,20 +18,26 @@ use slint::{
 use crate::{
     shared::{SharedView, View},
     ui::{
-        BannerWindow, EyesUpWindow, LatelyRow, LetterWindow, NoteRow, NotesWindow, PanelWindow,
-        ShareWindow,
+        BannerWindow, EyesUpWindow, LatelyRow, LetterWindow, MoreTimeWindow, NoteRow, NotesWindow,
+        PanelWindow, ShareWindow,
     },
     words,
 };
 
-/// How long a note about what has just been done stays in the corner.
+/// How long a note about what has just been done stays in the corner, and one that
+/// takes longer to read or asks for something.
 const NOTE_TIME: SignedDuration = SignedDuration::from_secs(8);
+const LONG_NOTE_TIME: SignedDuration = SignedDuration::from_secs(20);
 /// How many of them have room there.
 const MOST_NOTES: usize = 3;
 /// How much the panel remembers.
 const MOST_NEWS: usize = 12;
 /// When a countdown turns red.
 const URGENT: i64 = 10;
+/// From so many minutes on, the time left for today stands in the corner.
+const TIME_IS_SHORT: u32 = 5;
+/// How many more minutes a teacher can give at once.
+const AMOUNTS: [u16; 5] = [5, 10, 15, 30, 60];
 
 #[derive(Default)]
 struct Newest {
@@ -95,6 +101,9 @@ pub trait Surroundings {
     fn raise_shared(&self, window: &ShareWindow) -> bool;
     /// Brings a message in front of a shared screen, wherever it is.
     fn raise_letter(&self, window: &LetterWindow);
+    /// Gives a window the keyboard, because somebody has just asked for it. False if
+    /// Windows doesn't know it yet, right after it has been opened.
+    fn hand_over(&self, window: &MoreTimeWindow) -> bool;
     /// Keeps a picture for the student and says in which folder.
     fn save_picture(
         &self,
@@ -119,6 +128,9 @@ impl Surroundings for OnlyDrawn {
         true
     }
     fn raise_letter(&self, _window: &LetterWindow) {}
+    fn hand_over(&self, _window: &MoreTimeWindow) -> bool {
+        true
+    }
     fn save_picture(
         &self,
         _name: &str,
@@ -141,6 +153,7 @@ pub struct StudentWindows {
     notes: NotesWindow,
     panel: PanelWindow,
     letter: LetterWindow,
+    more_time: MoreTimeWindow,
     shared: Rc<SharedView>,
     covers: RefCell<Vec<EyesUpWindow>>,
     /// The message on show and what is ticked in it.
@@ -151,13 +164,49 @@ pub struct StudentWindows {
     /// What was done here lately, the newest first.
     lately: RefCell<VecDeque<Told>>,
     /// How long the countdown was when it appeared here.
-    countdown: RefCell<Option<(Leaving, SignedDuration)>>,
+    countdown: RefCell<Option<(PowerAction, Timestamp, SignedDuration)>>,
+    /// The student doesn't want to see how much time is left.
+    time_hidden: Cell<bool>,
+    /// The window for more time is new and wants the keyboard.
+    is_asking: Cell<bool>,
+    /// The last try to get more time that came to nothing.
+    refused: RefCell<Option<Refused>>,
     zone: TimeZone,
 }
 
 struct Told {
     at: Timestamp,
+    /// How long it stays in the corner.
+    until: Timestamp,
     note: NoteRow,
+}
+
+/// What is about to happen to this PC, whether a teacher wants it or the time for
+/// today is up.
+struct Countdown {
+    action: PowerAction,
+    at: Timestamp,
+    headline: &'static str,
+    advice: String,
+    can_extend: bool,
+}
+
+impl Countdown {
+    /// The one that ends first.
+    fn of(scene: &Scene) -> Option<Self> {
+        let by_teacher = scene.leaving.as_ref().map(|leaving| {
+            let (headline, advice) = words::leaving(leaving.action, &leaving.from);
+            let (action, at) = (leaving.action, leaving.at);
+            Self { action, at, headline, advice, can_extend: false }
+        });
+        let by_limit = scene.time.as_ref().and_then(|time| {
+            let ending = time.ending.as_ref()?;
+            let (headline, advice) = words::time_is_up(ending.action);
+            let (action, at, can_extend) = (ending.action, ending.at, time.can_extend);
+            Some(Self { action, at, headline, advice, can_extend })
+        });
+        by_teacher.into_iter().chain(by_limit).min_by_key(|countdown| countdown.at)
+    }
 }
 
 struct Draft {
@@ -182,6 +231,7 @@ impl StudentWindows {
             notes: NotesWindow::new()?,
             panel: PanelWindow::new()?,
             letter: LetterWindow::new()?,
+            more_time: MoreTimeWindow::new()?,
             shared: Rc::new(SharedView::new()?),
             covers: RefCell::default(),
             reading: RefCell::default(),
@@ -189,11 +239,17 @@ impl StudentWindows {
             drafts: RefCell::default(),
             lately: RefCell::default(),
             countdown: RefCell::default(),
+            time_hidden: Cell::default(),
+            is_asking: Cell::default(),
+            refused: RefCell::default(),
             zone: TimeZone::system(),
         });
         windows.panel.set_pc_name(pc_name.into());
         windows.panel.set_version(env!("CARGO_PKG_VERSION").into());
         windows.letter.set_picked(ModelRc::from(Rc::clone(&windows.picked)));
+        let amounts = AMOUNTS.iter().map(|minutes| format!("{minutes} min").into());
+        windows.more_time.set_amounts(list(amounts.collect()));
+        windows.more_time.set_amount(2);
         windows.connect();
         windows.draw(&Scene::default());
         Ok(windows)
@@ -239,6 +295,19 @@ impl StudentWindows {
             close();
             CloseRequestResponse::KeepWindowShown
         });
+        self.panel.on_more_time(with(Self::ask_for_time));
+        self.notes.on_more_time(with(Self::ask_for_time));
+        self.notes.on_hide_time(with(|windows| {
+            windows.time_hidden.set(true);
+            windows.tick();
+        }));
+        self.more_time.on_give(with(Self::give_time));
+        self.more_time.on_dismiss(with(Self::stop_asking));
+        let stop = with(Self::stop_asking);
+        self.more_time.window().on_close_requested(move || {
+            stop();
+            CloseRequestResponse::KeepWindowShown
+        });
         let act = Rc::clone(&self.act);
         self.shared.connect(
             move |action| act(action),
@@ -278,11 +347,20 @@ impl StudentWindows {
         if news.is_empty() {
             return;
         }
+        if news.iter().any(|news| matches!(news.deed, Deed::GaveTime(_))) {
+            self.stop_asking();
+        }
         let at = Timestamp::now();
         let mut lately = self.lately.borrow_mut();
         for news in &news {
             let (kind, text) = words::news(news);
-            lately.push_front(Told { at, note: NoteRow { kind, text: text.into() } });
+            let time = if words::takes_longer(&news.deed) { LONG_NOTE_TIME } else { NOTE_TIME };
+            let told = Told { at, until: at + time, note: NoteRow { kind, text: text.into() } };
+            // Somebody who tries the same thing again and again needn't read it as often.
+            if lately.front().is_some_and(|last| last.note == told.note) {
+                lately.pop_front();
+            }
+            lately.push_front(told);
         }
         lately.truncate(MOST_NEWS);
         let rows = lately.iter().map(|told| {
@@ -300,7 +378,7 @@ impl StudentWindows {
 
     /// Shows what is right at another time than now.
     pub fn tick_at(&self, now: Timestamp) {
-        match self.draw_notes(self.scene.borrow().leaving.as_ref(), now) {
+        match self.draw_notes(&self.scene.borrow(), now) {
             Ok(false) => {}
             Ok(true) => self.has_drawn(),
             Err(error) => tracing::error!(%error, "a note could not be shown"),
@@ -333,6 +411,9 @@ impl StudentWindows {
         if self.notes.window().is_visible() {
             self.around.notes(&self.notes);
         }
+        if self.is_asking.get() && self.around.hand_over(&self.more_time) {
+            self.is_asking.set(false);
+        }
     }
 
     pub fn raise_hand(&self, up: bool) {
@@ -344,7 +425,7 @@ impl StudentWindows {
     }
 
     pub fn summary(&self) -> String {
-        words::summary(&self.scene.borrow().watching)
+        words::summary(&self.scene.borrow())
     }
 
     pub fn panel(&self) -> &PanelWindow {
@@ -361,6 +442,10 @@ impl StudentWindows {
 
     pub fn letter(&self) -> &LetterWindow {
         &self.letter
+    }
+
+    pub fn more_time(&self) -> &MoreTimeWindow {
+        &self.more_time
     }
 
     pub fn shared(&self) -> &ShareWindow {
@@ -398,33 +483,117 @@ impl StudentWindows {
         }
         let limits = scene.sound.iter().map(|limit| words::sound(limit).into());
         self.panel.set_limits(list(limits.collect()));
-        self.draw_notes(scene.leaving.as_ref(), Timestamp::now())?;
+        self.draw_rules(scene);
+        self.draw_notes(scene, Timestamp::now())?;
         Ok(())
     }
 
-    /// Shows how much is left of a countdown, and what was done here a moment ago.
-    /// Returns whether the window now needs another place.
-    fn draw_notes(
-        &self,
-        leaving: Option<&Leaving>,
-        now: Timestamp,
-    ) -> Result<bool, slint::PlatformError> {
+    fn draw_rules(&self, scene: &Scene) {
+        let panel = &self.panel;
+        let now = Timestamp::now();
+        let rules = scene.rules.as_ref();
+        let (name, note) =
+            rules.map(|rules| words::rules(rules, now, &self.zone)).unwrap_or_default();
+        panel.set_rules(name.into());
+        panel.set_rules_note(note.into());
+        let lines = rules.iter().flat_map(|rules| &rules.lines).map(SharedString::from);
+        panel.set_rule_lines(list(lines.collect()));
+
+        let time = scene.time.as_ref();
+        panel.set_time_left(time.map(words::time_left).unwrap_or_default().into());
+        let can_extend = time.is_some_and(|time| time.can_extend);
+        panel.set_can_extend(can_extend);
+        if !can_extend {
+            self.stop_asking();
+        }
+        let refused = time.and_then(|time| time.refused.clone());
+        let before = self.refused.replace(refused.clone());
+        if let Some(refused) = refused.filter(|refused| Some(refused) != before.as_ref())
+            && self.more_time.get_busy()
+        {
+            self.more_time.set_busy(false);
+            self.more_time.set_problem(refused.reason.into());
+            self.more_time.invoke_start_typing();
+        }
+    }
+
+    /// Opens the window where a teacher who is here can give more time.
+    fn ask_for_time(&self) {
+        let window = &self.more_time;
+        window.set_password(SharedString::new());
+        window.set_problem(SharedString::new());
+        window.set_busy(false);
+        if let Err(error) = window.show() {
+            tracing::error!(%error, "the window for more time could not be shown");
+            return;
+        }
+        window.invoke_start_typing();
+        self.is_asking.set(true);
+        self.has_drawn();
+    }
+
+    fn give_time(&self) {
+        let window = &self.more_time;
+        let password = window.get_password();
+        if password.is_empty() || window.get_busy() {
+            return;
+        }
+        // Nobody who comes here afterwards should find it.
+        window.set_password(SharedString::new());
+        window.set_problem(SharedString::new());
+        window.set_busy(true);
+        let amount = usize::try_from(window.get_amount()).unwrap_or(0);
+        let minutes = AMOUNTS[amount.min(AMOUNTS.len() - 1)];
+        let password = Password(password.into());
+        (self.act)(StudentAction::MoreTime { password, minutes });
+    }
+
+    fn stop_asking(&self) {
+        self.is_asking.set(false);
+        self.more_time.set_password(SharedString::new());
+        if let Err(error) = self.more_time.hide() {
+            tracing::error!(%error, "the window for more time could not be closed");
+        }
+    }
+
+    /// What is left for today, if it is so little that the student should keep an eye
+    /// on it.
+    fn short_time<'a>(&self, scene: &'a Scene) -> Option<&'a TimeLeft> {
+        let is_short = |time: &&TimeLeft| time.ending.is_none() && time.minutes <= TIME_IS_SHORT;
+        let time = scene.time.as_ref().filter(is_short);
+        if time.is_none() {
+            self.time_hidden.set(false);
+        }
+        time.filter(|_| !self.time_hidden.get())
+    }
+
+    /// Shows how much is left of a countdown and of today's time, and what was done
+    /// here a moment ago. Returns whether the window now needs another place.
+    fn draw_notes(&self, scene: &Scene, now: Timestamp) -> Result<bool, slint::PlatformError> {
         let window = &self.notes;
-        let was_leaving = !window.get_leaving().is_empty();
-        match leaving {
-            Some(leaving) => {
-                let left = leaving.at.duration_since(now).max(SignedDuration::ZERO);
+        let parts = || {
+            let is_leaving = !window.get_leaving().is_empty();
+            (is_leaving, !window.get_time_left().is_empty(), window.get_can_extend())
+        };
+        let before = parts();
+        let short = self.short_time(scene);
+        window.set_time_left(short.map(words::time_left).unwrap_or_default().into());
+        let countdown = Countdown::of(scene);
+        window.set_can_extend(match &countdown {
+            Some(countdown) => countdown.can_extend,
+            None => short.is_some_and(|time| time.can_extend),
+        });
+        match countdown {
+            Some(Countdown { action, at, headline, advice, .. }) => {
+                let left = at.duration_since(now).max(SignedDuration::ZERO);
                 let mut countdown = self.countdown.borrow_mut();
-                let is_known = countdown.as_ref().is_some_and(|(known, _)| known == leaving);
-                if !is_known {
-                    *countdown = Some((leaving.clone(), left));
-                }
-                let whole = countdown.as_ref().map_or(left, |(_, whole)| *whole);
+                let known = countdown.as_ref().filter(|known| (known.0, known.1) == (action, at));
+                let whole = known.map_or(left, |(_, _, whole)| *whole);
+                *countdown = Some((action, at, whole));
                 // A second that has begun counts, or the last one would show as 0:00.
                 let seconds = left.as_millis().div_euclid(1000) as i64
                     + i64::from(left.as_millis() % 1000 > 0);
-                let (headline, advice) = words::leaving(leaving.action, &leaving.from);
-                let is_ending = seconds == 0 && leaving.action.ends_programs();
+                let is_ending = seconds == 0 && action.ends_programs();
                 window.set_leaving(headline.into());
                 window.set_advice(if is_ending {
                     words::WINDING_DOWN.into()
@@ -445,19 +614,19 @@ impl StudentWindows {
         }
 
         let lately = self.lately.borrow();
-        let is_new = |told: &&Told| now.duration_since(told.at) < NOTE_TIME;
         let mut notes: Vec<NoteRow> = lately
             .iter()
-            .take_while(is_new)
+            .filter(|told| now < told.until)
             .take(MOST_NOTES)
             .map(|told| told.note.clone())
             .collect();
         // The newest one stands at the bottom, where the eye comes from.
         notes.reverse();
-        let before: Vec<NoteRow> = window.get_notes().iter().collect();
-        let has_changed = notes != before || was_leaving != leaving.is_some();
-        let is_needed = leaving.is_some() || !notes.is_empty();
-        if notes != before {
+        let has_new_notes = !window.get_notes().iter().eq(notes.iter().cloned());
+        let has_changed = has_new_notes || parts() != before;
+        let (is_leaving, is_short, _) = parts();
+        let is_needed = is_leaving || is_short || !notes.is_empty();
+        if has_new_notes {
             window.set_notes(list(notes));
         }
         if !is_needed {
