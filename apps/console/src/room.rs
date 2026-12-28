@@ -102,6 +102,8 @@ struct Desk {
     hand: Option<Timestamp>,
     has_picture: bool,
     power: PcPower,
+    /// How far files are on their way to or from it, if any are.
+    moving: Option<f32>,
 }
 
 impl Desk {
@@ -189,11 +191,23 @@ impl Room {
                     hand: None,
                     has_picture: false,
                     power: PcPower::default(),
+                    moving: None,
                 },
             };
             self.desks.push(desk);
         }
         self.refilter();
+    }
+
+    /// Takes in how far files are on their way. Returns whether the board changed.
+    pub fn set_moving(&mut self, moving: HashMap<PublicKey, f32>) -> bool {
+        let mut has_changed = false;
+        for desk in &mut self.desks {
+            let now = moving.get(&desk.pc.key).copied();
+            has_changed |= desk.moving != now;
+            desk.moving = now;
+        }
+        has_changed
     }
 
     /// Takes in something that happened. Returns whether the board changed.
@@ -234,6 +248,7 @@ impl Room {
             | ConsoleEvent::Answered { .. }
             | ConsoleEvent::Failed { .. }
             | ConsoleEvent::ShareChanged
+            | ConsoleEvent::TransferChanged
             | ConsoleEvent::SharedInput { .. }
             | ConsoleEvent::Refused { .. }
             | ConsoleEvent::NotListening { .. } => return false,
@@ -697,6 +712,7 @@ impl Room {
                         Some((_, seconds)) => leaving::countdown(seconds).into(),
                         None => Default::default(),
                     },
+                    moving: desk.moving.unwrap_or(-1.0),
                 }
             })
             .collect()
