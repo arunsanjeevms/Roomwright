@@ -1,9 +1,12 @@
 //! What the student is shown, as one value. The windows only have to draw it.
 
+use std::fmt;
+
 use jiff::Timestamp;
+use rw_policy::{apps::AppPolicy, sites::SitePolicy};
 use rw_proto::{
-    Answer, InputEvent, Letter, MessageId, PowerAction, PublicKey, Reply, Role, RunCommand,
-    ShareOptions,
+    Answer, Blocked, InputEvent, Letter, MessageId, PowerAction, PublicKey, Reply, Role,
+    RunCommand, ShareOptions,
 };
 use serde::{Deserialize, Serialize};
 
@@ -74,6 +77,61 @@ pub struct SoundLimit {
     pub loudest: u8,
 }
 
+/// Rules that apply here, in the student's words.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RulesShown {
+    pub from: String,
+    pub name: String,
+    pub lines: Vec<String>,
+    /// When they go away by themselves, in seconds since 1970.
+    pub until: Option<i64>,
+}
+
+/// Rules as far as they concern whoever is signed in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RulesHere {
+    pub shown: RulesShown,
+    pub apps: AppPolicy,
+    pub sites: SitePolicy,
+    /// How loud the sound may be at most, in percent.
+    pub loudest: Option<u8>,
+}
+
+/// What is left of the student's time today.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimeLeft {
+    pub minutes: u32,
+    /// The last countdown, once the time is up.
+    pub ending: Option<Ending>,
+    /// Whether a teacher can give more of it here with their password.
+    pub can_extend: bool,
+    /// What became of the last try to do so, if nothing.
+    pub refused: Option<Refused>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ending {
+    pub action: PowerAction,
+    pub at: Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refused {
+    /// Tells one try from the next, which may be refused for the same reason.
+    pub number: u32,
+    pub reason: String,
+}
+
+/// Typed by a teacher at the student's PC. It never shows up in a log.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Password(pub String);
+
+impl fmt::Debug for Password {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Password(hidden)")
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Scene {
     pub leaving: Option<Leaving>,
@@ -86,16 +144,20 @@ pub struct Scene {
     pub letters: Vec<Received>,
     pub hand_up: bool,
     pub sound: Option<SoundLimit>,
+    /// The rules that apply right now.
+    pub rules: Option<RulesShown>,
+    pub time: Option<TimeLeft>,
 }
 
-/// Something that a teacher has just done here, for the student to know.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Something that a teacher or their rules have just done here, for the student to
+/// know.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct News {
     pub from: String,
     pub deed: Deed,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Deed {
     Opened(String),
     /// By the name that people know the program by.
@@ -130,6 +192,32 @@ pub enum Deed {
         folder: String,
     },
     OpenedCommandLine,
+    /// The rules with this name apply from now on.
+    SetRules(String),
+    /// No rules apply any more.
+    LiftedRules,
+    /// Gave this many more minutes for today.
+    GaveTime(u32),
+    /// The time for today is nearly over.
+    TimeIsShort {
+        minutes: u32,
+        /// What the teacher wants to say about that.
+        text: String,
+    },
+    /// The rules don't allow this program.
+    StoppedProgram(String),
+    /// The same, but it was open before the rules came. It is closed after this many
+    /// seconds, so that there is time to save.
+    StoppingProgram {
+        name: String,
+        seconds: u32,
+    },
+    /// The rules don't allow this page.
+    LeftPage {
+        what: Blocked,
+        /// What the teacher wants to say about that.
+        text: Option<String>,
+    },
 }
 
 impl Deed {
@@ -162,4 +250,9 @@ pub enum StudentAction {
     CloseShared,
     /// Only counts while the teacher lets this student use the shared screen.
     UseShared(InputEvent),
+    /// A teacher is here and gives more time.
+    MoreTime {
+        password: Password,
+        minutes: u16,
+    },
 }
