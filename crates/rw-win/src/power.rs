@@ -1,18 +1,12 @@
 //! Switches this PC off, restarts it or sends it to sleep.
 
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-
 use windows::{
     Win32::{
         Foundation::{
-            ERROR_NOT_ALL_ASSIGNED, ERROR_NOT_READY, ERROR_SHUTDOWN_IN_PROGRESS,
-            ERROR_SHUTDOWN_USERS_LOGGED_ON, GetLastError, HANDLE, LUID, WIN32_ERROR,
+            ERROR_NOT_READY, ERROR_SHUTDOWN_IN_PROGRESS, ERROR_SHUTDOWN_USERS_LOGGED_ON,
+            WIN32_ERROR,
         },
-        Security::{
-            AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW,
-            SE_PRIVILEGE_ENABLED, SE_SHUTDOWN_NAME, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
-            TOKEN_QUERY,
-        },
+        Security::SE_SHUTDOWN_NAME,
         System::{
             Power::{
                 CallNtPowerInformation, SYSTEM_POWER_CAPABILITIES, SetSuspendState,
@@ -21,13 +15,12 @@ use windows::{
             Shutdown::{
                 InitiateSystemShutdownExW, SHTDN_REASON_FLAG_PLANNED, SHTDN_REASON_MAJOR_OTHER,
             },
-            Threading::{GetCurrentProcess, OpenProcessToken},
         },
     },
     core::PCWSTR,
 };
 
-use crate::{Doing, WinError};
+use crate::{Doing, WinError, accounts::claim};
 
 /// Every message is the end of a sentence about this PC.
 #[derive(Debug, thiserror::Error)]
@@ -106,36 +99,14 @@ pub fn rest(hibernate: bool) -> Result<(), PowerError> {
     Ok(())
 }
 
-/// Windows wants every program to say that it is about to switch the PC off.
 fn allow() -> Result<(), WinError> {
-    let mut token = HANDLE::default();
-    let mut wanted = LUID::default();
-    // SAFETY: the token is owned right away, and every pointer is to a value that
-    // outlives its call.
-    let allowed = unsafe {
-        let rights = TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY;
-        OpenProcessToken(GetCurrentProcess(), rights, &mut token)
-            .doing("asking to switch the PC off")?;
-        let token = OwnedHandle::from_raw_handle(token.0);
-        LookupPrivilegeValueW(None, SE_SHUTDOWN_NAME, &mut wanted)
-            .doing("asking to switch the PC off")?;
-        let change = TOKEN_PRIVILEGES {
-            PrivilegeCount: 1,
-            Privileges: [LUID_AND_ATTRIBUTES { Luid: wanted, Attributes: SE_PRIVILEGE_ENABLED }],
-        };
-        let token = HANDLE(token.as_raw_handle());
-        AdjustTokenPrivileges(token, false, Some(&change), 0, None, None)
-            // It also succeeds if it changed nothing, and only says so here.
-            .and_then(|()| match GetLastError() {
-                ERROR_NOT_ALL_ASSIGNED => Err(ERROR_NOT_ALL_ASSIGNED.into()),
-                _ => Ok(()),
-            })
-    };
-    allowed.doing("asking to switch the PC off")
+    claim(SE_SHUTDOWN_NAME, "asking to switch the PC off")
 }
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::Foundation::ERROR_NOT_ALL_ASSIGNED;
+
     use super::*;
 
     /// This only looks. Nothing here may switch off the PC that runs the tests.
