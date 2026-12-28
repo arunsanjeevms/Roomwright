@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     OutOfRange,
     apps::{AppPattern, AppPolicy, ListMode},
-    limits::{COUNTDOWNS, DailyLimit, LimitAction},
+    limits::{COUNTDOWNS, DailyLimit, LimitAction, time_in_words},
     schedule::WeeklySchedule,
     sites::{OnBlock, SitePolicy},
 };
@@ -234,17 +234,6 @@ fn limit_line(limit: &DailyLimit) -> String {
         LimitAction::Sleep | LimitAction::Hibernate => "it goes to sleep",
     };
     format!("You can use this PC for {} a day, then {what_happens}", time_in_words(limit.minutes))
-}
-
-/// Such as "45 minutes" or "1 hour 30 minutes".
-fn time_in_words(minutes: u32) -> String {
-    let part = |count: u32, unit: &str| match count {
-        0 => None,
-        1 => Some(format!("1 {unit}")),
-        _ => Some(format!("{count} {unit}s")),
-    };
-    let parts = [part(minutes / 60, "hour"), part(minutes % 60, "minute")];
-    parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]

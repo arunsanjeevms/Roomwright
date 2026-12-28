@@ -17,6 +17,17 @@ pub enum LimitAction {
     Hibernate,
 }
 
+/// Such as "45 minutes" or "1 hour 30 minutes". Nothing for no time at all.
+pub fn time_in_words(minutes: u32) -> String {
+    let part = |count: u32, unit: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {unit}")),
+        _ => Some(format!("{count} {unit}s")),
+    };
+    let parts = [part(minutes / 60, "hour"), part(minutes % 60, "minute")];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
+}
+
 /// How many seconds people can get to save their work.
 pub const COUNTDOWNS: RangeInclusive<u32> = 15..=300;
 
