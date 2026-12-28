@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use jiff::Timestamp;
 use rw_link::Token;
 use rw_proto::{
-    HardwareAddress, PublicKey, Role,
+    HardwareAddress, PublicKey, Role, Shell,
     files::{Afterwards, IfThere, Location},
 };
 use serde::{Deserialize, Serialize};
@@ -169,11 +169,13 @@ pub struct RunSettings {
     pub opened: Vec<OpenedThing>,
     /// How many seconds students get before their PC is switched off.
     pub countdown: u16,
+    /// Which kind of command line opens.
+    pub shell: Shell,
 }
 
 impl Default for RunSettings {
     fn default() -> Self {
-        Self { opened: Vec::new(), countdown: 60 }
+        Self { opened: Vec::new(), countdown: 60, shell: Shell::default() }
     }
 }
 
