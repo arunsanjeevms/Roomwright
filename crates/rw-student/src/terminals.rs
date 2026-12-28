@@ -1,7 +1,8 @@
 //! Command lines that a teacher has open here, from afar.
 //!
-//! Each has two threads: one passes on what the teacher types, and one what the
-//! programs write. Both end with the command line, and it ends with the connection.
+//! Each has three threads: one passes on what the teacher types, one what the
+//! programs write, and one waits until nobody wants it any more. The first two may be
+//! stuck until a program does its part, so neither can be the one that ends it.
 
 use std::{
     io,
@@ -14,7 +15,7 @@ use rw_proto::{
     TerminalSize,
 };
 
-use crate::{ConsolePort, Platform, desk::Answering};
+use crate::{ConsolePort, News, Platform, desk::Answering};
 
 /// Letters often come one by one, so what has gathered in the meantime goes along.
 type Keys = String;
@@ -68,6 +69,11 @@ impl Room {
         *lock(&self.pieces) = None;
         self.changed.notify_all();
     }
+
+    fn wait_until_closed(&self) {
+        let is_open = |pieces: &mut Option<u32>| pieces.is_some();
+        drop(self.changed.wait_while(lock(&self.pieces), is_open));
+    }
 }
 
 /// An open command line. It ends when this is dropped.
@@ -83,19 +89,20 @@ impl Drop for Terminal {
 }
 
 impl Terminal {
-    /// Opens one, which may take a moment. `ended` is called when it's gone for any
-    /// other reason than being dropped.
+    /// Opens one, which may take a moment, and tells the student about it. `ended` is
+    /// called when it's gone for any other reason than being dropped.
     pub(crate) fn open(
         platform: Arc<dyn Platform>,
         port: Arc<dyn ConsolePort>,
         (id, shell, size): (TerminalId, Shell, TerminalSize),
+        news: News,
         reply: Answering,
         ended: impl FnOnce() + Send + 'static,
     ) -> Self {
         let (wishes, coming) = mpsc::channel();
         let room =
             Arc::new(Room { pieces: Mutex::new(Some(PIECES_AHEAD)), changed: Condvar::new() });
-        let output_room = Arc::clone(&room);
+        let open = Arc::clone(&room);
         thread::spawn(move || {
             let shell = match platform.open_shell(shell, size) {
                 Ok(shell) => shell,
@@ -104,13 +111,16 @@ impl Terminal {
                     return ended();
                 }
             };
+            platform.tell(&news);
             let _ = reply.send(Ok(Reply::Done));
-            let reader = Arc::clone(&shell);
+            let (reader, writer) = (Arc::clone(&shell), Arc::clone(&shell));
+            let output_room = Arc::clone(&open);
             thread::spawn(move || {
                 pass_on_output(&*reader, &*port, id, &output_room);
                 ended();
             });
-            obey(&*shell, &coming);
+            thread::spawn(move || obey(&*writer, &coming));
+            open.wait_until_closed();
             shell.end();
         });
         Self { wishes, room }
