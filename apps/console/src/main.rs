@@ -14,6 +14,7 @@ use anyhow::{Context, bail};
 use jiff::tz::TimeZone;
 use roomwright_console::{
     app::{App, Mailbox, OpenPractice, Surroundings},
+    own_screen::{self, RealScreen},
     pictures::Pictures,
     practice::PracticeClass,
 };
@@ -98,7 +99,9 @@ fn run() -> anyhow::Result<()> {
         false => None,
     };
 
-    slint::BackendSelector::new().select()?;
+    slint::BackendSelector::new()
+        .with_winit_window_attributes_hook(own_screen::window_attributes)
+        .select()?;
     if !closing::protect_event_loop() {
         tracing::warn!("the event loop could not be protected");
     }
@@ -210,6 +213,8 @@ fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
         picture_folder: folders::pictures()?.join("Roomwright"),
         copy: Box::new(|text| clipboard::set_text(text).map_err(|error| error.to_string())),
         paste: Box::new(|| clipboard::text().map_err(|error| error.to_string())),
+        screen: Box::new(RealScreen::new(practice)),
+        plays_video: Box::new(|| h264::probe().decode),
         open_practice: (!practice).then(|| -> OpenPractice {
             Box::new(|| {
                 let program = std::env::current_exe()?;
