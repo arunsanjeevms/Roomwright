@@ -531,6 +531,18 @@ impl Shared {
             dialling.insert(key, task.abort_handle());
         }
     }
+
+    /// Stops waiting longer and longer between calls to a PC that has been away,
+    /// because it may be back soon.
+    fn call_often_again(self: &Arc<Self>, key: PublicKey) {
+        if self.sessions().contains_key(&key) {
+            return;
+        }
+        if let Some(task) = lock(&self.dialling).remove(&key) {
+            task.abort();
+        }
+        self.keep_dialling(key);
+    }
 }
 
 /// The running teacher side. Dropping it disconnects every PC.
@@ -841,6 +853,9 @@ impl ConsoleHandle {
                         (pc.name, sent.map_err(|error| error.to_string()))
                     }
                 };
+                if result.is_ok() {
+                    shared.call_often_again(key);
+                }
                 let outcome = result.clone().map_or_else(Outcome::Refused, |()| Outcome::Done);
                 let record = ActionRecord {
                     actor: shared.settings().display_name.clone(),
@@ -1065,6 +1080,12 @@ mod tests {
 
         shared.keep_dialling(key);
         assert_eq!(lock(&shared.dialling).len(), 1);
+        let first = lock(&shared.dialling)[&key].clone();
+        shared.call_often_again(key);
+        while !first.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        assert!(!lock(&shared.dialling)[&key].is_finished());
         drop(console);
         // This is what a session does right after it has announced its PC.
         shared.keep_dialling(key);
