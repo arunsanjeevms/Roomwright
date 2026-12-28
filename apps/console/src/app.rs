@@ -32,8 +32,10 @@ use tokio::{runtime::Handle, sync::mpsc::UnboundedReceiver};
 
 use crate::{
     look::Look,
+    own_screen::OwnScreen,
     pictures::{CLOSE_UP, Pictures, Signals, WALL},
     room::{Area, Filter, Metrics, Room, parse_group},
+    share::OnShow,
     talk::Talk,
     ui::{
         DeskView, FoundPc as FoundView, LogRow, LookWindow, MainWindow, NeedView, SettingsView,
@@ -141,6 +143,10 @@ pub struct Surroundings {
     pub copy: CopyText,
     /// The text that was copied last on this PC. Empty if there is none.
     pub paste: Box<dyn Fn() -> Result<String, String>>,
+    /// What the class sees when the teacher shows their own screen.
+    pub screen: Box<dyn OwnScreen>,
+    /// Whether this PC can play H.264.
+    pub plays_video: Box<dyn Fn() -> bool>,
     /// Opens another console with a made-up class. `None` in that console.
     pub open_practice: Option<OpenPractice>,
     pub zone: TimeZone,
@@ -181,6 +187,7 @@ pub struct App {
     /// The message or question whose dialog is open.
     pub(crate) opened: Cell<Option<MessageId>>,
     pub(crate) last_message: Cell<u64>,
+    pub(crate) on_show: OnShow,
     /// Which PCs didn't do something a moment ago, and why.
     failures: RefCell<Vec<(PublicKey, String)>>,
 
@@ -226,6 +233,7 @@ impl App {
             talk: RefCell::default(),
             opened: Cell::default(),
             last_message: Cell::default(),
+            on_show: OnShow::default(),
             failures: RefCell::default(),
             view_timer: Timer::default(),
             toast_timer: Timer::default(),
@@ -268,6 +276,7 @@ impl App {
         self.known.borrow_mut().extend(settings.pcs.iter().map(|pc| pc.key));
         self.connect_callbacks();
         self.connect_lesson();
+        self.connect_share();
         {
             let mut room = self.room.borrow_mut();
             room.set_grid(settings.view.grid);
@@ -418,6 +427,7 @@ impl App {
         show(&self.desks, room.views(zone, picture));
         show(&self.needs, room.needs(now, zone));
         self.show_audience(&room);
+        self.show_share(&room);
 
         let window = &self.window;
         let connected = format!("{} of {} connected", room.online_count(), room.count());
@@ -598,6 +608,9 @@ impl App {
             ConsoleEvent::Status { .. } | ConsoleEvent::Hand { .. } => {
                 self.change_room(|room| room.apply(event, Timestamp::now()));
             }
+            ConsoleEvent::ShareChanged => self.share_changed(),
+            // These come in one after the other while a pointer moves.
+            ConsoleEvent::SharedInput { pc, event } => return self.guest_input(*pc, *event),
         }
         self.with_look(|look| look.describe(self));
     }
@@ -661,6 +674,7 @@ impl App {
             self.update_walls();
         }
         self.with_look(Look::tick);
+        self.keep_share_in_place();
     }
 
     // ---- Looking closely
@@ -682,7 +696,10 @@ impl App {
         };
         match opened {
             None => {}
-            Some(Ok(look)) => *self.look.borrow_mut() = Some(look),
+            Some(Ok(look)) => {
+                *self.look.borrow_mut() = Some(look);
+                self.keep_share_in_place();
+            }
             Some(Err(error)) => {
                 self.tell("The window could not be opened", &format!("The reason: {error}."));
             }
@@ -711,6 +728,11 @@ impl App {
     /// The close-up window, if it is open.
     pub fn look_window(&self) -> Option<LookWindow> {
         self.look.borrow().as_ref().filter(|look| look.is_open()).map(Look::window)
+    }
+
+    /// The close-up window, also if it is only waiting to be used again.
+    pub(crate) fn any_look_window(&self) -> Option<LookWindow> {
+        self.look.borrow().as_ref().map(Look::window)
     }
 
     pub(crate) fn save_pictures(self: &Rc<Self>, pcs: Vec<PublicKey>, monitor: MonitorChoice) {
@@ -794,6 +816,8 @@ impl App {
             SheetKind::EyesUp | SheetKind::Write | SheetKind::Ask | SheetKind::Keys => {
                 self.lesson_sheet_opening();
             }
+            SheetKind::Share => self.share_sheet_opening(false),
+            SheetKind::ShareTheirs => self.share_sheet_opening(true),
             SheetKind::Regroup
             | SheetKind::About
             | SheetKind::Message
