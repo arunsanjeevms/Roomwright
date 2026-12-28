@@ -9,17 +9,20 @@
 mod caretaker;
 mod desk;
 mod enrolled;
+mod files;
 mod node;
 mod player;
 mod remote;
 mod scene;
 mod session;
 mod simulated;
+mod simulated_disk;
 mod streams;
 
 pub use caretaker::Machine;
 pub use desk::{ConsolePort, Desk, DeskHandle, Platform, Running};
 pub use enrolled::{DEFAULT_PORT, EnrolledConsole, StudentSettings};
+pub use files::{Disk, SPARE_ROOM};
 pub use node::{Node, NodeConfig, NodeError};
 pub use player::{AskAgain, Player, Showing};
 pub use remote::{Switchboard, run_agent};
@@ -28,3 +31,4 @@ pub use scene::{
     StudentAction, Viewer, Watching,
 };
 pub use simulated::{Pressed, SimulatedPc};
+pub use simulated_disk::SimulatedDisk;
