@@ -72,6 +72,13 @@ pub struct ShareLook {
     pub lock_input: bool,
 }
 
+impl ShareLook {
+    /// Whether students can't go on with their work until it ends.
+    pub fn holds_students(&self) -> bool {
+        self.lock_input || (self.full_screen && !self.can_close)
+    }
+}
+
 impl Default for ShareLook {
     fn default() -> Self {
         Self { full_screen: true, can_close: false, can_save: true, lock_input: false }
