@@ -10,8 +10,8 @@ use jiff::Timestamp;
 use rw_console::{ConsoleEvent, LinkState, RequestError};
 use rw_link::Identity;
 use rw_proto::{
-    Answer, Command, HelpCommand, Hold, InputEvent, KeyStep, Letter, LetterKind, MessageId,
-    Modifiers, MonitorChoice, Refusal, Reply, Role, TalkCommand,
+    Answer, Command, HelpCommand, Hold, InputEvent, KeyStep, Letter, LetterKind, LookCommand,
+    MessageId, Modifiers, MonitorChoice, Refusal, Reply, Role, TalkCommand,
 };
 use rw_student::{Pressed, Scene, StudentAction};
 
@@ -258,6 +258,8 @@ async fn a_message_that_stays_is_shown_before_all_others() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_teacher_hears_of_failures_and_the_log_keeps_the_words() {
     let (mut teacher, _student, key) = connected(Role::Viewer).await;
+    // Until its first answer, a PC may be asked twice for what is kept in place.
+    teacher.handle.request(&key, Command::Look(LookCommand::StopWall)).await.unwrap();
     teacher.handle.set_hold(&key, locked());
     let failed =
         teacher.wait_for("the failure", |event| matches!(event, ConsoleEvent::Failed { .. })).await;
@@ -269,12 +271,10 @@ async fn the_teacher_hears_of_failures_and_the_log_keeps_the_words() {
     let password = Command::Help(HelpCommand::SetClipboard("hunter2".into()));
     assert!(teacher.handle.request(&key, password).await.is_err());
     let log = teacher.handle.actions(Timestamp::MIN, Timestamp::MAX, 9).unwrap();
-    let mut kept: Vec<(&str, &str)> = log
+    let kept: Vec<(&str, &str)> = log
         .iter()
         .map(|action| (action.record.action.as_str(), action.record.detail.as_str()))
         .collect();
-    // The PC may hear twice of a wish made in the moment it connects.
-    kept.dedup();
     let expected =
         [("help.clipboard.set", ""), ("talk.message", "Save your work"), ("help.lock", "")];
     assert_eq!(kept, expected);
