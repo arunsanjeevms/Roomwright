@@ -2,21 +2,25 @@
 
 use std::{
     fmt::Display,
+    io,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use rw_media::{CaptureError, DesktopSource, ScreenSource, TestPattern, monitors};
 use rw_proto::{
     HardwareAddress, InputEvent, KeyStep, MediaPacket, MonitorChoice, Power, PowerAction, Reply,
-    RunCommand, ScreenState, StudentStatus,
+    RunCommand, ScreenState, Shell, StudentStatus, TerminalSize,
 };
-use rw_student::{AskAgain, Disk, Machine, News, Platform, Player, Scene, SimulatedPc};
+use rw_student::{
+    AskAgain, CommandLine, Disk, Machine, News, Platform, Player, Scene, SimulatedPc,
+};
 use rw_win::{
-    clipboard, desktop,
+    clipboard, desktop, folders,
     input::{self, Injector, InputLock},
     launch, network, power, running,
     sound::{self, SoundLimit},
     system::{self, AppWatcher},
+    terminal::{self, Terminal},
 };
 
 use crate::{SceneInbox, disk::RealDisk};
@@ -200,6 +204,49 @@ impl Platform for RealPc {
             Some(stand_in) => stand_in.disk(),
             None => Arc::new(RealDisk),
         }
+    }
+
+    fn open_shell(&self, shell: Shell, size: TerminalSize) -> Result<Arc<dyn CommandLine>, String> {
+        tracing::info!(shell = shell.label(), practice = self.stand_in.is_some(), "command line");
+        match &self.stand_in {
+            Some(stand_in) => stand_in.open_shell(shell, size),
+            None => Ok(Arc::new(RealShell::open(shell, size)?)),
+        }
+    }
+}
+
+/// A command line of Windows, with the rights of whoever is signed in.
+struct RealShell(Terminal);
+
+impl RealShell {
+    fn open(shell: Shell, size: TerminalSize) -> Result<Self, String> {
+        let (program, arguments): (_, &[&str]) = match shell {
+            Shell::CommandPrompt => (terminal::command_prompt(), &[]),
+            Shell::PowerShell => (terminal::powershell(), &["-NoLogo"]),
+        };
+        let folder = folders::profile().map_err(in_words)?;
+        let size = (size.columns, size.rows);
+        Terminal::open(&program, arguments, &folder, size).map(Self).map_err(in_words)
+    }
+}
+
+impl CommandLine for RealShell {
+    fn read(&self, into: &mut [u8]) -> io::Result<usize> {
+        self.0.read(into)
+    }
+
+    fn type_in(&self, keys: &str) -> io::Result<()> {
+        self.0.write(keys)
+    }
+
+    fn resize(&self, size: TerminalSize) {
+        if let Err(error) = self.0.resize((size.columns, size.rows)) {
+            tracing::warn!(%error, "a command line keeps its size");
+        }
+    }
+
+    fn end(&self) {
+        self.0.close();
     }
 }
 
