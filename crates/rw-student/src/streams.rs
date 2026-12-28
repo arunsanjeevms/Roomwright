@@ -38,6 +38,8 @@ pub(crate) struct Shot {
     /// already sent this one. Zero means that nothing has been captured yet.
     number: u64,
     content: Content,
+    /// For how long altogether the screen hasn't changed.
+    rested: Duration,
 }
 
 #[derive(Clone)]
@@ -128,6 +130,7 @@ fn capture_loop(
                 Err(error) => Err(error),
             },
         };
+        let is_resting = matches!(grabbed, Ok(Grab::Unchanged));
         match grabbed {
             Ok(Grab::Frame(frame)) => publish_new(publish, Content::Picture(Arc::new(frame))),
             Ok(Grab::Unchanged) => {}
@@ -140,6 +143,13 @@ fn capture_loop(
             }
         }
         pace.wait(began);
+        if is_resting {
+            // Nothing that anyone has to wake up for.
+            publish.send_if_modified(|shot| {
+                shot.rested += began.elapsed();
+                false
+            });
+        }
     }
 }
 
@@ -189,7 +199,7 @@ pub(crate) async fn wall(
 ) {
     let limits = box_for(options.max_width, options.max_height);
     let interval = Duration::from_millis(u64::from(options.interval_ms));
-    let encode = move |scaler: &mut Scaler, frame: &Frame, _: Want| {
+    let encode = move |scaler: &mut Scaler, frame: &Frame, _: Want, _: Duration| {
         let small = scaler.fit(frame, limits.0, limits.1)?;
         let picture = MediaPayload::Picture(jpeg::encode(small, options.quality)?);
         Ok(Some((small.width as u16, small.height as u16, picture)))
@@ -211,11 +221,12 @@ pub(crate) async fn view(
     let settings = H264Settings { bitrate: VIDEO, frame_rate: u32::from(options.max_fps.max(1)) };
     encoder.set_video(plays_video(options.codec).await.then_some(settings));
     let tools = (Scaler::default(), encoder);
-    let encode = move |(scaler, encoder): &mut (Scaler, AdaptiveEncoder), frame: &Frame, want| {
+    let encode = move |tools: &mut (Scaler, AdaptiveEncoder), frame: &Frame, want, rested| {
+        let (scaler, encoder) = tools;
         let fitted = scaler.fit(frame, limits.0, limits.1)?;
         let payload = match want {
             Want::Sharp => encoder.settle(fitted)?,
-            want => encoder.encode(fitted, Instant::now(), want == Want::Full)?,
+            want => encoder.encode(fitted, rested, want == Want::Full)?,
         };
         Ok(payload.map(|payload| (fitted.width as u16, fitted.height as u16, payload)))
     };
@@ -246,7 +257,8 @@ fn box_for(width: u16, height: u16) -> (u32, u32) {
 type Encoded = Result<Option<(u16, u16, MediaPayload)>, MediaError>;
 
 /// The loop both kinds of stream share: wait for something new, but not longer
-/// than the network is behind, encode away from the async threads, send.
+/// than the network is behind, encode away from the async threads, send. `encode`
+/// also hears for how long the screen rested since the picture before.
 async fn stream<T: Send + 'static>(
     id: StreamId,
     every: Duration,
@@ -254,11 +266,12 @@ async fn stream<T: Send + 'static>(
     port: Arc<dyn ConsolePort>,
     refresh: Arc<Notify>,
     tools: T,
-    encode: impl Fn(&mut T, &Frame, Want) -> Encoded + Clone + Send + 'static,
+    encode: impl Fn(&mut T, &Frame, Want, Duration) -> Encoded + Clone + Send + 'static,
 ) {
     let mut packets = Packets::new(id);
     let mut tools = Some(tools);
     let mut sent = None;
+    let mut rested_before = Duration::ZERO;
     let mut want = Want::Full;
     let mut settle_at: Option<Instant> = None;
     // Captures come at the same pace, but never to the millisecond. A little less
@@ -299,13 +312,15 @@ async fn stream<T: Send + 'static>(
             continue;
         }
         next = Instant::now() + gap;
+        let rested = shot.rested.saturating_sub(rested_before);
+        rested_before = shot.rested;
         let packet = match shot.content {
             Content::State(state) => Some(packets.next(0, 0, MediaPayload::State(state))),
             Content::Picture(frame) => {
                 let Some(mut own) = tools.take() else { return };
                 let encode = encode.clone();
                 let work = spawn_blocking(move || {
-                    let result = encode(&mut own, &frame, want);
+                    let result = encode(&mut own, &frame, want, rested);
                     (own, result)
                 });
                 let Ok((own, result)) = work.await else {
