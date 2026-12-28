@@ -17,7 +17,9 @@ mod scene;
 mod session;
 mod simulated;
 mod simulated_disk;
+mod simulated_shell;
 mod streams;
+mod terminals;
 
 pub use caretaker::Machine;
 pub use desk::{ConsolePort, Desk, DeskHandle, Platform, Running};
@@ -32,3 +34,5 @@ pub use scene::{
 };
 pub use simulated::{Pressed, SimulatedPc};
 pub use simulated_disk::SimulatedDisk;
+pub use simulated_shell::{ShellSetting, SimulatedShell};
+pub use terminals::CommandLine;
