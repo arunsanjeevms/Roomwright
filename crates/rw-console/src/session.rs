@@ -4,17 +4,16 @@ use std::{
     collections::HashMap,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicU32, AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use jiff::Timestamp;
 use rw_link::{CloseReason, LinkOptions, LinkSender, Secured};
 use rw_proto::{
-    Capabilities, Command, Hello, InputEvent, LookCommand, Refusal, Reply, RequestId,
-    SealedCommand, StudentEvent, ToConsole, ToStudent, agree_version, decode, encode,
-    frame::Channel,
+    Capabilities, Command, Hello, InputEvent, LogFilter, Refusal, Reply, RequestId, SealedCommand,
+    StudentEvent, ToConsole, ToStudent, agree_version, decode, encode, frame::Channel,
 };
 use rw_store::{ActionRecord, Outcome};
 use tokio::{
@@ -46,7 +45,7 @@ pub(crate) struct Session {
     outbox: mpsc::UnboundedSender<Vec<u8>>,
     pending: Arc<Mutex<Pending>>,
     next_request: Arc<AtomicU32>,
-    wall_logged: Arc<AtomicBool>,
+    filter: Arc<Mutex<LogFilter>>,
     capabilities: Capabilities,
 }
 
@@ -77,7 +76,7 @@ impl Session {
             outbox,
             pending: Arc::default(),
             next_request: Arc::default(),
-            wall_logged: Arc::default(),
+            filter: Arc::default(),
             capabilities,
         }
     }
@@ -106,13 +105,9 @@ impl Session {
     /// Sends a command without waiting. Commands arrive in the order of these
     /// calls, so "stop" can never overtake "start".
     pub(crate) fn submit(&self, command: &Command) -> Submitted {
-        let logged = match command {
-            // Scrolling changes the wall all the time. Once per connection says it.
-            Command::Look(LookCommand::WatchWall(_)) => {
-                !self.wall_logged.swap(true, Ordering::Relaxed)
-            }
-            command => !command.is_routine(),
-        };
+        let mut filter = self.filter.lock().unwrap_or_else(PoisonError::into_inner);
+        let logged = filter.wants(command, Instant::now());
+        drop(filter);
         let id = RequestId(self.next_request.fetch_add(1, Ordering::Relaxed));
         let answer = self.dispatch(id, command);
         let (action, detail) = (command.audit_name(), command.audit_detail());
@@ -231,7 +226,7 @@ pub(crate) async fn serve(
         return false;
     }
     // Save the PC before greeting it: the greeting makes it delete its token.
-    if let Err(error) = shared.remember(key, &hello.name, address) {
+    if let Err(error) = shared.remember(key, &hello.name, address, &hello.cards) {
         tracing::error!(%error, "the PC could not be saved");
         sender.close();
         return false;
@@ -272,6 +267,7 @@ pub(crate) async fn serve(
     shared.ask_for_hold(&key, false);
     shared.ask_for_letters(&key);
     shared.ask_for_share(&key);
+    shared.ask_for_limit(&key, false);
 
     while let Some((_, bytes)) = receiver.recv().await {
         match decode(&bytes) {
@@ -299,6 +295,9 @@ pub(crate) async fn serve(
             }
             Ok(ToConsole::Event(StudentEvent::Share(event))) => {
                 shared.heard_about_share(&key, event);
+            }
+            Ok(ToConsole::Event(StudentEvent::Power(state))) => {
+                shared.emit(ConsoleEvent::Power { pc: key, state });
             }
             Ok(ToConsole::Hello(_) | ToConsole::Pong(_)) => {}
             Err(error) => tracing::warn!(%error, "ignored a message that could not be read"),
