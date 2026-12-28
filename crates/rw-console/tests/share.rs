@@ -4,9 +4,10 @@
 mod common;
 
 use std::{
+    f32::consts::TAU,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -279,18 +280,38 @@ async fn someone_who_may_only_look_can_show_nothing() {
     assert_eq!(student.pc.scene().shared, None);
 }
 
-/// Something that moves everywhere at once, as in a film.
+/// Everything moves until someone stops it. It is drawn before it begins, because
+/// drawing it takes longer than anything that is tested here.
+#[derive(Clone)]
 struct Film {
-    step: u32,
+    pictures: Arc<Vec<Frame>>,
+    /// The last one shown.
+    step: Arc<AtomicUsize>,
     ended: Arc<AtomicBool>,
 }
 
-fn film(step: u32) -> Frame {
+impl Film {
+    fn new() -> Self {
+        let pictures = Arc::new((0..8).map(waves).collect());
+        Self { pictures, step: Arc::default(), ended: Arc::default() }
+    }
+
+    fn last(&self) -> &Frame {
+        &self.pictures[self.step.load(Ordering::Relaxed) % self.pictures.len()]
+    }
+}
+
+/// Every pixel changes from one step to the next.
+fn waves(step: u32) -> Frame {
+    let height = |place: u16| (f32::from(place) / 256.0 * TAU).sin() * 100.0 + 128.0;
+    let wave: Vec<u8> = (0..256).map(|place| height(place) as u8).collect();
+    let at = |place: u32| wave[(place % 256) as usize];
     let mut frame = Frame::filled(SIZE.0, SIZE.1, [0, 0, 0, 255]).unwrap();
     for (index, pixel) in frame.pixels.chunks_exact_mut(4).enumerate() {
         let (x, y) = (index as u32 % SIZE.0, index as u32 / SIZE.0);
-        let noise = (x * 7 + y * 13 + step * 5) ^ (x * y / 8);
-        pixel.copy_from_slice(&[noise as u8, (x + step * 9) as u8, (y + step * 4) as u8, 255]);
+        pixel[0] = at(x * 15 + y * 11 + step * 13);
+        pixel[1] = at(x * 9 + y * 13 + step * 9);
+        pixel[2] = at(x * 6 + y * 7 + step * 21);
     }
     frame
 }
@@ -305,8 +326,8 @@ impl ScreenSource for Film {
             std::thread::sleep(timeout);
             return Ok(Grab::Unchanged);
         }
-        self.step += 1;
-        Ok(Grab::Frame(film(self.step)))
+        self.step.fetch_add(1, Ordering::Relaxed);
+        Ok(Grab::Frame(self.last().clone()))
     }
 }
 
@@ -318,18 +339,20 @@ async fn a_film_is_sent_as_video_and_rests_sharp() {
     }
     let can = Capabilities { h264_encode: true, h264_decode: true, dry_run: true };
     let (teacher, students, keys) = class_with(2, can).await;
-    let ended = Arc::new(AtomicBool::new(false));
+    let film = Film::new();
     let open: OpenScreen = Arc::new({
-        let ended = Arc::clone(&ended);
-        move || Ok(Box::new(Film { step: 0, ended: Arc::clone(&ended) }))
+        let film = film.clone();
+        move || Ok(Box::new(film.clone()))
     });
     teacher.handle.share(own(open), &keys, ShareLook::default()).unwrap();
     for student in &students {
         eventually("the film is a video", || student.pc.has_played_video()).await;
     }
-    ended.store(true, Ordering::Relaxed);
-    // Both end up with the same sharp picture.
-    tokio::time::sleep(Duration::from_millis(1_500)).await;
-    let [a, b] = [0, 1].map(|index| students[index].pc.shared_picture().unwrap());
-    assert!(difference(&a, &b).unwrap().mean < 0.01);
+    film.ended.store(true, Ordering::Relaxed);
+    // As a video it is about 10 away from the original, and as a picture 5.
+    for student in &students {
+        let blur = |picture: Frame| difference(&picture, film.last()).unwrap().mean;
+        let is_sharp = || student.pc.shared_picture().is_some_and(|picture| blur(picture) < 7.0);
+        eventually("the last picture is sharp", is_sharp).await;
+    }
 }
