@@ -7,15 +7,20 @@ use std::{
 };
 
 use i_slint_backend_testing::ElementHandle;
+use jiff::{SignedDuration, Timestamp};
 use roomwright_student::{
     SceneInbox, StudentWindows, Surroundings, View,
-    ui::{BannerKind, BannerWindow, EyesUpWindow, LetterWindow, ShareWindow},
+    ui::{
+        BannerKind, BannerWindow, EyesUpWindow, LetterWindow, NoteKind, NotesWindow, ShareWindow,
+    },
 };
 use rw_proto::{
-    Answer, InputEvent, Letter, LetterKind, MessageId, PointerButton, ScreenState, ShareOptions,
-    StreamId,
+    Answer, InputEvent, Letter, LetterKind, MessageId, PointerButton, PowerAction, ScreenState,
+    ShareOptions, StreamId,
 };
-use rw_student::{EyesUp, Received, Scene, SharedScreen, StudentAction};
+use rw_student::{
+    Deed, EyesUp, Leaving, News, Received, Scene, SharedScreen, SoundLimit, StudentAction,
+};
 use rw_ui::offscreen::Stage;
 use slint::{ComponentHandle, Model, Rgba8Pixel, SharedPixelBuffer, platform::Key};
 
@@ -32,6 +37,10 @@ impl Surroundings for NoScreen {
 
     fn banner(&self, _window: &BannerWindow) {
         self.placed.borrow_mut().push("banner".into());
+    }
+
+    fn notes(&self, _window: &NotesWindow) {
+        self.placed.borrow_mut().push("notes".into());
     }
 
     fn cover(&self, _window: &EyesUpWindow, monitor: usize) {
@@ -288,6 +297,88 @@ fn the_panel_lists_viewers_and_raises_a_hand() {
     pupil.click(panel, "Take my hand down");
     let expected = [StudentAction::RaiseHand(true), StudentAction::RaiseHand(false)];
     assert_eq!(*pupil.done.borrow(), expected);
+}
+
+fn seconds(seconds: i64) -> SignedDuration {
+    SignedDuration::from_secs(seconds)
+}
+
+#[test]
+fn a_countdown_runs_in_the_corner_until_it_is_called_off() {
+    let pupil = Pupil::new();
+    let notes = pupil.windows.notes();
+    let starts = Timestamp::now();
+    let leaving = Leaving {
+        from: "Ms Okonkwo".into(),
+        action: PowerAction::ShutDown,
+        at: starts + seconds(90),
+    };
+    pupil.sees(|scene| scene.leaving = Some(leaving.clone()));
+    assert!(notes.window().is_visible());
+    assert_eq!(notes.get_leaving(), "This PC shuts down");
+    assert_eq!(notes.get_advice(), "Ms Okonkwo is switching it off. Save your work now.");
+    assert_eq!(pupil.placed(), ["notes"]);
+
+    pupil.windows.tick_at(starts + seconds(45));
+    assert_eq!((notes.get_remaining().as_str(), notes.get_urgent()), ("0:45", false));
+    assert!((notes.get_share() - 0.5).abs() < 0.02, "{}", notes.get_share());
+    pupil.windows.tick_at(starts + seconds(80) + SignedDuration::from_millis(1));
+    assert_eq!((notes.get_remaining().as_str(), notes.get_urgent()), ("0:10", true));
+    assert!(pupil.placed().is_empty(), "it doesn't jump around");
+
+    // Alt+F4 doesn't get rid of it, and it stays while Windows closes programs.
+    notes.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+    pupil.windows.tick_at(starts + seconds(95));
+    assert!(notes.window().is_visible() && notes.get_remaining().is_empty());
+    assert!(notes.get_advice().starts_with("Windows is closing your programs"));
+    pupil.sees(|_| ());
+    assert!(!notes.window().is_visible());
+}
+
+#[test]
+fn what_was_done_shows_for_a_moment_and_stays_in_the_panel() {
+    let pupil = Pupil::new();
+    let notes = pupil.windows.notes();
+    let tell = |from: &str, deed| {
+        pupil.inbox.tell(News { from: from.into(), deed });
+        pupil.windows.update();
+    };
+    let shown = || notes.get_notes().iter().map(|note| note.text.to_string()).collect::<Vec<_>>();
+    tell("Ms Okonkwo", Deed::Opened("https://example.org/".into()));
+    assert!(notes.window().is_visible());
+    assert_eq!(shown(), ["Ms Okonkwo opened example.org"]);
+    assert_eq!(notes.get_notes().row_data(0).unwrap().kind, NoteKind::Opened);
+    for name in ["Star Hopper", "Chat", "Music"] {
+        tell("Mr Lind", Deed::Closed(name.into()));
+    }
+    let latest = ["Mr Lind closed Star Hopper", "Mr Lind closed Chat", "Mr Lind closed Music"];
+    assert_eq!(shown(), latest, "the oldest makes room");
+    assert_eq!(pupil.placed().len(), 4);
+    pupil.windows.tick();
+    assert!(pupil.placed().is_empty() && notes.window().is_visible());
+
+    pupil.windows.tick_at(Timestamp::now() + seconds(9));
+    assert!(!notes.window().is_visible());
+    let panel = pupil.windows.panel();
+    let lately: Vec<_> = panel.get_lately().iter().map(|row| row.text.to_string()).collect();
+    assert_eq!((lately.len(), lately[0].as_str()), (4, "Mr Lind closed Music"));
+    for number in 0..20 {
+        tell("Mr Lind", Deed::SetVolume(number));
+    }
+    assert_eq!(panel.get_lately().row_count(), 12);
+}
+
+#[test]
+fn the_panel_says_how_loud_it_may_be() {
+    let pupil = Pupil::new();
+    let panel = pupil.windows.panel();
+    pupil.sees(|scene| {
+        scene.sound = Some(SoundLimit { from: "Ms Okonkwo".into(), loudest: 30 });
+    });
+    let limits: Vec<_> = panel.get_limits().iter().collect();
+    assert_eq!(limits, ["Ms Okonkwo keeps the sound at 30% or lower for now"]);
+    pupil.sees(|_| ());
+    assert_eq!(panel.get_limits().row_count(), 0);
 }
 
 #[test]
