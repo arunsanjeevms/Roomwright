@@ -10,6 +10,7 @@ mod teacher;
 
 use std::time::{Duration, Instant};
 
+use i_slint_backend_testing::ElementHandle;
 use jiff::Timestamp;
 use roomwright_console::ui::{DeskState, SheetKind};
 use rw_console::{ConsoleSettings, KnownPc, Place, WindowPlace};
@@ -148,6 +149,43 @@ fn looking_closely_is_live_and_the_student_can_tell() {
         students.iter().any(|student| !student.watching().close_up.is_empty())
     });
     drop(look);
+    teacher.close();
+}
+
+#[test]
+fn a_screen_can_be_seen_in_its_actual_size() {
+    let (teacher, students) = Teacher::with_class(1);
+    let look = teacher.look_at("LAB-01");
+    let actor = teacher.stage.on(&look);
+    let click = |name| {
+        let (x, y) = centre(&look, name);
+        actor.click(x, y);
+    };
+    let shot = || {
+        look.window().take_snapshot().unwrap();
+        ElementHandle::find_by_accessible_label(&look, "The student's screen").last().unwrap()
+    };
+    assert!(shot().size().width < 1120.0, "all of it fits in the window");
+    click("Actual size");
+    assert_eq!((shot().size().width, shot().size().height), (1280.0, 720.0));
+    let before = shot().absolute_position();
+    actor.scroll(560.0, 400.0, -60.0);
+    let place = shot().absolute_position();
+    assert_eq!((place.x, place.y), (before.x, before.y - 60.0));
+
+    // The mouse still works on what it points at.
+    click("Help with mouse and keyboard");
+    teacher.until("the teacher has the mouse", || look.get_helping());
+    let place = shot().absolute_position();
+    actor.click(place.x + 320.0, place.y + 540.0);
+    let is_near = |place: u16, wanted: f32| (f32::from(place) / 65_535.0 - wanted).abs() < 0.001;
+    let is_there = |event: &InputEvent| match event {
+        InputEvent::Button { down: true, x, y, .. } => is_near(*x, 0.25) && is_near(*y, 0.75),
+        _ => false,
+    };
+    teacher.until("the click arrives", || students[0].input().iter().any(is_there));
+    click("Fit");
+    assert!(shot().size().width < 1120.0);
     teacher.close();
 }
 
@@ -867,6 +905,26 @@ fn the_window_remembers_where_it_was() {
     let saved: ConsoleSettings =
         SettingsFile::new(teacher.folder.path().join("console.toml")).load().unwrap().value;
     assert_eq!(saved.view.window, Some(smaller));
+    teacher.close();
+}
+
+#[test]
+fn the_board_can_fill_the_whole_screen() {
+    let (teacher, _students) = Teacher::with_class(1);
+    let window = teacher.app.window().window();
+    let usual = {
+        teacher.app.remember_view();
+        teacher.handle().settings().view.window
+    };
+    assert!(!window.is_fullscreen());
+    teacher.main().key(Key::F11);
+    assert!(window.is_fullscreen());
+    // Next time it opens the way it was before.
+    teacher.app.remember_view();
+    assert_eq!(teacher.handle().settings().view.window, usual);
+    assert_eq!(teacher.desks()[0].state, DeskState::Live);
+    teacher.main().key(Key::F11);
+    assert!(!window.is_fullscreen());
     teacher.close();
 }
 
