@@ -98,12 +98,12 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 
 | ID | Feature | Milestone | Status | Evidence and notes |
 |---|---|---|---|---|
-| RUN-01 | Wake, shut down, restart, sleep, hibernate | 5 | Planned | |
-| RUN-02 | Sign out; lock the PC | 5 | Planned | |
-| RUN-03 | Mute, set or cap the volume | 5 | Planned | |
-| RUN-04 | Open a website or document; start a program | 5 | Planned | |
-| RUN-05 | See running apps and processes; close them on one or many PCs | 5 | Planned | |
-| RUN-06 | Show the desktop; start or stop the screensaver | 5 | Planned | |
+| RUN-01 | Wake, shut down, restart, sleep, hibernate | 5 | Next | Students see a countdown, which the teacher can call off. [interface tests](apps/console/tests/interface/run.rs), [run tests](crates/rw-console/tests/run.rs), [practice class](apps/console/src/practice.rs). No real PC has been switched off or woken yet |
+| RUN-02 | Sign out; lock the PC | 5 | Next | [interface tests](apps/console/tests/interface/run.rs), [run tests](crates/rw-console/tests/run.rs). Not tried on a real student PC yet |
+| RUN-03 | Mute, set or cap the volume | 5 | Next | Afterwards students have their own volume back. [interface tests](apps/console/tests/interface/run.rs), [run tests](crates/rw-console/tests/run.rs). Not tried on a real student PC yet |
+| RUN-04 | Open a website or document; start a program | 5 | Next | Students see who opened it. [interface tests](apps/console/tests/interface/run.rs), [run tests](crates/rw-console/tests/run.rs). Not tried on a real student PC yet |
+| RUN-05 | See running apps and processes; close them on one or many PCs | 5 | Next | Students can save first, unless the teacher closes it without asking. [interface tests](apps/console/tests/interface/run.rs), [run tests](crates/rw-console/tests/run.rs). Not tried on a real student PC yet |
+| RUN-06 | Show the desktop; start or stop the screensaver | 5 | Next | [interface tests](apps/console/tests/interface/run.rs), [practice class](apps/console/src/practice/programs.rs). Not tried on a real student PC yet |
 
 ## Record and report
 
