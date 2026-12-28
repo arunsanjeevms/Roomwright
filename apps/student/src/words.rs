@@ -1,9 +1,9 @@
 //! Puts what is going on into words for the student.
 
-use rw_proto::ScreenState;
-use rw_student::{Scene, SharedScreen, Watching};
+use rw_proto::{PowerAction, ScreenState};
+use rw_student::{Deed, News, Scene, SharedScreen, SoundLimit, Watching};
 
-use crate::ui::{BannerKind, ViewerRow};
+use crate::ui::{BannerKind, NoteKind, ViewerRow};
 
 /// The strip at the top of the screen, if one is needed. The strongest thing
 /// that is happening comes first.
@@ -74,6 +74,65 @@ pub fn viewers(watching: &Watching) -> Vec<ViewerRow> {
         ViewerRow { name: name.into(), note: note.into(), active }
     };
     watching.connected.iter().map(row).collect()
+}
+
+/// What is about to happen to this PC, and what to do about it.
+pub fn leaving(action: PowerAction, from: &str) -> (&'static str, String) {
+    match action {
+        PowerAction::ShutDown => {
+            ("This PC shuts down", format!("{from} is switching it off. Save your work now."))
+        }
+        PowerAction::Restart => {
+            ("This PC restarts", format!("{from} is restarting it. Save your work now."))
+        }
+        PowerAction::Sleep | PowerAction::Hibernate => {
+            ("This PC goes to sleep", format!("{from} asked for it. Your programs stay open."))
+        }
+        PowerAction::SignOut => {
+            ("You will be signed out", format!("{from} asked for it. Save your work now."))
+        }
+        PowerAction::Lock => {
+            ("This PC locks", format!("{from} asked for it. Your programs stay open."))
+        }
+    }
+}
+
+/// What to do once the time is up, while Windows closes one program after another.
+pub const WINDING_DOWN: &str =
+    "Windows is closing your programs. If one asks you something, answer it.";
+
+/// What a teacher has just done here.
+pub fn news(News { from, deed }: &News) -> (NoteKind, String) {
+    match deed {
+        Deed::Opened(what) => (NoteKind::Opened, format!("{from} opened {}", short(what))),
+        Deed::Closed(name) => (NoteKind::Closed, format!("{from} closed {name}")),
+        Deed::Closing(name) => {
+            let text = format!("{from} wants to close {name}. If it asks, save your work.");
+            (NoteKind::Closed, text)
+        }
+        Deed::SetVolume(0) => (NoteKind::Sound, format!("{from} turned the sound off")),
+        Deed::SetVolume(percent) => {
+            (NoteKind::Sound, format!("{from} set the sound to {percent}%"))
+        }
+        Deed::ShowedDesktop => (NoteKind::Desktop, format!("{from} minimised your windows")),
+    }
+}
+
+/// How loud this PC may be for now.
+pub fn sound(SoundLimit { from, loudest }: &SoundLimit) -> String {
+    match loudest {
+        0 => format!("{from} keeps this PC silent for now"),
+        loudest => format!("{from} keeps the sound at {loudest}% or lower for now"),
+    }
+}
+
+/// An address without what every address has, or a file without its folders.
+fn short(what: &str) -> &str {
+    if let Some((scheme, rest)) = what.split_once("://") {
+        let rest = if matches!(scheme, "http" | "https") { rest } else { what };
+        return rest.trim_end_matches('/');
+    }
+    what.rsplit(['\\', '/']).find(|part| !part.trim().is_empty()).unwrap_or(what)
 }
 
 /// What the tray icon says when the pointer rests on it.
@@ -153,6 +212,38 @@ mod tests {
         screen.options.whose = Some("Amira Khan".into());
         assert_eq!(shared(&screen), "Ms Okonkwo is showing Amira Khan's screen");
         assert_eq!(whose(&screen), "Amira Khan's screen");
+    }
+
+    #[test]
+    fn a_student_learns_what_was_done_and_by_whom() {
+        let told = |deed| news(&News { from: "Ms Okonkwo".into(), deed }).1;
+        let opened = |what: &str| told(Deed::Opened(what.into()));
+        assert_eq!(opened("https://example.org/"), "Ms Okonkwo opened example.org");
+        assert_eq!(opened(r"%USERPROFILE%\Desktop\Plan.docx"), "Ms Okonkwo opened Plan.docx");
+        assert_eq!(opened(r"\\server\lessons\"), "Ms Okonkwo opened lessons");
+        assert_eq!(opened("ms-settings://sound"), "Ms Okonkwo opened ms-settings://sound");
+        assert_eq!(opened("notepad"), "Ms Okonkwo opened notepad");
+        assert_eq!(told(Deed::SetVolume(40)), "Ms Okonkwo set the sound to 40%");
+        assert_eq!(told(Deed::SetVolume(0)), "Ms Okonkwo turned the sound off");
+        let limit = |loudest| sound(&SoundLimit { from: "Mr Lind".into(), loudest });
+        assert_eq!(limit(0), "Mr Lind keeps this PC silent for now");
+        assert_eq!(limit(30), "Mr Lind keeps the sound at 30% or lower for now");
+    }
+
+    #[test]
+    fn work_is_only_at_risk_if_programs_end() {
+        for action in [
+            PowerAction::ShutDown,
+            PowerAction::Restart,
+            PowerAction::Sleep,
+            PowerAction::Hibernate,
+            PowerAction::SignOut,
+            PowerAction::Lock,
+        ] {
+            let (_, advice) = leaving(action, "Ms Okonkwo");
+            assert!(advice.starts_with("Ms Okonkwo "), "{advice}");
+            assert_eq!(advice.contains("Save your work"), action.ends_programs(), "{advice}");
+        }
     }
 
     #[test]
