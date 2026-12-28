@@ -133,7 +133,7 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | MAN-06 | Roles: Viewer, Teacher, Admin | 1, 7 | Tested | The student PC checks them. [lesson tests](crates/rw-console/tests/lesson.rs) |
 | MAN-07 | Console password and a profile per teacher | 7 | Planned | |
 | MAN-08 | System report: network settings, user accounts, installed programs, Wi-Fi network names, nearby devices | 7 | Planned | Differs: No Wi-Fi passwords or mail profiles. Lists devices the PC already knows, without scanning |
-| MAN-09 | Remote command line | 7 | Planned | Differs: Admin only, logged, and shown to the student |
+| MAN-09 | Remote command line | 7 | Next | Differs: Admin only. The student sees it for as long as it is open, and both logs say who opened it, but not what was typed. [terminal tests](crates/rw-console/tests/terminal.rs), [interface tests](apps/console/tests/interface/terminal.rs). Not tried on a real student PC yet |
 | MAN-10 | Action log on both sides | 1 | Tested | [lesson tests](crates/rw-console/tests/lesson.rs), [interface tests](apps/console/tests/interface.rs) |
 | MAN-11 | Several signed-in sessions on one Remote Desktop server | 7 | Planned | Citrix can't be tested here |
 
