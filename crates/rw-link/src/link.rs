@@ -134,12 +134,14 @@ where
 
     let sender = LinkSender { peer, queues: [control, media, bulk], closed: Arc::clone(&closed) };
     let local_close = wait_for_reason(closed.subscribe());
+    let is_closed = closed.subscribe();
     tokio::spawn(async move {
         let (reader, writer) = tokio::io::split(stream);
+        let queues = [control_out, media_out, bulk_out];
         let reason = tokio::select! {
             reason = local_close => reason,
-            reason = read_loop(reader, &transport, inbox_in, options) => reason,
-            reason = write_loop(writer, &transport, [control_out, media_out, bulk_out], options) => reason,
+            reason = read_loop(reader, &transport, inbox_in, &is_closed, options) => reason,
+            reason = write_loop(writer, &transport, queues, &is_closed, options) => reason,
         };
         tracing::debug!(?peer, ?reason, "link closed");
         set_reason(&closed, reason);
@@ -163,10 +165,15 @@ async fn wait_for_reason(mut closed: watch::Receiver<Option<CloseReason>>) -> Cl
     }
 }
 
+/// While there is always something to read or write, nothing else in the same task gets
+/// a turn for a while. So both loops look for themselves whether the link was closed.
+type IsClosed = watch::Receiver<Option<CloseReason>>;
+
 async fn read_loop(
     reader: impl AsyncRead + Unpin,
     transport: &StatelessTransportState,
     inbox: mpsc::Sender<(Channel, Vec<u8>)>,
+    is_closed: &IsClosed,
     options: LinkOptions,
 ) -> CloseReason {
     let mut reader = BufReader::with_capacity(64 * 1024, reader);
@@ -182,6 +189,9 @@ async fn read_loop(
                 Ok(Ok(size)) => size,
             },
         };
+        if is_closed.borrow().is_some() {
+            return CloseReason::Local;
+        }
         let Ok(length) = transport.read_message(nonce, &sealed[..size], &mut chunk) else {
             return CloseReason::Corrupt;
         };
@@ -223,6 +233,7 @@ async fn write_loop(
     mut writer: impl AsyncWrite + Unpin,
     transport: &StatelessTransportState,
     mut queues: [mpsc::Receiver<Outgoing>; 3],
+    is_closed: &IsClosed,
     options: LinkOptions,
 ) -> CloseReason {
     let mut active: [Option<Outgoing>; 3] = [None, None, None];
@@ -230,6 +241,9 @@ async fn write_loop(
     let mut wire = vec![0u8; 2 + MAX_SEALED];
     for nonce in 0u64.. {
         next_chunk(&mut queues, &mut active, &mut chunk, options.heartbeat).await;
+        if is_closed.borrow().is_some() {
+            return CloseReason::Local;
+        }
         let Ok(size) = transport.write_message(nonce, &chunk, &mut wire[2..]) else {
             return CloseReason::Corrupt;
         };
@@ -357,6 +371,19 @@ mod tests {
         assert_eq!(rx.recv().await, None);
         assert_eq!(other.closed().await, CloseReason::PeerClosed);
         assert_eq!(other.send(Channel::Control, &b"x"[..]).await, Err(SendError::Closed));
+    }
+
+    #[tokio::test]
+    async fn closing_does_not_wait_for_what_is_still_to_be_sent() {
+        // Which part of a link gets its turn first is left to chance.
+        for _ in 0..20 {
+            let ((tx, _keep), (_tx, mut rx)) = pair(8_000_000).await;
+            for _ in 0..4 {
+                tx.send(Channel::Bulk, vec![1; 100_000]).await.unwrap();
+            }
+            tx.close();
+            assert!(rx.recv().await.is_none(), "it went on sending");
+        }
     }
 
     #[tokio::test]
