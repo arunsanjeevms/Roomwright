@@ -6,6 +6,7 @@
 //! teacher uses.
 
 mod console;
+mod files;
 mod session;
 mod settings;
 mod share;
@@ -15,9 +16,13 @@ pub use console::{
     AddError, Console, ConsoleConfig, ConsoleError, ConsoleEvent, ConsoleHandle, LinkState,
     MediaHandler, RequestError,
 };
+pub use files::{
+    Collection, Direction, HandOut, Pickup, Progress, SearchEnd, Sorting, Transfer, TransferState,
+    measure,
+};
 pub use rw_store::{ActionRecord, LoggedAction, Outcome};
 pub use settings::{
-    Colours, ConsoleSettings, Enrolment, KeySequence, KnownPc, LessonSettings, OpenedThing, Place,
-    RunSettings, SavedQuestion, ViewSettings, WindowPlace,
+    Colours, ConsoleSettings, Enrolment, FileSettings, KeySequence, KnownPc, LessonSettings,
+    OpenedThing, Place, RunSettings, SavedQuestion, ViewSettings, WindowPlace,
 };
 pub use share::{OpenScreen, Seat, ShareLook, ShareSource, Sharing};
