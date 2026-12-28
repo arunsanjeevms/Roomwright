@@ -1,4 +1,4 @@
-use rw_proto::MonitorInfo;
+use rw_proto::{HardwareAddress, MonitorInfo, PowerState};
 
 use super::*;
 
@@ -12,6 +12,7 @@ fn pc(id: u8, name: &str, group: &[&str], place: Option<(f32, f32)>) -> KnownPc 
         name: name.into(),
         nickname: None,
         address: None,
+        cards: vec![HardwareAddress([2, 0, 0, 0, 0, id])],
         group: group.iter().map(|&part| part.into()).collect(),
         place: place.map(|(x, y)| Place { x, y }),
     }
@@ -64,8 +65,16 @@ fn report(room: &mut Room, id: u8, status: StudentStatus) {
     room.apply(&ConsoleEvent::Status { pc: key(id), status }, at("2026-12-27T10:00:00Z"));
 }
 
+fn selection(room: &Room) -> SelectionView {
+    room.selection(at("2026-12-27T10:00:00Z"))
+}
+
 fn views(room: &Room) -> Vec<DeskView> {
-    room.views(&TimeZone::UTC, |_| Image::default())
+    views_at(room, "2026-12-27T10:00:00Z")
+}
+
+fn views_at(room: &Room, time: &str) -> Vec<DeskView> {
+    room.views(at(time), &TimeZone::UTC, |_| Image::default())
 }
 
 fn names(room: &Room) -> Vec<String> {
@@ -337,7 +346,7 @@ fn details_leave_out_what_is_unknown() {
     room.choose_only(key(4));
     let labels = |room: &Room| {
         use slint::Model;
-        room.selection().facts.iter().map(|fact| fact.label.to_string()).collect::<Vec<_>>()
+        selection(room).facts.iter().map(|fact| fact.label.to_string()).collect::<Vec<_>>()
     };
     assert_eq!(labels(&room), ["PC", "Group"]);
     go_online(&mut room, 4);
@@ -345,9 +354,9 @@ fn details_leave_out_what_is_unknown() {
         MonitorInfo { name: "1".into(), left: 0, top: 0, width: 1920, height: 1080, primary: true };
     report(&mut room, 4, StudentStatus { monitors: vec![monitor], ..StudentStatus::default() });
     assert_eq!(labels(&room), ["PC", "Signed in", "Screens", "Group"]);
-    assert_eq!(room.selection().subtitle, "Connected");
+    assert_eq!(selection(&room).subtitle, "Connected");
     room.choose_all();
-    assert_eq!(room.selection().subtitle, "1 of 9 connected");
+    assert_eq!(selection(&room).subtitle, "1 of 9 connected");
 }
 
 #[test]
@@ -356,4 +365,56 @@ fn groups_list_their_parents_once() {
     assert_eq!(groups, ["Year 8", "Year 8 / Set 1", "Year 8 / Set 2"]);
     assert_eq!(parse_group(" Year 8 /  / Set 2 "), ["Year 8", "Set 2"]);
     assert!(parse_group("  ").is_empty());
+}
+
+#[test]
+fn a_countdown_shows_on_the_desk_and_explains_why_it_is_empty() {
+    let mut room = room();
+    (1..=3).for_each(|id| go_online(&mut room, id));
+    let leaving = PowerState::Leaving { action: PowerAction::ShutDown, seconds: 60 };
+    let countdown = ConsoleEvent::Power { pc: key(2), state: leaving };
+    assert!(!room.is_counting());
+    assert!(room.apply(&countdown, at("2026-12-27T10:00:00Z")));
+    assert!(room.is_counting());
+    let desk = &views_at(&room, "2026-12-27T10:00:15Z")[1];
+    assert_eq!((desk.leaving.as_str(), desk.note.as_str()), ("0:45", "Shuts down in 0:45"));
+    let leaving = room.leaving(at("2026-12-27T10:00:15Z"));
+    assert_eq!(leaving, [(key(2), PowerAction::ShutDown, 45)]);
+
+    // The first drops out by itself, the second as it was told.
+    let end = at("2026-12-27T10:01:10Z");
+    room.apply(&link(1, LinkState::Offline), end);
+    room.apply(&link(2, LinkState::Offline), end);
+    let desks = views_at(&room, "2026-12-27T10:02:00Z");
+    assert_eq!((desks[1].leaving.as_str(), desks[1].note.as_str()), ("", "Shut down at 10:01"));
+    assert_eq!(desks[0].note, "Off since 10:01");
+    assert_eq!([desks[0].state, desks[1].state], [DeskState::Offline, DeskState::Off]);
+    let needs = room.needs(at("2026-12-27T10:02:00Z"), &TimeZone::UTC);
+    let titles: Vec<&str> = needs.iter().map(|need| need.title.as_str()).collect();
+    assert_eq!(titles, ["LAB-1"], "nobody has to look after a PC that was switched off");
+}
+
+#[test]
+fn pcs_that_are_off_can_be_woken() {
+    let mut room = room();
+    (1..=7).for_each(|id| go_online(&mut room, id));
+    // Nobody knows the network card of the ninth yet.
+    let mut pcs: Vec<KnownPc> = room.desks.iter().map(|desk| desk.pc.clone()).collect();
+    pcs[8].cards.clear();
+    room.sync(&ConsoleSettings { pcs, ..ConsoleSettings::default() });
+    assert_eq!(room.sleepers(), [key(8)]);
+    room.choose_only(key(1));
+    assert!(room.sleepers().is_empty());
+    assert_eq!(selection(&room).asleep, 0);
+    room.choose_all();
+    assert_eq!((selection(&room).count, selection(&room).asleep), (9, 1));
+
+    room.woken(&key(8), at("2026-12-27T10:00:00Z"));
+    assert_eq!(views(&room)[7].note, "Waking up");
+    assert_eq!(views(&room)[7].state, DeskState::Starting);
+    room.choose_only(key(8));
+    assert_eq!(selection(&room).subtitle, "Starting");
+    go_online(&mut room, 8);
+    assert_eq!(views(&room)[7].note, "");
+    assert!(room.sleepers().is_empty());
 }
