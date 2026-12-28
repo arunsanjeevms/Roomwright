@@ -187,7 +187,7 @@ fn titles(windows: &[String]) -> String {
     }
 }
 
-fn some_of(names: &[&str]) -> String {
+pub(crate) fn some_of(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [only] => (*only).to_owned(),

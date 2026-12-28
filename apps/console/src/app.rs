@@ -31,6 +31,7 @@ use slint::{
 use tokio::{runtime::Handle, sync::mpsc::UnboundedReceiver};
 
 use crate::{
+    files::{AskWhich, FileWork},
     look::Look,
     own_screen::OwnScreen,
     pictures::{CLOSE_UP, Pictures, Signals, WALL},
@@ -135,12 +136,15 @@ pub type CopyText = Box<dyn Fn(&str) -> Result<(), String>>;
 pub struct Surroundings {
     pub place_window: PlaceWindow,
     pub ask_where: AskWhere,
+    pub ask_which: AskWhich,
     /// Where to look for PCs: usually every network's broadcast address.
     pub search_targets: Box<dyn Fn() -> Vec<SocketAddr>>,
     /// The names and addresses under which student PCs can reach this one.
     pub own_addresses: Box<dyn Fn() -> Vec<String>>,
     /// Where saved pictures go unless the settings say otherwise.
     pub picture_folder: PathBuf,
+    pub documents: PathBuf,
+    pub show_folder: ShowFolder,
     pub copy: CopyText,
     /// The text that was copied last on this PC. Empty if there is none.
     pub paste: Box<dyn Fn() -> Result<String, String>>,
@@ -152,6 +156,9 @@ pub struct Surroundings {
     pub open_practice: Option<OpenPractice>,
     pub zone: TimeZone,
 }
+
+/// Shows a folder the way Windows does.
+pub type ShowFolder = Box<dyn Fn(&Path) -> Result<(), String>>;
 
 pub type OpenPractice = Box<dyn Fn() -> std::io::Result<()>>;
 
@@ -191,6 +198,7 @@ pub struct App {
     pub(crate) on_show: OnShow,
     /// What runs on the PCs that the dialog about programs is about.
     pub(crate) programs: RefCell<ProgramList>,
+    pub(crate) files: FileWork,
     /// Which PCs didn't do something a moment ago, and why.
     failures: RefCell<Vec<(PublicKey, String)>>,
 
@@ -238,6 +246,7 @@ impl App {
             last_message: Cell::default(),
             on_show: OnShow::default(),
             programs: RefCell::default(),
+            files: FileWork::default(),
             failures: RefCell::default(),
             view_timer: Timer::default(),
             toast_timer: Timer::default(),
@@ -282,6 +291,7 @@ impl App {
         self.connect_lesson();
         self.connect_share();
         self.connect_run();
+        self.connect_files();
         {
             let mut room = self.room.borrow_mut();
             room.set_grid(settings.view.grid);
@@ -362,10 +372,17 @@ impl App {
             }
         });
         on!(self, on_quit() => |app| {
-            app.remember_view();
-            let _ = app.window.hide();
-            let _ = slint::quit_event_loop();
+            if app.may_close() {
+                app.leave();
+            }
         });
+        on!(self, on_quit_anyway() => |app| app.leave());
+    }
+
+    fn leave(&self) {
+        self.remember_view();
+        let _ = self.window.hide();
+        let _ = slint::quit_event_loop();
     }
 
     // ---- The board
@@ -619,6 +636,8 @@ impl App {
                 self.change_room(|room| room.apply(event, Timestamp::now()));
             }
             ConsoleEvent::ShareChanged => self.share_changed(),
+            // These come in many times a second while files are on their way.
+            ConsoleEvent::TransferChanged => return self.transfers_changed(),
             // These come in one after the other while a pointer moves.
             ConsoleEvent::SharedInput { pc, event } => return self.guest_input(*pc, *event),
         }
@@ -848,7 +867,10 @@ impl App {
             SheetKind::Open | SheetKind::Programs | SheetKind::Sound | SheetKind::Power => {
                 self.run_sheet_opening(kind);
             }
+            SheetKind::HandOut | SheetKind::Collect => self.files_sheet_opening(kind),
             SheetKind::Regroup
+            | SheetKind::Transfer
+            | SheetKind::StillGoing
             | SheetKind::About
             | SheetKind::Message
             | SheetKind::Sent
@@ -1311,6 +1333,10 @@ fn action_in_words(name: &str) -> &str {
         "run.desktop" => "Minimised every window",
         "run.screensaver.start" => "Started the screensaver",
         "run.screensaver.stop" => "Ended the screensaver",
+        "files.send" => "Handed out files",
+        "files.find" => "Looked for files",
+        "files.collect" => "Collected files",
+        "files.delete" => "Deleted files",
         other => other,
     }
 }
