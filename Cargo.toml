@@ -49,6 +49,8 @@ toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 zeroize = "1.9"
+# The macro that makes COM objects refers to it by name.
+windows-core = "0.101"
 zune-jpeg = "0.5"
 
 i-slint-backend-testing = "=1.19.1"
@@ -94,6 +96,8 @@ opt-level = 3
 [profile.dev.package.poly1305]
 opt-level = 3
 [profile.dev.package.curve25519-dalek]
+opt-level = 3
+[profile.dev.package.sha2]
 opt-level = 3
 [profile.dev.package.i-slint-core]
 opt-level = 2
