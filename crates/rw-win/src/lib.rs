@@ -22,6 +22,7 @@ pub mod service;
 pub mod session;
 pub mod sound;
 pub mod system;
+pub mod terminal;
 pub mod usage;
 
 /// A Windows call that failed, and what we were trying to do at the time.
