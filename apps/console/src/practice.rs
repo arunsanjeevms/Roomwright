@@ -7,6 +7,7 @@
 
 mod pc;
 mod screens;
+mod share;
 mod texts;
 
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
@@ -178,11 +179,12 @@ async fn student(
 mod tests {
     use std::{collections::HashSet, time::Instant};
 
-    use rw_console::{Console, ConsoleConfig, ConsoleEvent};
-    use rw_proto::{Letter, LetterKind, MessageId, PublicKey};
+    use rw_console::{Console, ConsoleConfig, ConsoleEvent, Seat, ShareLook, ShareSource};
+    use rw_media::{Frame, TestPattern, compare::difference};
+    use rw_proto::{Letter, LetterKind, MessageId, MonitorChoice, PublicKey};
     use tokio::{sync::mpsc::UnboundedReceiver, time::timeout};
 
-    use super::*;
+    use super::{share::LARGEST, *};
 
     const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -251,6 +253,59 @@ mod tests {
                 Some(_) => {}
                 None => panic!("the console has gone"),
             }
+        }
+        lesson.class.stop().await;
+        drop(handle);
+        lesson.console.stop().await;
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn everyone_sees_a_shared_screen_and_a_few_close_it() {
+        let lesson = lesson(20).await;
+        let handle = lesson.console.handle();
+        let pcs = handle.settings().pcs;
+        let keys: Vec<PublicKey> = pcs.iter().map(|pc| pc.key).collect();
+        let pattern = || TestPattern::new(9, LARGEST.0, LARGEST.1).paused();
+        let there = pattern().frame_at(0);
+        // It fills the made-up monitor below the bar with the buttons.
+        let sees = |seat| {
+            let mut picture = lesson.class._screens.picture(seat).unwrap();
+            let bar = (picture.height - LARGEST.1) as usize * picture.width as usize * 4;
+            let below = picture.pixels.split_off(bar);
+            let below = Frame { width: LARGEST.0, height: LARGEST.1, pixels: below };
+            difference(&below, &there).unwrap().worst_block < 25.0
+        };
+        let source = ShareSource::Own {
+            open: Arc::new(move || Ok(Box::new(pattern()))),
+            monitor: MonitorChoice::Primary,
+        };
+        assert!(!sees(0));
+        let look = ShareLook { can_close: true, ..ShareLook::default() };
+        handle.share(source, &keys, look).unwrap();
+
+        let seats = |wanted| {
+            let seats = handle.sharing().unwrap().seats;
+            seats.values().filter(|seat| **seat == wanted).count()
+        };
+        let end = Instant::now() + PATIENCE;
+        while seats(Seat::Closed) != 3 || seats(Seat::Watching) != CLASS.len() - 3 {
+            let seats = handle.sharing().map(|sharing| sharing.seats);
+            assert!(Instant::now() < end, "{seats:?}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        // Whoever has closed it is back at work, and nobody else.
+        let has_seat = |seat: usize| {
+            let key = pcs.iter().find(|pc| pc.label() == CLASS[seat].0).unwrap().key;
+            handle.sharing().unwrap().seats[&key]
+        };
+        while !(0..CLASS.len()).all(|seat| sees(seat) == (has_seat(seat) == Seat::Watching)) {
+            assert!(Instant::now() < end, "not everyone sees it");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        handle.stop_sharing();
+        while (0..CLASS.len()).any(sees) {
+            assert!(Instant::now() < end, "it is still there");
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
         lesson.class.stop().await;
         drop(handle);
