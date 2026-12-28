@@ -1,0 +1,95 @@
+// A teacher who is standing here types their password, and whoever uses this PC gets
+// more time for today.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Fine, Glyph, Notice, PushButton, Tone, TextField, Segmented, Field } from "@rw/controls.slint";
+
+export component MoreTimeWindow inherits Window {
+    // How much there is to choose from, such as "15 min".
+    in property <[string]> amounts;
+    in-out property <int> amount;
+    in-out property <string> password;
+    // Why it didn't work the last time.
+    in property <string> problem;
+    // The password is on its way, or being checked.
+    in property <bool> busy;
+    out property <length> wanted-height: all.preferred-height;
+    callback give;
+    callback dismiss;
+
+    public function start-typing() {
+        password-field.focus();
+    }
+
+    title: @tr("More time for today");
+    icon: Icons.mark;
+    always-on-top: true;
+    width: 420px;
+    background: Theme.panel;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+
+    all := VerticalLayout {
+        padding: 22px;
+        spacing: 16px;
+
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: start;
+                Glyph { source: Icons.clock; size: 22px; colorize: Theme.blue; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Words { text: @tr("A teacher can give more time"); font-weight: 700; wrap: word-wrap; }
+                Fine { text: @tr("It counts for today and only for whoever is signed in here."); wrap: word-wrap; }
+            }
+        }
+
+        Field {
+            title: @tr("How much");
+            Segmented {
+                label: @tr("How much");
+                options: root.amounts;
+                current <=> root.amount;
+            }
+        }
+
+        Field {
+            title: @tr("The teacher's password");
+            password-field := TextField {
+                label: @tr("The teacher's password");
+                secret: true;
+                wrong: root.problem != "";
+                text <=> root.password;
+                accepted => { root.give(); }
+                cancelled => { root.dismiss(); }
+            }
+        }
+
+        if root.problem != "": Notice {
+            text: root.problem;
+            marker: Theme.red;
+            wash: Theme.red-wash;
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 0;
+            alignment: end;
+            spacing: 10px;
+            PushButton {
+                text: @tr("Cancel");
+                clicked => { root.dismiss(); }
+            }
+            PushButton {
+                text: root.busy ? @tr("Checking…") : @tr("Give more time");
+                tone: Tone.primary;
+                enabled: !root.busy && root.password != "";
+                clicked => { root.give(); }
+            }
+        }
+    }
+}
