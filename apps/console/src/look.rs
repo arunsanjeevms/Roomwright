@@ -7,6 +7,7 @@ use std::{
     time::Duration,
 };
 
+use jiff::Timestamp;
 use rw_console::{LinkState, RequestError};
 use rw_proto::{
     Codec, Command, HelpCommand, InputEvent, LookCommand, MonitorChoice, PublicKey, Reply,
@@ -220,7 +221,7 @@ impl Look {
         self.window.set_on_show(app.student_on_show() == Some(pc));
         if !self.has_picture.get() {
             // "Live" is about the small picture on the board.
-            self.window.set_state(match room.state(&pc) {
+            self.window.set_state(match room.state(&pc, Timestamp::now()) {
                 DeskState::Live => DeskState::Waiting,
                 state => state,
             });

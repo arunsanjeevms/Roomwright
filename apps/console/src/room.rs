@@ -10,10 +10,13 @@ use std::{
 
 use jiff::{Timestamp, tz::TimeZone};
 use rw_console::{ConsoleEvent, ConsoleSettings, KnownPc, LinkState, Place};
-use rw_proto::{PublicKey, ScreenState, StudentStatus};
+use rw_proto::{PowerAction, PublicKey, ScreenState, StudentStatus};
 use slint::{Image, ModelRc, VecModel};
 
-use crate::ui::{DeskState, DeskView, Direction, FactView, NeedView, SelectionView};
+use crate::{
+    leaving::{self, Away, PcPower},
+    ui::{DeskState, DeskView, Direction, FactView, NeedView, SelectionView},
+};
 
 /// Someone who hasn't touched their PC for this long is worth a mention.
 const IDLE_AFTER: u32 = 300;
@@ -98,12 +101,18 @@ struct Desk {
     status: Option<StudentStatus>,
     hand: Option<Timestamp>,
     has_picture: bool,
+    power: PcPower,
 }
 
 impl Desk {
-    fn state(&self, paused: bool) -> DeskState {
+    fn state(&self, now: Timestamp, paused: bool) -> DeskState {
         match self.link {
-            LinkState::Offline => DeskState::Offline,
+            LinkState::Offline => match self.power.away(now) {
+                Some(Away::Off) => DeskState::Off,
+                Some(Away::Asleep) => DeskState::Asleep,
+                Some(Away::Starting) => DeskState::Starting,
+                None => DeskState::Offline,
+            },
             LinkState::Incompatible => DeskState::Outdated,
             LinkState::Online => match self.status.as_ref().map(|status| status.screen) {
                 Some(ScreenState::Protected) => DeskState::Protected,
@@ -116,7 +125,15 @@ impl Desk {
         }
     }
 
-    fn note(&self, zone: &TimeZone) -> String {
+    /// Whether a packet to its network card might switch it on.
+    fn can_be_woken(&self) -> bool {
+        self.link == LinkState::Offline && !self.pc.cards.is_empty()
+    }
+
+    fn note(&self, now: Timestamp, zone: &TimeZone) -> String {
+        if let Some(note) = self.power.note(now, zone) {
+            return note;
+        }
         match (self.link, &self.status) {
             (LinkState::Offline, _) => match self.lost {
                 Some(at) => format!("Off since {}", clock(at, zone)),
@@ -171,6 +188,7 @@ impl Room {
                     status: None,
                     hand: None,
                     has_picture: false,
+                    power: PcPower::default(),
                 },
             };
             self.desks.push(desk);
@@ -182,7 +200,8 @@ impl Room {
     pub fn apply(&mut self, event: &ConsoleEvent, now: Timestamp) -> bool {
         let (ConsoleEvent::Link { pc, .. }
         | ConsoleEvent::Status { pc, .. }
-        | ConsoleEvent::Hand { pc, .. }) = event
+        | ConsoleEvent::Hand { pc, .. }
+        | ConsoleEvent::Power { pc, .. }) = event
         else {
             return false;
         };
@@ -193,6 +212,10 @@ impl Room {
             ConsoleEvent::Link { state, .. } => {
                 if desk.link == LinkState::Online && *state == LinkState::Offline {
                     desk.lost = Some(now);
+                    desk.power.lost(now);
+                }
+                if *state == LinkState::Online {
+                    desk.power.connected();
                 }
                 if *state != LinkState::Online {
                     desk.status = None;
@@ -202,6 +225,7 @@ impl Room {
                 desk.link = *state;
             }
             ConsoleEvent::Status { status, .. } => desk.status = Some(status.clone()),
+            ConsoleEvent::Power { state, .. } => desk.power.heard(state, now),
             ConsoleEvent::Hand { raised, .. } => {
                 desk.hand = if *raised { desk.hand.or(Some(now)) } else { None };
             }
@@ -313,6 +337,35 @@ impl Room {
         self.shown().map(|desk| desk.pc.key).filter(is_meant).collect()
     }
 
+    /// Who can be woken: those who are chosen and off, or all who are shown and off
+    /// while nobody is chosen.
+    pub fn sleepers(&self) -> Vec<PublicKey> {
+        let is_meant = |key: &PublicKey| self.chosen.is_empty() || self.chosen.contains(key);
+        let off = self.shown().filter(|desk| desk.can_be_woken()).map(|desk| desk.pc.key);
+        off.filter(is_meant).collect()
+    }
+
+    /// Notes that a PC was called. It takes a while until it is back.
+    pub fn woken(&mut self, key: &PublicKey, now: Timestamp) {
+        if let Some(desk) = self.desks.iter_mut().find(|desk| desk.pc.key == *key) {
+            desk.power.woken(now);
+        }
+    }
+
+    /// Every PC with a countdown, what it leads to and how many seconds are left.
+    pub fn leaving(&self, now: Timestamp) -> Vec<(PublicKey, PowerAction, u32)> {
+        let countdown = |desk: &Desk| {
+            let (action, seconds) = desk.power.countdown(now)?;
+            Some((desk.pc.key, action, seconds))
+        };
+        self.desks.iter().filter_map(countdown).collect()
+    }
+
+    /// Whether anything here changes with every second.
+    pub fn is_counting(&self) -> bool {
+        self.desks.iter().any(|desk| desk.power.is_counting())
+    }
+
     /// Everyone else in the group on show. A student's screen is for the whole
     /// class, so a search that found this student doesn't count.
     pub fn others(&self, than: &PublicKey) -> Vec<PublicKey> {
@@ -343,13 +396,22 @@ impl Room {
         desk.map(|desk| desk.pc.label().to_owned()).unwrap_or_default()
     }
 
+    /// The PC itself, such as "Priya's PC", or "LAB-07" if it has no student's name.
+    pub fn name_of_pc(&self, key: &PublicKey) -> String {
+        let pc = self.desks.iter().map(|desk| &desk.pc).find(|pc| pc.key == *key);
+        pc.map_or_else(String::new, |pc| match pc.label() {
+            label if label == pc.name => label.to_owned(),
+            label => format!("{label}'s PC"),
+        })
+    }
+
     pub fn status(&self, key: &PublicKey) -> Option<&StudentStatus> {
         self.desks.iter().find(|desk| desk.pc.key == *key)?.status.as_ref()
     }
 
-    pub fn state(&self, key: &PublicKey) -> DeskState {
+    pub fn state(&self, key: &PublicKey, now: Timestamp) -> DeskState {
         let desk = self.desks.iter().find(|desk| desk.pc.key == *key);
-        desk.map_or(DeskState::Offline, |desk| desk.state(false))
+        desk.map_or(DeskState::Offline, |desk| desk.state(now, false))
     }
 
     pub fn choose_all(&mut self) {
@@ -608,15 +670,20 @@ impl Room {
         self.desks.iter().filter(|desk| desk.link == LinkState::Online).count()
     }
 
-    pub fn views(&self, zone: &TimeZone, picture: impl Fn(&PublicKey) -> Image) -> Vec<DeskView> {
+    pub fn views(
+        &self,
+        now: Timestamp,
+        zone: &TimeZone,
+        picture: impl Fn(&PublicKey) -> Image,
+    ) -> Vec<DeskView> {
         self.shown()
             .map(|desk| {
                 let status = desk.status.as_ref();
                 DeskView {
                     id: desk.id,
                     name: desk.pc.label().into(),
-                    note: desk.note(zone).into(),
-                    state: desk.state(self.paused),
+                    note: desk.note(now, zone).into(),
+                    state: desk.state(now, self.paused),
                     picture: picture(&desk.pc.key),
                     x: desk.place.x,
                     y: desk.place.y,
@@ -626,6 +693,10 @@ impl Room {
                     eyes_up: status.is_some_and(|status| status.eyes_up),
                     locked: status.is_some_and(|status| status.locked),
                     controlled: status.is_some_and(|status| status.controlled_by.is_some()),
+                    leaving: match desk.power.countdown(now) {
+                        Some((_, seconds)) => leaving::countdown(seconds).into(),
+                        None => Default::default(),
+                    },
                 }
             })
             .collect()
@@ -638,7 +709,7 @@ impl Room {
             id: desk.id,
             title: desk.pc.label().into(),
             note: note.into(),
-            state: desk.state(false),
+            state: desk.state(now, false),
             hand,
         };
         let mut hands: Vec<(Timestamp, &Desk)> =
@@ -648,6 +719,7 @@ impl Room {
             .desks
             .iter()
             .filter(|desk| desk.link == LinkState::Offline)
+            .filter(|desk| desk.power.away(now).is_none())
             .filter_map(|desk| Some((desk.lost?, desk)))
             .collect();
         lost.sort_by_key(|(since, _)| std::cmp::Reverse(*since));
@@ -672,20 +744,27 @@ impl Room {
         raised.chain(gone).chain(outdated).collect()
     }
 
-    pub fn selection(&self) -> SelectionView {
+    pub fn selection(&self, now: Timestamp) -> SelectionView {
         let chosen: Vec<&Desk> =
             self.shown().filter(|desk| self.chosen.contains(&desk.pc.key)).collect();
         let online = chosen.iter().filter(|desk| desk.link == LinkState::Online).count();
+        let asleep = chosen.iter().filter(|desk| desk.can_be_woken()).count() as i32;
         let facts = |facts: Vec<FactView>| ModelRc::new(VecModel::from(facts));
         match chosen.as_slice() {
             [] => SelectionView::default(),
             [desk] => SelectionView {
                 count: 1,
                 online: online as i32,
+                asleep,
                 title: desk.pc.label().into(),
                 subtitle: match desk.link {
                     LinkState::Online => "Connected",
-                    LinkState::Offline => "Not connected",
+                    LinkState::Offline => match desk.power.away(now) {
+                        Some(Away::Off) => "Switched off",
+                        Some(Away::Asleep) => "Asleep",
+                        Some(Away::Starting) => "Starting",
+                        None => "Not connected",
+                    },
                     LinkState::Incompatible => "Needs a Roomwright update",
                 }
                 .into(),
@@ -694,6 +773,7 @@ impl Room {
             many => SelectionView {
                 count: many.len() as i32,
                 online: online as i32,
+                asleep,
                 title: format!("{} desks", many.len()).into(),
                 subtitle: if online == many.len() {
                     "All connected".into()
@@ -730,7 +810,7 @@ fn about(desk: &Desk) -> Vec<FactView> {
     facts
 }
 
-fn clock(at: Timestamp, zone: &TimeZone) -> String {
+pub(crate) fn clock(at: Timestamp, zone: &TimeZone) -> String {
     at.to_zoned_datetime(zone.clone()).strftime("%H:%M").to_string()
 }
 
