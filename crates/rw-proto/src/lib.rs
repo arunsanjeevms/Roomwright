@@ -4,6 +4,7 @@
 //! This crate performs no I/O. `rw-link` moves the bytes; this crate says what
 //! they mean.
 
+mod audit;
 pub mod frame;
 mod help;
 mod ids;
@@ -11,11 +12,13 @@ mod input;
 mod media;
 mod message;
 mod role;
+mod run;
 mod share;
 mod talk;
 
+pub use audit::LogFilter;
 pub use help::{HelpCommand, Hold, InputEvent, KeyStep, Modifiers};
-pub use ids::{MessageId, PublicKey, RequestId, StreamId};
+pub use ids::{HardwareAddress, MessageId, PublicKey, RequestId, StreamId};
 pub use input::PointerButton;
 pub use media::{
     Codec, MediaPacket, MediaPayload, MonitorChoice, MonitorInfo, Patch, ScreenState, ViewOptions,
@@ -26,6 +29,9 @@ pub use message::{
     StudentStatus, ToConsole, ToStudent,
 };
 pub use role::Role;
+pub use run::{
+    LONGEST_COUNTDOWN, Launch, Power, PowerAction, PowerState, RunCommand, RunningProgram,
+};
 pub use share::{ShareCommand, ShareEvent, ShareOptions};
 pub use talk::{Answer, LONGEST_TEXT, Letter, LetterKind, MOST_CHOICES, TalkCommand};
 

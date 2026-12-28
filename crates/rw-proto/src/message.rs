@@ -2,9 +2,10 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Answer, CodecError, HelpCommand, InputEvent, LetterKind, MIN_PROTOCOL_VERSION, MediaPacket,
-    MessageId, MonitorChoice, MonitorInfo, PROTOCOL_VERSION, RequestId, Role, ScreenState,
-    ShareCommand, ShareEvent, StreamId, TalkCommand, ViewOptions, WallOptions,
+    Answer, CodecError, HardwareAddress, HelpCommand, InputEvent, MIN_PROTOCOL_VERSION,
+    MediaPacket, MessageId, MonitorChoice, MonitorInfo, PROTOCOL_VERSION, PowerState, RequestId,
+    Role, RunCommand, RunningProgram, ScreenState, ShareCommand, ShareEvent, StreamId, TalkCommand,
+    ViewOptions, WallOptions,
 };
 
 /// What this device can do, so the other side only offers what will work.
@@ -29,6 +30,8 @@ pub struct Hello {
     /// Present only on a student PC's first connection. It proves the PC holds
     /// the enrolment token without sending the token itself.
     pub enrolment_proof: Option<[u8; 32]>,
+    /// The student PC's network cards, so that it can be woken when it is off.
+    pub cards: Vec<HardwareAddress>,
 }
 
 impl Hello {
@@ -40,6 +43,7 @@ impl Hello {
             name: name.into(),
             capabilities,
             enrolment_proof: None,
+            cards: Vec::new(),
         }
     }
 }
@@ -65,6 +69,7 @@ pub enum Command {
     Help(HelpCommand),
     Talk(TalkCommand),
     Share(ShareCommand),
+    Run(RunCommand),
 }
 
 impl Command {
@@ -73,68 +78,9 @@ impl Command {
     pub fn required_role(&self) -> Role {
         match self {
             Command::Look(_) => Role::Viewer,
-            Command::Help(_) | Command::Talk(_) | Command::Share(_) => Role::Teacher,
-        }
-    }
-
-    /// Whether this follows from scrolling or a lost packet rather than from
-    /// something the teacher did. Logging it would only bury real actions.
-    pub fn is_routine(&self) -> bool {
-        matches!(self, Command::Look(LookCommand::Refresh(_) | LookCommand::StopWall))
-    }
-
-    /// The words a teacher sent, for the audit log. What was on a clipboard or
-    /// typed with keys stays out of it: that may be anything, even a password.
-    pub fn audit_detail(&self) -> String {
-        const LONGEST: usize = 200;
-        let words = match self {
-            Command::Help(HelpCommand::Hold(hold)) => hold.eyes_up.as_deref(),
-            Command::Talk(TalkCommand::Send(letter)) => Some(letter.text.as_str()),
-            _ => None,
-        };
-        let words = words.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
-        if words.chars().count() <= LONGEST {
-            return words;
-        }
-        words.chars().take(LONGEST).chain(['…']).collect()
-    }
-
-    /// A short, stable name for the audit log.
-    pub fn audit_name(&self) -> &'static str {
-        match self {
-            Command::Look(look) => match look {
-                LookCommand::WatchWall(_) => "look.wall.start",
-                LookCommand::StopWall => "look.wall.stop",
-                LookCommand::OpenView(view) if view.for_class => "share.student-screen",
-                LookCommand::OpenView(_) => "look.view.open",
-                LookCommand::CloseView(_) => "look.view.close",
-                LookCommand::Refresh(_) => "look.refresh",
-                LookCommand::Snapshot(_) => "look.snapshot",
-            },
-            Command::Help(help) => match help {
-                HelpCommand::TakeControl(_) => "help.control.start",
-                HelpCommand::EndControl => "help.control.end",
-                HelpCommand::Hold(hold) => match (hold.lock_input, hold.eyes_up.is_some()) {
-                    (_, true) => "help.eyes-up",
-                    (true, false) => "help.lock",
-                    (false, false) => "help.release",
-                },
-                HelpCommand::SetClipboard(_) => "help.clipboard.set",
-                HelpCommand::GetClipboard => "help.clipboard.get",
-                HelpCommand::PressKeys(_) => "help.keys",
-            },
-            Command::Talk(talk) => match talk {
-                TalkCommand::Send(letter) => match letter.kind {
-                    LetterKind::Message { .. } => "talk.message",
-                    LetterKind::Question { .. } => "talk.question",
-                },
-                TalkCommand::Withdraw(_) => "talk.withdraw",
-                TalkCommand::LowerHand => "talk.lower-hand",
-            },
-            Command::Share(share) => match share {
-                ShareCommand::Show(_) => "share.show",
-                ShareCommand::Stop => "share.stop",
-            },
+            Command::Help(_) | Command::Talk(_) | Command::Share(_) | Command::Run(_) => {
+                Role::Teacher
+            }
         }
     }
 }
@@ -163,6 +109,14 @@ pub enum Reply {
     /// A complete JPEG picture.
     Snapshot(Bytes),
     Clipboard(String),
+    Programs(Vec<RunningProgram>),
+    /// How closing a program went.
+    Closed {
+        /// What people call it.
+        name: String,
+        /// Copies that are still there, perhaps asking whether to save.
+        left: u32,
+    },
 }
 
 /// Why a student PC did not carry out a command.
@@ -206,6 +160,8 @@ pub enum StudentEvent {
         answer: Answer,
     },
     Share(ShareEvent),
+    /// A countdown started, was called off, or came to nothing.
+    Power(PowerState),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,6 +210,5 @@ mod tests {
         assert_eq!(sealed.open().unwrap(), command);
         assert_eq!(command.required_role(), Role::Viewer);
         assert_eq!(command.audit_name(), "look.refresh");
-        assert!(command.is_routine());
     }
 }
