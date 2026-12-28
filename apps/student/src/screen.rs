@@ -11,11 +11,12 @@ use rw_win::{
 };
 use slint::{
     ComponentHandle, PhysicalPosition, PhysicalSize, Rgba8Pixel, SharedPixelBuffer, Window,
+    winit_030::WinitWindowAccessor,
 };
 
 use crate::{
     Surroundings,
-    ui::{BannerWindow, EyesUpWindow, LetterWindow, NotesWindow, ShareWindow},
+    ui::{BannerWindow, EyesUpWindow, LetterWindow, MoreTimeWindow, NotesWindow, ShareWindow},
 };
 
 /// How large a shared screen opens beside the student's work, in logical pixels.
@@ -95,6 +96,12 @@ impl Surroundings for RealScreen {
         if let Some(handle) = handle_of(window.window()) {
             raise(handle, true);
         }
+    }
+
+    fn hand_over(&self, window: &MoreTimeWindow) -> bool {
+        // The person who clicked is using one of our windows, so Windows allows it.
+        let handed_over = window.window().with_winit_window(|window| window.focus_window());
+        handed_over.is_some()
     }
 
     fn save_picture(
