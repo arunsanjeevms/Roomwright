@@ -1,6 +1,8 @@
 //! The teacher console: its windows, and what connects them to the console core.
 
 pub mod app;
+pub mod files;
+mod found;
 mod keys;
 mod leaving;
 mod lesson;
@@ -14,5 +16,6 @@ pub mod room;
 mod run;
 mod share;
 mod talk;
+mod transfers;
 
 pub use rw_console_ui as ui;
