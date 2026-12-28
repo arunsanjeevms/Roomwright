@@ -76,36 +76,37 @@ fn share(percent: u8) -> f32 {
     f32::from(percent.min(100)) / 100.0
 }
 
-/// Keeps the sound of this PC at or below a level. Everything is as before once it
-/// is let go.
+/// Keeps the sound of this PC at or below a level. Once that is over, it is as the
+/// person had it.
 #[derive(Default)]
 pub struct SoundLimit {
-    keeper: Option<(mpsc::Sender<u8>, JoinHandle<()>)>,
+    keeper: Option<(mpsc::Sender<Option<u8>>, JoinHandle<()>)>,
 }
 
 impl SoundLimit {
-    /// Sets the limit in percent, or lifts it.
+    /// Sets the limit in percent, or lifts it. It takes effect a moment later.
     pub fn set(&mut self, loudest: Option<u8>) {
-        let Some(loudest) = loudest else { return self.lift() };
-        if let Some((limits, _)) = &self.keeper
-            && limits.send(loudest).is_ok()
-        {
-            return;
-        }
-        let (limits, wanted) = mpsc::channel();
-        let keeper = thread::Builder::new().name("sound limit".into()).spawn(move || {
-            if let Err(error) = keep(loudest, &wanted) {
-                tracing::warn!(%error, "the sound can't be limited");
+        if self.keeper.is_none() && loudest.is_some() {
+            let (limits, wanted) = mpsc::channel();
+            let keeper = thread::Builder::new().name("sound limit".into()).spawn(move || {
+                if let Err(error) = keep(&wanted) {
+                    tracing::warn!(%error, "the sound can't be limited");
+                }
+            });
+            match keeper {
+                Ok(keeper) => self.keeper = Some((limits, keeper)),
+                Err(error) => tracing::warn!(%error, "the sound can't be limited"),
             }
-        });
-        match keeper {
-            Ok(keeper) => self.keeper = Some((limits, keeper)),
-            Err(error) => tracing::warn!(%error, "the sound can't be limited"),
+        }
+        if let Some((limits, _)) = &self.keeper {
+            let _ = limits.send(loudest);
         }
     }
+}
 
-    /// Returns once the sound is as it was.
-    fn lift(&mut self) {
+impl Drop for SoundLimit {
+    /// Returns once the sound is as the person had it.
+    fn drop(&mut self) {
         if let Some((limits, keeper)) = self.keeper.take() {
             drop(limits);
             let _ = keeper.join();
@@ -113,78 +114,92 @@ impl SoundLimit {
     }
 }
 
-impl Drop for SoundLimit {
-    fn drop(&mut self) {
-        self.lift();
-    }
-}
-
-/// Runs until nobody wants a limit any more.
-fn keep(mut loudest: u8, wanted: &mpsc::Receiver<u8>) -> Result<(), WinError> {
+/// Runs until nobody can set a limit any more.
+fn keep(wanted: &mpsc::Receiver<Option<u8>>) -> Result<(), WinError> {
     let _com = Com::start()?;
-    let mut tamed = Tamed::default();
+    let mut changes = HashMap::new();
+    let mut loudest = None;
     loop {
-        // Without any speakers there is nothing to do, until there are.
-        if let Ok(output) = Output::in_use()
-            && let Err(error) = output.id().and_then(|id| tamed.tame(id, &output, loudest))
-        {
-            tracing::debug!(%error, "the sound can't be turned down");
-        }
-        match wanted.recv_timeout(LISTEN_AGAIN) {
+        let news = match loudest {
+            None => wanted.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some(_) => wanted.recv_timeout(LISTEN_AGAIN),
+        };
+        match news {
             Ok(limit) => loudest = limit,
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
-    }
-    for (id, change) in tamed.0 {
-        if let Ok(output) = Output::named(&id)
-            && let Ok(now) = output.level()
-            && let Some(level) = change.undone(now)
-        {
-            let _ = output.set(level);
+        let done = match loudest {
+            Some(loudest) => tame(&mut changes, loudest),
+            None => {
+                undo(&mut changes);
+                Ok(())
+            }
+        };
+        if let Err(error) = done {
+            // Without any speakers there is nothing to do, until there are.
+            tracing::trace!(%error, "the sound can't be turned down");
         }
+    }
+    undo(&mut changes);
+    Ok(())
+}
+
+/// What the person had chosen, and what it was turned down to.
+#[derive(Clone, Copy, Debug)]
+struct Change {
+    chosen: Level,
+    to: Level,
+}
+
+/// Turns down whatever Windows plays sound through at the moment. `changes` has an
+/// entry for each pair of speakers or headphones that isn't as the person had it.
+fn tame(changes: &mut HashMap<String, Change>, loudest: u8) -> Result<(), WinError> {
+    let output = Output::in_use()?;
+    let (id, now) = (output.id()?, output.level()?);
+    let (chosen, wanted) = settle(now, changes.get(&id), loudest);
+    if !now.is_like(wanted) {
+        output.set(wanted)?;
+    }
+    // Windows may round it, or have only a few steps.
+    let to = output.level()?;
+    if to.is_like(chosen) {
+        changes.remove(&id);
+    } else {
+        changes.insert(id, Change { chosen, to });
     }
     Ok(())
 }
 
-/// What was changed, for each pair of speakers or headphones.
-#[derive(Default)]
-struct Tamed(HashMap<String, Change>);
-
-impl Tamed {
-    fn tame(&mut self, id: String, output: &Output, loudest: u8) -> Result<(), WinError> {
-        let now = output.level()?;
-        let Some(level) = allowed(now, loudest) else { return Ok(()) };
-        output.set(level)?;
-        // Windows may round it, or have only a few steps.
-        let to = output.level()?;
-        self.0.entry(id).or_insert(Change { from: now, to }).to = to;
-        Ok(())
+/// Gives back what was turned down, unless the person has changed it since.
+fn undo(changes: &mut HashMap<String, Change>) {
+    for (id, Change { chosen, to }) in changes.drain() {
+        if let Ok(output) = Output::named(&id)
+            && output.level().is_ok_and(|now| now.is_like(to))
+        {
+            let _ = output.set(chosen);
+        }
     }
 }
 
-/// What the sound was before the first change, and what it was turned down to.
-#[derive(Clone, Copy, Debug)]
-struct Change {
-    from: Level,
-    to: Level,
+/// What the person has chosen, and what remains of it under a limit.
+fn settle(now: Level, before: Option<&Change>, loudest: u8) -> (Level, Level) {
+    let is_too_loud = !now.is_like(within(now, loudest));
+    let chosen = match before {
+        // Turning it up in vain doesn't count. It would be loud afterwards.
+        Some(change) if now.is_like(change.to) || is_too_loud => change.chosen,
+        _ => now,
+    };
+    (chosen, within(chosen, loudest))
 }
 
-impl Change {
-    /// What to go back to, unless the person has chosen something else since.
-    fn undone(self, now: Level) -> Option<Level> {
-        now.is_like(self.to).then_some(self.from)
+/// Turned down as far as necessary. For silence it is muted, and the volume stays
+/// for later.
+fn within(level: Level, loudest: u8) -> Level {
+    match loudest {
+        0 => Level { muted: true, ..level },
+        loudest => Level { volume: level.volume.min(share(loudest)), ..level },
     }
-}
-
-/// What to turn the sound down to, if it is louder than allowed.
-fn allowed(now: Level, loudest: u8) -> Option<Level> {
-    if loudest == 0 {
-        // Muting leaves the volume alone, so that it is there again afterwards.
-        return (!now.muted).then_some(Level { muted: true, ..now });
-    }
-    let most = share(loudest);
-    (now.volume > most + ROUNDING).then_some(Level { volume: most, ..now })
 }
 
 /// The speakers or headphones.
@@ -269,25 +284,77 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_what_is_too_loud_is_turned_down() {
-        assert_eq!(allowed(LOUD, 30), Some(Level { volume: 0.3, muted: false }));
-        assert_eq!(allowed(LOUD, 80), None);
-        assert_eq!(allowed(Level { volume: 0.2, muted: false }, 30), None);
-        // It would be loud as soon as the student unmutes it.
-        let muted = Level { volume: 0.8, muted: true };
-        assert_eq!(allowed(muted, 30), Some(Level { volume: 0.3, muted: true }));
-        // Silence keeps the volume for later.
-        assert_eq!(allowed(LOUD, 0), Some(Level { volume: 0.8, muted: true }));
-        assert_eq!(allowed(muted, 0), None);
+    /// Follows one pair of speakers through a lesson, as `tame` and `undo` do.
+    struct Speakers {
+        now: Level,
+        change: Option<Change>,
+    }
+
+    impl Speakers {
+        fn limit(&mut self, loudest: u8) -> Level {
+            let (chosen, wanted) = settle(self.now, self.change.as_ref(), loudest);
+            self.now = wanted;
+            self.change = (!wanted.is_like(chosen)).then_some(Change { chosen, to: wanted });
+            self.now
+        }
+
+        fn lift(&mut self) -> Level {
+            if let Some(change) = self.change.take()
+                && self.now.is_like(change.to)
+            {
+                self.now = change.chosen;
+            }
+            self.now
+        }
+    }
+
+    const fn at(volume: f32) -> Level {
+        Level { volume, muted: false }
     }
 
     #[test]
-    fn afterwards_the_sound_is_as_before_unless_the_student_chose_otherwise() {
-        let quiet = Level { volume: 0.3, muted: false };
-        let change = Change { from: LOUD, to: quiet };
-        assert_eq!(change.undone(Level { volume: 0.301, ..quiet }), Some(LOUD));
-        assert_eq!(change.undone(Level { volume: 0.1, ..quiet }), None);
-        assert_eq!(change.undone(Level { muted: true, ..quiet }), None);
+    fn only_what_is_too_loud_is_turned_down() {
+        assert_eq!(within(LOUD, 30), at(0.3));
+        assert_eq!(within(LOUD, 80), LOUD);
+        assert_eq!(within(at(0.2), 30), at(0.2));
+        // It would be loud as soon as the student unmutes it.
+        let muted = Level { muted: true, ..LOUD };
+        assert_eq!(within(muted, 30), Level { muted: true, ..at(0.3) });
+        assert_eq!(within(LOUD, 0), muted);
+    }
+
+    #[test]
+    fn afterwards_the_sound_is_as_the_student_had_it() {
+        let mut speakers = Speakers { now: LOUD, change: None };
+        assert_eq!(speakers.limit(30), at(0.3));
+        assert_eq!(speakers.limit(30), at(0.3));
+        // Turning it up is no use, now or later.
+        speakers.now = at(1.0);
+        assert_eq!(speakers.limit(30), at(0.3));
+        // A teacher changes their mind.
+        assert_eq!(speakers.limit(0), Level { muted: true, ..LOUD });
+        assert_eq!(speakers.limit(50), at(0.5));
+        assert_eq!(speakers.lift(), LOUD);
+        assert_eq!(speakers.lift(), LOUD);
+    }
+
+    #[test]
+    fn a_student_may_choose_less() {
+        let mut speakers = Speakers { now: LOUD, change: None };
+        speakers.limit(30);
+        speakers.now = at(0.1);
+        assert_eq!(speakers.limit(30), at(0.1));
+        assert_eq!(speakers.lift(), at(0.1));
+        // Someone else's sound was quiet enough all along.
+        assert_eq!(speakers.limit(30), at(0.1));
+        assert!(speakers.change.is_none());
+    }
+
+    /// Never set to anything here, so it doesn't even look at the speakers.
+    #[test]
+    fn a_limit_that_is_never_set_does_nothing() {
+        let mut limit = SoundLimit::default();
+        limit.set(None);
+        assert!(limit.keeper.is_none());
     }
 }
