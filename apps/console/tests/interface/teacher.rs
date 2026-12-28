@@ -1,0 +1,352 @@
+//! A teacher in front of a console that is drawn off-screen, and students on
+//! made-up PCs.
+
+use std::{
+    cell::{Cell, RefCell},
+    net::SocketAddr,
+    path::PathBuf,
+    rc::Rc,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+use i_slint_backend_testing::ElementHandle;
+use jiff::tz::TimeZone;
+use roomwright_console::{
+    app::{App, Mailbox, OpenPractice, Surroundings},
+    pictures::{CLOSE_UP, Pictures},
+    ui::{DeskState, DeskView, LookWindow, MainWindow, SheetKind},
+};
+use rw_console::{Console, ConsoleConfig, ConsoleHandle, ConsoleSettings, KnownPc, MediaHandler};
+use rw_link::{EnrolmentFile, Identity};
+use rw_proto::{
+    Capabilities, Command, InputEvent, MediaPacket, MediaPayload, PublicKey, Role, TalkCommand,
+};
+use rw_store::SettingsFile;
+use rw_student::{
+    Desk, DeskHandle, Node, NodeConfig, Pressed, Received, SimulatedPc, StudentSettings, Watching,
+};
+use rw_ui::offscreen::{Actor, Stage};
+use slint::{ComponentHandle, Model, platform::Key};
+use tempfile::TempDir;
+use tokio::runtime::Runtime;
+
+use crate::own_screen::{MadeUpScreen, Seen};
+
+pub const PATIENCE: Duration = Duration::from_secs(10);
+pub const WIDTH: f32 = 1280.0;
+pub const HEIGHT: f32 = 800.0;
+
+pub struct Student {
+    pub pc: Arc<SimulatedPc>,
+    pub desk: DeskHandle,
+    pub node: Node,
+    pub folder: TempDir,
+}
+
+impl Student {
+    pub fn watching(&self) -> Watching {
+        self.pc.watching()
+    }
+
+    pub fn letters(&self) -> Vec<Received> {
+        self.pc.scene().letters
+    }
+
+    pub fn eyes_up(&self) -> Option<String> {
+        self.pc.scene().eyes_up.map(|cover| cover.text)
+    }
+
+    /// What the teacher's mouse and keyboard did here.
+    pub fn input(&self) -> Vec<InputEvent> {
+        let input = |pressed| match pressed {
+            Pressed::Input(event, _) => Some(event),
+            Pressed::Keys(_) => None,
+        };
+        self.pc.pressed().into_iter().filter_map(input).collect()
+    }
+}
+
+/// A teacher sitting in front of the console.
+pub struct Teacher {
+    pub stage: Stage,
+    pub app: Rc<App>,
+    pub console: Console,
+    pub runtime: Runtime,
+    pub folder: TempDir,
+    /// Where the "save file" dialog says to save.
+    pub save_as: Rc<RefCell<Option<PathBuf>>>,
+    pub search_targets: Rc<RefCell<Vec<SocketAddr>>>,
+    pub practice_opened: Rc<Cell<u32>>,
+    /// What is on the teacher's own clipboard.
+    pub clipboard: Rc<RefCell<String>>,
+    /// Where pictures come in from the network, and the last close-up that did.
+    pub media: MediaHandler,
+    pub last_close_up: LastPicture,
+    /// What happened to the teacher's own screen.
+    pub screen: Seen,
+}
+
+pub type LastPicture = Arc<Mutex<Option<(PublicKey, u64, MediaPacket)>>>;
+
+impl Teacher {
+    pub fn new() -> Self {
+        Self::open(Vec::new(), false)
+    }
+
+    /// With PCs from an earlier lesson, or in the practice class.
+    pub fn open(pcs: Vec<KnownPc>, practice: bool) -> Self {
+        let folder = TempDir::new().unwrap();
+        SettingsFile::new(folder.path().join("console.toml"))
+            .save(&ConsoleSettings {
+                display_name: "Ms Okonkwo".into(),
+                pcs,
+                ..ConsoleSettings::default()
+            })
+            .unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let stage = Stage::set_up().unwrap();
+        let mailbox = Mailbox::new(|| ());
+        let pictures = Pictures::start(mailbox.signals()).unwrap();
+        let config = ConsoleConfig { folder: folder.path().into(), listen: None };
+        let last_close_up = LastPicture::default();
+        let media: MediaHandler = Arc::new({
+            let (last, show) = (Arc::clone(&last_close_up), pictures.handler());
+            move |pc, connection, packet: MediaPacket| {
+                let is_whole = matches!(packet.payload, MediaPayload::Picture(_));
+                if packet.stream == CLOSE_UP && is_whole {
+                    *last.lock().unwrap() = Some((pc, connection, packet.clone()));
+                }
+                show(pc, connection, packet);
+            }
+        });
+        let identity = Identity::generate().unwrap();
+        let starting = Console::start(config, identity, Arc::clone(&media));
+        let (console, events) = runtime.block_on(starting).unwrap();
+
+        let save_as = Rc::<RefCell<Option<PathBuf>>>::default();
+        let search_targets = Rc::<RefCell<Vec<SocketAddr>>>::default();
+        let practice_opened = Rc::<Cell<u32>>::default();
+        let clipboard = Rc::<RefCell<String>>::default();
+        let screen = Seen::default();
+        let around = Surroundings {
+            place_window: Box::new(|_, _, _| ()),
+            ask_where: Box::new({
+                let save_as = Rc::clone(&save_as);
+                move |_suggested, done| done(save_as.borrow().clone())
+            }),
+            search_targets: Box::new({
+                let targets = Rc::clone(&search_targets);
+                move || targets.borrow().clone()
+            }),
+            own_addresses: Box::new(|| vec!["127.0.0.1".into()]),
+            picture_folder: folder.path().join("Pictures"),
+            copy: Box::new({
+                let clipboard = Rc::clone(&clipboard);
+                move |text| {
+                    text.clone_into(&mut clipboard.borrow_mut());
+                    Ok(())
+                }
+            }),
+            paste: Box::new({
+                let clipboard = Rc::clone(&clipboard);
+                move || Ok(clipboard.borrow().clone())
+            }),
+            screen: Box::new(MadeUpScreen { seen: screen.clone(), strip_on: RefCell::default() }),
+            plays_video: Box::new(|| true),
+            open_practice: (!practice).then(|| -> OpenPractice {
+                let opened = Rc::clone(&practice_opened);
+                Box::new(move || {
+                    opened.set(opened.get() + 1);
+                    Ok(())
+                })
+            }),
+            zone: TimeZone::UTC,
+        };
+        let handle = runtime.handle().clone();
+        let app = App::start(console.handle(), events, pictures, mailbox, around, handle).unwrap();
+        stage.show(app.window(), WIDTH, HEIGHT, 1.0).unwrap();
+        Self {
+            stage,
+            app,
+            console,
+            runtime,
+            folder,
+            save_as,
+            search_targets,
+            practice_opened,
+            clipboard,
+            media,
+            last_close_up,
+            screen,
+        }
+    }
+
+    /// With this many students, already connected and on the board.
+    pub fn with_class(size: u32) -> (Self, Vec<Student>) {
+        let teacher = Self::new();
+        let students: Vec<Student> = (1..=size).map(|seed| teacher.enrol(seed)).collect();
+        let handle = teacher.handle();
+        for student in &students {
+            let address = student.node.address().to_string();
+            teacher.runtime.block_on(handle.add_by_address(address)).unwrap();
+        }
+        teacher.until("everyone's screen is on the board", || {
+            teacher.desks().len() == students.len()
+                && teacher.desks().iter().all(|desk| desk.state == DeskState::Live)
+        });
+        (teacher, students)
+    }
+
+    pub fn handle(&self) -> ConsoleHandle {
+        self.console.handle()
+    }
+
+    /// Starts a student PC that has this console's enrolment file.
+    pub fn enrol(&self, seed: u32) -> Student {
+        self.start_student(seed, self.handle().create_enrolment(Role::Teacher, 1, vec![]).unwrap())
+    }
+
+    pub fn start_student(&self, seed: u32, file: EnrolmentFile) -> Student {
+        let folder = TempDir::new().unwrap();
+        SettingsFile::new(folder.path().join("student.toml"))
+            .save(&StudentSettings { consoles: vec![file.into()], ..StudentSettings::default() })
+            .unwrap();
+        let pc = Arc::new(SimulatedPc::new(seed));
+        let config = NodeConfig {
+            name: format!("LAB-{seed:02}"),
+            folder: folder.path().into(),
+            listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
+            media: Capabilities::default(),
+            dry_run: true,
+        };
+        let _runtime = self.runtime.enter();
+        let desk = Desk::start(pc.clone());
+        let identity = Identity::generate().unwrap();
+        let node = self.runtime.block_on(Node::start(config, identity, desk.clone())).unwrap();
+        Student { pc, desk, node, folder }
+    }
+
+    /// Lets the program run for a moment.
+    pub fn breathe(&self) {
+        self.app.pump();
+        self.stage.wait(Duration::from_millis(30));
+    }
+
+    pub fn until(&self, what: &str, check: impl Fn() -> bool) {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            self.breathe();
+            if check() {
+                return;
+            }
+            assert!(Instant::now() < end, "gave up waiting until {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Waits until the PCs have answered whatever they were asked to do so far.
+    pub fn hear_from(&self, students: &[Student]) {
+        for student in students {
+            let harmless = Command::Talk(TalkCommand::LowerHand);
+            let answer = self.handle().request(&student.node.public_key(), harmless);
+            self.runtime.block_on(answer).unwrap();
+        }
+    }
+
+    pub fn main(&self) -> Actor<'_, MainWindow> {
+        self.stage.on(self.app.window())
+    }
+
+    pub fn click(&self, name: &str) {
+        let (x, y) = centre(self.app.window(), name);
+        self.main().click(x, y);
+        self.breathe();
+    }
+
+    /// Opens a list and takes one of its options, counted from the top.
+    pub fn pick(&self, list: &str, option: u8) {
+        let (x, y) = centre(self.app.window(), list);
+        self.main().click(x, y);
+        // The list opens just below. Each option is 32 pixels high.
+        self.main().click(x, y + 17.0 + 8.0 + 32.0 * (f32::from(option) + 0.5));
+        self.breathe();
+    }
+
+    /// Replaces what is in a text field.
+    pub fn fill(&self, name: &str, text: &str) {
+        self.click(name);
+        self.main().holding(Key::Control, |actor| actor.key("a"));
+        self.main().key(Key::Delete);
+        self.main().type_text(text);
+    }
+
+    pub fn sees(&self, name: &str) -> bool {
+        // Drawing makes the window build whatever has just appeared.
+        self.main().picture().unwrap();
+        ElementHandle::find_by_accessible_label(self.app.window(), name).next().is_some()
+    }
+
+    pub fn desks(&self) -> Vec<DeskView> {
+        self.app.window().get_desks().iter().collect()
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        self.desks().into_iter().map(|desk| desk.name.into()).collect()
+    }
+
+    pub fn chosen(&self) -> Vec<String> {
+        let chosen = self.desks().into_iter().filter(|desk| desk.selected);
+        chosen.map(|desk| desk.name.into()).collect()
+    }
+
+    pub fn sheet(&self) -> SheetKind {
+        self.app.window().get_sheet()
+    }
+
+    pub fn with_control(&self, key: &str) {
+        self.main().holding(Key::Control, |actor| actor.key(key));
+        self.breathe();
+    }
+
+    pub fn toast(&self) -> String {
+        self.app.window().get_toast().into()
+    }
+
+    /// What the "Sent" list says about each message and question.
+    pub fn sent(&self) -> Vec<String> {
+        self.app.window().get_sent_list().iter().map(|sent| sent.note.into()).collect()
+    }
+
+    /// Opens the close-up window for a student and waits for the picture.
+    pub fn look_at(&self, name: &str) -> LookWindow {
+        self.click(name);
+        self.click("Look at this screen");
+        let look = self.app.look_window().unwrap();
+        self.stage.show(&look, 1120.0, 760.0, 1.0).unwrap();
+        self.until("the picture arrives", || look.get_state() == DeskState::Live);
+        look
+    }
+
+    pub fn close(self) {
+        let Self { app, console, runtime, .. } = self;
+        drop(app);
+        let began = Instant::now();
+        runtime.block_on(console.stop());
+        assert!(began.elapsed() < Duration::from_secs(4), "something kept the console running");
+    }
+}
+
+pub fn centre(window: &impl ComponentHandle, name: &str) -> (f32, f32) {
+    window.window().take_snapshot().unwrap();
+    // The last one is on top.
+    let found = ElementHandle::find_by_accessible_label(window, name).last();
+    let element = found.unwrap_or_else(|| panic!("there is no {name:?}"));
+    assert_ne!(element.accessible_enabled(), Some(false), "{name:?} is switched off");
+    let (at, size) = (element.absolute_position(), element.size());
+    (at.x + size.width / 2.0, at.y + size.height / 2.0)
+}
