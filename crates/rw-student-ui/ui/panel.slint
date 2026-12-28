@@ -1,5 +1,5 @@
-// Opens from the tray icon: who can see this PC, what was done here, and the
-// hand-up button.
+// Opens from the tray icon: who can see this PC, which rules apply, how much time is
+// left, what was done here, and the hand-up button.
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "@rw/theme.slint";
@@ -18,6 +18,14 @@ export struct LatelyRow { time: string, text: string }
 
 export component PanelWindow inherits Window {
     in property <[ViewerRow]> viewers;
+    // What is left of today's time, if it is limited.
+    in property <string> time-left;
+    in property <bool> can-extend;
+    // The name of the rules that apply, who set them, and what they say. Without a
+    // name there are none.
+    in property <string> rules;
+    in property <string> rules-note;
+    in property <[string]> rule-lines;
     // What applies to this PC for now, such as a limit for the sound.
     in property <[string]> limits;
     // The newest one first.
@@ -26,6 +34,7 @@ export component PanelWindow inherits Window {
     in property <bool> hand-up;
     in property <string> version;
     callback hand-changed(up: bool);
+    callback more-time;
 
     title: @tr("Roomwright on this PC");
     icon: Icons.mark;
@@ -86,6 +95,57 @@ export component PanelWindow inherits Window {
                                 alignment: center;
                                 Words { text: viewer.name; font-weight: 600; overflow: elide; }
                                 Fine { text: viewer.note; overflow: elide; }
+                            }
+                        }
+                    }
+
+                    if root.time-left != "": Rectangle {
+                        border-radius: Theme.corner;
+                        background: Theme.orange-wash;
+                        accessible-role: list-item;
+                        accessible-label: root.time-left;
+                        HorizontalLayout {
+                            padding: 10px;
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 12px;
+                            cross-axis-alignment: center;
+                            Glyph { source: Icons.clock; colorize: Theme.orange; }
+                            Words { horizontal-stretch: 1; text: root.time-left; wrap: word-wrap; }
+                            if root.can-extend: PushButton {
+                                text: @tr("More time…");
+                                clicked => { root.more-time(); }
+                            }
+                        }
+                    }
+
+                    if root.rules != "": Rectangle {
+                        border-radius: Theme.corner;
+                        background: Theme.orange-wash;
+                        accessible-role: list-item;
+                        accessible-label: root.rules;
+                        accessible-description: root.rules-note;
+                        HorizontalLayout {
+                            padding: 10px;
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: start;
+                                Glyph { source: Icons.rules; colorize: Theme.orange; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: start;
+                                spacing: 4px;
+                                Words { text: root.rules; font-weight: 600; wrap: word-wrap; }
+                                Fine { text: root.rules-note; wrap: word-wrap; }
+                                if root.rule-lines.length > 0: Rectangle { height: 2px; }
+                                for line in root.rule-lines: Words {
+                                    text: line;
+                                    wrap: word-wrap;
+                                    accessible-role: AccessibleRole.text;
+                                }
                             }
                         }
                     }
