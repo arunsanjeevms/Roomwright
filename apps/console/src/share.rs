@@ -224,6 +224,9 @@ impl App {
         if let Some(look) = self.any_look_window() {
             screen.keep_out(look.window(), out);
         }
+        for command_line in self.command_lines.windows() {
+            screen.keep_out(command_line.window(), out);
+        }
         if let Some(strip) = &*self.on_show.strip.borrow() {
             screen.keep_out(strip.window(), out);
         }
