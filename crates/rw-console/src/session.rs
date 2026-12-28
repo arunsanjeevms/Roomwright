@@ -312,6 +312,7 @@ pub(crate) async fn serve(
     shared.ask_for_letters(&key);
     shared.ask_for_share(&key);
     shared.ask_for_limit(&key, false);
+    shared.ask_for_rules(&key);
 
     while let Some((_, bytes)) = receiver.recv().await {
         match decode(&bytes) {
@@ -354,6 +355,12 @@ pub(crate) async fn serve(
             }
             Ok(ToConsole::Event(StudentEvent::Terminal(event))) => {
                 shared.emit(ConsoleEvent::Terminal { pc: key, event });
+            }
+            Ok(ToConsole::Event(StudentEvent::Rules(state))) => {
+                shared.emit(ConsoleEvent::Rules { pc: key, state });
+            }
+            Ok(ToConsole::Event(StudentEvent::Blocked(what))) => {
+                shared.emit(ConsoleEvent::Blocked { pc: key, what });
             }
             Ok(ToConsole::Hello(_) | ToConsole::Pong(_)) => {}
             Err(error) => tracing::warn!(%error, "ignored a message that could not be read"),

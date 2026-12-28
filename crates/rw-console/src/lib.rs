@@ -7,6 +7,7 @@
 
 mod console;
 mod files;
+mod rules;
 mod session;
 mod settings;
 mod share;
@@ -20,6 +21,7 @@ pub use files::{
     Collection, Direction, HandOut, Pickup, Progress, SearchEnd, Sorting, Transfer, TransferState,
     measure,
 };
+pub use rules::{Delivery, RulesOrder, RulesSettings, WaitingOrder};
 pub use rw_store::{ActionRecord, LoggedAction, Outcome};
 pub use settings::{
     Colours, ConsoleSettings, Enrolment, FileSettings, KeySequence, KnownPc, LessonSettings,

@@ -13,9 +13,10 @@ use std::{
 use jiff::{Timestamp, ToSpan};
 use rw_link::{Backoff, EnrolmentFile, Identity, LinkError};
 use rw_proto::{
-    Answer, Capabilities, Command, HardwareAddress, HelpCommand, Hold, InputEvent, Letter,
-    LookCommand, MediaPacket, MessageId, PowerState, PublicKey, Refusal, Reply, Role, RunCommand,
-    ShareCommand, ShareEvent, StreamId, StudentStatus, TalkCommand, TerminalEvent, WallOptions,
+    Answer, Blocked, Capabilities, Command, HardwareAddress, HelpCommand, Hold, InputEvent, Letter,
+    LookCommand, MediaPacket, MessageId, PowerState, PublicKey, Refusal, Reply, Role, RulesState,
+    RunCommand, ShareCommand, ShareEvent, StreamId, StudentStatus, TalkCommand, TerminalEvent,
+    WallOptions,
 };
 use rw_store::{ActionRecord, ActionWriter, LoggedAction, Outcome, SettingsFile, StoreError};
 use tokio::{
@@ -136,6 +137,16 @@ pub enum ConsoleEvent {
     Power {
         pc: PublicKey,
         state: PowerState,
+    },
+    /// How things stand with the rules of this PC. It comes with every connection.
+    Rules {
+        pc: PublicKey,
+        state: RulesState,
+    },
+    /// The student tried something that the rules don't allow.
+    Blocked {
+        pc: PublicKey,
+        what: Blocked,
     },
     /// Someone joined or left the shared screen, or it ended.
     /// [`ConsoleHandle::sharing`] says how things stand.
@@ -791,7 +802,10 @@ impl ConsoleHandle {
         if let Some(show) = &*lock(&self.shared.share) {
             show.audience.remove(pc);
         }
-        self.shared.change(|settings| settings.pcs.retain(|known| known.key != *pc))?;
+        self.shared.change(|settings| {
+            settings.pcs.retain(|known| known.key != *pc);
+            settings.rules.waiting.retain(|waiting| waiting.pc != *pc);
+        })?;
         self.shared.emit(ConsoleEvent::PcChanged(*pc));
         Ok(())
     }
