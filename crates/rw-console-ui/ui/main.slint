@@ -19,6 +19,10 @@ import { ShareBar, ShareLookView, ShareSheet, ShareView } from "share.slint";
 import {
     LeavingBar, LeavingView, OpenSheet, PowerSheet, ProgramRow, ProgramsSheet, SoundSheet
 } from "run.slint";
+import {
+    CollectSheet, DropZone, FoundRow, HandOutSheet, HandOutView, ItemRow, MovingChip, SearchView,
+    StillGoingSheet, TransferRow, TransferSheet, TransferView
+} from "files.slint";
 
 export component MainWindow inherits Window {
     // The room
@@ -33,6 +37,13 @@ export component MainWindow inherits Window {
     // PCs that can be woken: those that are chosen, or all while nobody is.
     in property <int> asleep;
     in property <[SentView]> sent-list;
+    // Files that were handed out or collected, the latest first.
+    in property <[TransferView]> transfers;
+    // The latest that isn't over, and how many others there are.
+    in property <TransferView> moving;
+    in property <int> moving-others;
+    // Someone drags files across the window.
+    in property <bool> dropping;
     in property <int> known-pcs;
     in property <string> class-title;
     in property <string> class-subtitle;
@@ -89,6 +100,25 @@ export component MainWindow inherits Window {
     in property <bool> programs-warn;
     in-out property <bool> all-programs;
     in property <int> power-wait;
+    in property <[ItemRow]> items;
+    in property <string> items-total;
+    in property <HandOutView> hand-out-as;
+    in property <SearchView> search-for;
+    in property <[string]> sought;
+    in property <[FoundRow]> found-files;
+    in property <bool> searching-files;
+    in property <bool> searched-files;
+    in property <string> found-note;
+    in property <bool> found-warn;
+    in property <int> found-chosen;
+    in property <[string]> collect-places;
+    in-out property <int> collect-place;
+    in property <int> collect-sorting;
+    in property <bool> may-delete;
+    in property <TransferView> transfer;
+    in property <[TransferRow]> transfer-pcs;
+    in property <int> transfer-speed;
+    in property <string> still-going;
 
     // A short confirmation along the bottom, such as "Saved 4 pictures".
     in property <string> toast;
@@ -151,6 +181,23 @@ export component MainWindow inherits Window {
     callback power(action: int, wait: int, force: bool);
     callback stay-on;
     callback wake;
+    callback add-items(folders: bool);
+    callback take-item-out(index: int);
+    callback hand-out(how: HandOutView);
+    callback look-for-files(how: SearchView);
+    callback choose-found(row: int);
+    callback unfold-found(row: int);
+    callback collect-place-chosen(index: int);
+    callback collect(sorting: int);
+    callback delete-found;
+    // The latest one if it has no number.
+    callback open-transfer(id: string);
+    // One PC of the transfer that is open, or all of them with -1.
+    callback stop-transfer(row: int);
+    callback retry-transfer(row: int);
+    callback speed-chosen(index: int);
+    callback show-collected;
+    callback quit-anyway;
     callback look;
     callback take-control;
     callback save-picture;
@@ -260,6 +307,10 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Open a website or program…"); enabled: root.anyone; shortcut: @keys(Control + O); activated => { root.open(SheetKind.open); } }
             MenuItem { title: @tr("Programs…"); enabled: root.anyone; shortcut: @keys(Control + T); activated => { root.open(SheetKind.programs); } }
             MenuItem { title: @tr("Show the desktop"); enabled: root.anyone; activated => { root.show-desktop(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Hand out files…"); enabled: root.anyone; shortcut: @keys(Control + Shift + O); activated => { root.open(SheetKind.hand-out); } }
+            MenuItem { title: @tr("Collect files…"); enabled: root.anyone; shortcut: @keys(Control + Shift + S); activated => { root.open(SheetKind.collect); } }
+            MenuItem { title: @tr("Files on their way…"); enabled: root.free && root.transfers.length > 0; activated => { root.open-transfer(""); } }
             MenuSeparator { }
             MenuItem { title: @tr("Sound…"); enabled: root.anyone; activated => { root.open(SheetKind.sound); } }
             MenuItem { title: @tr("Start the screensaver"); enabled: root.anyone; activated => { root.screensaver(true); } }
@@ -459,8 +510,15 @@ export component MainWindow inherits Window {
                         MenuItem { title: @tr("Send a message…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.write); } }
                         MenuItem { title: @tr("Ask a question…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.ask); } }
                         MenuSeparator { }
-                        MenuItem { title: @tr("Open a website or program…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.open); } }
-                        MenuItem { title: @tr("Programs…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.programs); } }
+                        Menu {
+                            title: @tr("Programs and files");
+                            enabled: root.selection.online > 0;
+                            MenuItem { title: @tr("Open a website or program…"); activated => { root.open(SheetKind.open); } }
+                            MenuItem { title: @tr("Programs…"); activated => { root.open(SheetKind.programs); } }
+                            MenuSeparator { }
+                            MenuItem { title: @tr("Hand out files…"); activated => { root.open(SheetKind.hand-out); } }
+                            MenuItem { title: @tr("Collect files…"); activated => { root.open(SheetKind.collect); } }
+                        }
                         MenuItem { title: @tr("Shut down, restart or sign out…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.power); } }
                         if root.selection.asleep > 0: MenuItem { title: root.selection.asleep == 1 ? @tr("Wake this PC") : @tr("Wake {} PCs", root.selection.asleep); activated => { root.wake(); } }
                         MenuSeparator { }
@@ -512,6 +570,10 @@ export component MainWindow inherits Window {
                     }
                 }
 
+                if root.dropping && root.free: DropZone {
+                    audience: root.audience.count > 0 ? root.audience.label : "";
+                }
+
                 if root.toast != "": Toast {
                     y: parent.height - self.height - 20px;
                     width: min(parent.width - 180px, self.preferred-width);
@@ -526,6 +588,7 @@ export component MainWindow inherits Window {
                 share: root.share;
                 needs: root.needs;
                 sent: root.sent-list;
+                transfers: root.transfers;
                 class-title: root.class-title;
                 class-subtitle: root.class-subtitle;
                 need-chosen(id) => { root.need-chosen(id); }
@@ -537,6 +600,9 @@ export component MainWindow inherits Window {
                 show-or-stop => { root.show-or-stop(); }
                 open-things => { root.open(SheetKind.open); }
                 programs => { root.open(SheetKind.programs); }
+                hand-out => { root.open(SheetKind.hand-out); }
+                collect => { root.open(SheetKind.collect); }
+                open-transfer(id) => { root.open-transfer(id); }
                 sound => { root.open(SheetKind.sound); }
                 power => { root.open(SheetKind.power); }
                 // The button goes away, and mustn't take the keyboard with it.
@@ -585,6 +651,12 @@ export component MainWindow inherits Window {
                 }
 
                 Rectangle { horizontal-stretch: 1; }
+
+                if root.moving.id != "": MovingChip {
+                    transfer: root.moving;
+                    others: root.moving-others;
+                    clicked => { if (root.free) { root.open-transfer(root.moving.id); } }
+                }
 
                 HorizontalLayout {
                     spacing: 2px;
@@ -758,6 +830,59 @@ export component MainWindow inherits Window {
         audience: root.audience.label;
         wait: root.power-wait;
         go(action, wait, force) => { root.power(action, wait, force); root.close-sheet(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.hand-out: HandOutSheet {
+        audience: root.audience.label;
+        items: root.items;
+        total: root.items-total;
+        initial: root.hand-out-as;
+        problem: root.problem;
+        add(folders) => { root.add-items(folders); }
+        take-out(index) => { root.take-item-out(index); }
+        go(how) => { root.hand-out(how); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.collect: CollectSheet {
+        audience: root.audience.label;
+        initial: root.search-for;
+        sought: root.sought;
+        found: root.found-files;
+        searching: root.searching-files;
+        searched: root.searched-files;
+        note: root.found-note;
+        warns: root.found-warn;
+        chosen: root.found-chosen;
+        places: root.collect-places;
+        place <=> root.collect-place;
+        sorting: root.collect-sorting;
+        may-delete: root.may-delete;
+        problem: root.problem;
+        look-for(how) => { root.look-for-files(how); }
+        choose(row) => { root.choose-found(row); }
+        unfold(row) => { root.unfold-found(row); }
+        place-chosen(index) => { root.collect-place-chosen(index); }
+        collect(sorting) => { root.collect(sorting); }
+        delete => { root.delete-found(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.transfer: TransferSheet {
+        transfer: root.transfer;
+        pcs: root.transfer-pcs;
+        speed: root.transfer-speed;
+        stop(row) => { root.stop-transfer(row); }
+        try-again(row) => { root.retry-transfer(row); }
+        speed-chosen(index) => { root.speed-chosen(index); }
+        show-folder => { root.show-collected(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.still-going: StillGoingSheet {
+        what: root.still-going;
+        leave => { root.quit-anyway(); }
         closed => { root.close-sheet(); }
     }
 
