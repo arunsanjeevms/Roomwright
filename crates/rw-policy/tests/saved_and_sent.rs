@@ -7,7 +7,8 @@ use proptest::{option, prelude::*};
 use rw_policy::{
     apps::{AppPattern, AppPolicy, BlockReason, ListMode, Verdict},
     limits::{DailyLimit, LimitAction, LimitStep, LimitTimer, UsageClock},
-    ruleset::{DeviceRules, Percent, RuleSet, SoundRule},
+    password::HashedPassword,
+    ruleset::{DeviceRules, Percent, RuleSet, ScreenRules, SoundRule},
     schedule::{DaySet, MinuteOfDay, Weekday, WeeklySchedule, WeeklyWindow},
     sites::{BrowserLists, OnBlock, SitePattern, SitePolicy},
 };
@@ -70,6 +71,15 @@ fn any_devices() -> impl Strategy<Value = DeviceRules> {
     })
 }
 
+fn any_screen() -> impl Strategy<Value = ScreenRules> {
+    any::<[bool; 4]>().prop_map(|[lock, password_change, sign_out, switch_user]| ScreenRules {
+        no_lock: lock,
+        no_password_change: password_change,
+        no_sign_out: sign_out,
+        no_switch_user: switch_user,
+    })
+}
+
 fn any_sound() -> impl Strategy<Value = SoundRule> {
     let percent = (0u8..=100).prop_map(|percent| Percent::new(percent).unwrap());
     (any::<bool>(), option::of(percent))
@@ -107,19 +117,12 @@ fn any_schedule() -> impl Strategy<Value = WeeklySchedule> {
 fn any_rules() -> impl Strategy<Value = RuleSet> {
     let basics = (any::<u64>(), any::<String>(), any::<bool>());
     let extras = (option::of(any_sound()), option::of(any_limit()), option::of(any_schedule()));
-    (basics, any_apps(), any_sites(), any_devices(), extras).prop_map(
-        |((id, name, block_internet), apps, sites, devices, (sound, limit, schedule))| RuleSet {
-            id,
-            name,
-            block_internet,
-            apps,
-            sites,
-            devices,
-            sound,
-            limit,
-            schedule,
-        },
-    )
+    let pc = (any_devices(), any_screen());
+    (basics, any_apps(), any_sites(), pc, extras).prop_map(|(basics, apps, sites, pc, extras)| {
+        let ((id, name, block_internet), (devices, screen)) = (basics, pc);
+        let (sound, limit, schedule) = extras;
+        RuleSet { id, name, block_internet, apps, sites, devices, screen, sound, limit, schedule }
+    })
 }
 
 proptest! {
@@ -179,6 +182,7 @@ proptest! {
         let _ = postcard::from_bytes::<RuleSet>(&bytes);
         let _ = postcard::from_bytes::<(UsageClock, LimitTimer)>(&bytes);
         let _ = toml::from_str::<RuleSet>(&text);
+        let _ = HashedPassword::try_from(text);
     }
 }
 
