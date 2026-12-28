@@ -7,6 +7,7 @@ use url::{Host, ParseError, Url};
 
 use crate::{
     apps::{BlockReason, ListMode, Verdict},
+    lists::{self, Import},
     place::{Address, Page, Place, to_url},
 };
 
@@ -400,28 +401,13 @@ impl BrowserLists {
     }
 }
 
-/// A list read from text.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Import {
-    pub patterns: Vec<SitePattern>,
-    /// The lines that couldn't be read, by number, starting from 1.
-    pub errors: Vec<(usize, SitePatternError)>,
-}
-
 /// Reads a list with one pattern on each line. Empty lines are skipped, and so
 /// is anything after a `#` at the start of a line or after a space.
-pub fn import(text: &str) -> Import {
-    let mut import = Import::default();
-    // Windows programs often save an invisible mark at the start of a file.
-    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
-    for (index, line) in text.lines().enumerate() {
-        match SitePattern::parse(without_comment(line)) {
-            Ok(pattern) => import.patterns.push(pattern),
-            Err(SitePatternError::Empty) => {}
-            Err(error) => import.errors.push((index + 1, error)),
-        }
-    }
-    import
+pub fn import(text: &str) -> Import<SitePattern, SitePatternError> {
+    lists::read(text, |line| match SitePattern::parse(without_comment(line)) {
+        Err(SitePatternError::Empty) => Ok(None),
+        result => result.map(Some),
+    })
 }
 
 fn without_comment(line: &str) -> &str {
@@ -737,7 +723,7 @@ mod tests {
             [(5, SitePatternError::TooBroad("com".to_owned())), (6, SitePatternError::HasQuery),],
         );
         assert_eq!(export(&import.patterns), "example.com\na.test/x\nd.test\n");
-        assert_eq!(super::import(""), Import::default());
+        assert_eq!(super::import(""), Import { patterns: vec![], errors: vec![] });
     }
 
     #[test]

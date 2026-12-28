@@ -11,6 +11,7 @@
 pub mod apps;
 mod essential;
 pub mod limits;
+pub mod lists;
 pub mod password;
 mod paths;
 mod place;
