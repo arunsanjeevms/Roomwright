@@ -19,11 +19,13 @@ use tokio::{
 };
 
 use crate::{
-    AskAgain, CommandLine, Deed, Disk, EyesUp, Leaving, News, Received, Scene, SessionId,
-    SharedScreen, SoundLimit, StudentAction, Viewer, Watching,
+    AskAgain, CommandLine, Deed, Disk, EyesUp, InUse, Leaving, News, Received, RulesHere, Scene,
+    SessionId, SharedScreen, SoundLimit, StudentAction, TimeLeft, Viewer, Watching,
     files::Files,
+    guard::{Caught, Guard, Guarded},
     streams::{self, Hub},
     terminals::Terminal,
+    warden::ToWarden,
 };
 
 const STATUS_INTERVAL: Duration = Duration::from_secs(2);
@@ -40,7 +42,7 @@ const MOST_TERMINALS: usize = 4;
 
 /// What the desk needs from Windows, or from a stand-in during tests. Every
 /// error is a sentence for the teacher.
-pub trait Platform: Send + Sync + 'static {
+pub trait Platform: InUse {
     fn open_screen(&self) -> Result<Box<dyn ScreenSource>, CaptureError>;
     fn status(&self) -> StudentStatus;
     /// Draws what the student should see from now on.
@@ -100,6 +102,16 @@ pub(crate) enum Order {
     RefreshShare,
     /// The caretaker has started a countdown, or called it off.
     Announce(Option<Leaving>),
+    /// These rules apply from now on, or none do. The warden decides about whatever
+    /// goes beyond them.
+    Rules(Option<Box<RulesHere>>, mpsc::Sender<ToWarden>),
+    Time(Option<TimeLeft>),
+    /// Something for the student to know.
+    Tell(News),
+    /// Answers once everything before it has been carried out.
+    CatchUp(oneshot::Sender<()>),
+    /// The guard has found something that the rules don't allow.
+    Caught(Caught),
     /// This command line has come to its end, or never opened.
     TerminalEnded(SessionId, TerminalId),
 }
@@ -162,6 +174,27 @@ impl DeskHandle {
 
     pub(crate) async fn announce(&self, leaving: Option<Leaving>) {
         let _ = self.orders.send(Order::Announce(leaving)).await;
+    }
+
+    pub(crate) async fn rules(&self, rules: Option<RulesHere>, warden: mpsc::Sender<ToWarden>) {
+        let _ = self.orders.send(Order::Rules(rules.map(Box::new), warden)).await;
+    }
+
+    pub(crate) async fn time(&self, time: Option<TimeLeft>) {
+        let _ = self.orders.send(Order::Time(time)).await;
+    }
+
+    pub(crate) async fn tell(&self, news: News) {
+        let _ = self.orders.send(Order::Tell(news)).await;
+    }
+
+    /// Waits until the desk has carried out everything it was sent so far, or has
+    /// passed it on to an agent.
+    pub(crate) async fn catch_up(&self) {
+        let (done, wait) = oneshot::channel();
+        if self.orders.send(Order::CatchUp(done)).await.is_ok() {
+            let _ = wait.await;
+        }
     }
 
     pub fn status(&self) -> watch::Receiver<StudentStatus> {
@@ -245,6 +278,11 @@ pub struct Desk {
     unheard: Vec<(PublicKey, StudentEvent)>,
     hand_up: bool,
     leaving: Option<Leaving>,
+    rules: Option<Box<RulesHere>>,
+    time: Option<TimeLeft>,
+    warden: Option<mpsc::Sender<ToWarden>>,
+    /// Watches over programs and pages, while there are rules for them.
+    guard: Option<Guard>,
     locked: bool,
     loudest: Option<u8>,
     shown: Scene,
@@ -270,6 +308,10 @@ impl Desk {
             unheard: Vec::new(),
             hand_up: false,
             leaving: None,
+            rules: None,
+            time: None,
+            warden: None,
+            guard: None,
             locked: false,
             loudest: None,
             shown: Scene::default(),
@@ -296,6 +338,7 @@ impl Desk {
         self.attached.clear();
         self.letters.clear();
         self.leaving = None;
+        (self.rules, self.time, self.guard) = (None, None, None);
         let _ = self.settle();
     }
 
@@ -358,6 +401,23 @@ impl Desk {
             }
             Order::Student(action) => self.student(action),
             Order::Announce(leaving) => self.leaving = leaving,
+            Order::Rules(rules, warden) => {
+                self.warden = Some(warden);
+                self.keep_to(rules);
+            }
+            Order::Time(time) => self.time = time,
+            Order::CatchUp(done) => {
+                let _ = done.send(());
+                return;
+            }
+            Order::Tell(news) => {
+                self.platform.tell(&news);
+                return;
+            }
+            Order::Caught(caught) => {
+                self.caught(caught);
+                return;
+            }
             Order::TerminalEnded(session, id) => {
                 if let Some(console) = self.attached.get_mut(&session) {
                     console.terminals.remove(&id);
@@ -444,10 +504,79 @@ impl Desk {
                 }
             }
             Command::Terminal(terminal) => self.use_terminal(session, terminal),
+            // The warden sees to these.
+            Command::Rules(_) => Err(Refusal::Unsupported),
         };
         // The answer says how it went, so what follows from the command comes first.
         let settled = self.settle().map_err(Refusal::Failed);
         let _ = reply.send(result.and_then(|done| settled.map(|()| done)));
+    }
+
+    /// Follows these rules from now on.
+    fn keep_to(&mut self, rules: Option<Box<RulesHere>>) {
+        let before = self.rules.take();
+        let shown = |rules: &Option<Box<RulesHere>>| rules.as_ref().map(|it| it.shown.clone());
+        if shown(&before) != shown(&rules) {
+            let news = match (&rules, before) {
+                (Some(rules), _) => {
+                    Some((rules.shown.from.clone(), Deed::SetRules(rules.shown.name.clone())))
+                }
+                (None, Some(before)) => Some((before.shown.from, Deed::LiftedRules)),
+                (None, None) => None,
+            };
+            if let Some((from, deed)) = news {
+                self.platform.tell(&News { from, deed });
+            }
+        }
+        self.rules = rules;
+        let guarded = self
+            .rules
+            .as_ref()
+            .map(|rules| Guarded { apps: rules.apps.clone(), sites: rules.sites.clone() });
+        match (guarded.filter(|guarded| !guarded.is_nothing()), &self.guard) {
+            (Some(guarded), Some(guard)) => guard.change(guarded),
+            (Some(guarded), None) => self.guard = self.start_guard(guarded),
+            (None, _) => self.guard = None,
+        }
+    }
+
+    fn start_guard(&self, rules: Guarded) -> Option<Guard> {
+        let (in_use, door): (Arc<dyn InUse>, _) = (self.platform.clone(), self.door.clone());
+        let catch = move |caught| {
+            if let Some(door) = door.upgrade() {
+                let _ = door.blocking_send(Order::Caught(caught));
+            }
+        };
+        match Guard::start(in_use, rules, catch) {
+            Ok(guard) => Some(guard),
+            Err(error) => {
+                self.tell_warden(ToWarden::Problem(error.to_string()));
+                None
+            }
+        }
+    }
+
+    fn caught(&self, caught: Caught) {
+        // Late news about rules that are gone would only confuse.
+        let Some(rules) = &self.rules else { return };
+        match caught {
+            Caught::Stopped { deed, tried } => {
+                self.platform.tell(&News { from: rules.shown.from.clone(), deed });
+                if let Some(tried) = tried {
+                    for console in self.attached.values() {
+                        console.port.send_event(StudentEvent::Blocked(tried.clone()));
+                    }
+                }
+            }
+            Caught::Problem(problem) => self.tell_warden(ToWarden::Problem(problem)),
+        }
+    }
+
+    fn tell_warden(&self, message: ToWarden) {
+        let sent = self.warden.as_ref().map(|warden| warden.try_send(message));
+        if !matches!(sent, Some(Ok(()))) {
+            tracing::warn!("nobody could be told about the rules");
+        }
     }
 
     /// Does something and tells the student who did it.
@@ -648,6 +777,11 @@ impl Desk {
                 }
             }
             StudentAction::UseShared(_) => {}
+            StudentAction::MoreTime { password, minutes } => {
+                if self.time.as_ref().is_some_and(|time| time.can_extend) {
+                    self.tell_warden(ToWarden::MoreTime { password, minutes });
+                }
+            }
         }
     }
 
@@ -822,6 +956,10 @@ impl Desk {
             let from = console.viewer.name.clone();
             console.loudest.map(|loudest| SoundLimit { from, loudest })
         });
+        let by_the_rules = self.rules.as_ref().and_then(|rules| {
+            let from = rules.shown.from.clone();
+            rules.loudest.map(|loudest| SoundLimit { from, loudest })
+        });
         Scene {
             leaving: self.leaving.clone(),
             watching,
@@ -838,7 +976,9 @@ impl Desk {
             }),
             letters: self.received(),
             hand_up: self.hand_up,
-            sound: limits.min_by_key(|limit| limit.loudest),
+            sound: limits.chain(by_the_rules).min_by_key(|limit| limit.loudest),
+            rules: self.rules.as_ref().map(|rules| rules.shown.clone()),
+            time: self.time.clone(),
         }
     }
 
