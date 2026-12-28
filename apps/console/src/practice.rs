@@ -6,23 +6,26 @@
 //! nothing leaves this PC.
 
 mod pc;
+mod power;
+mod programs;
 mod screens;
 mod share;
 mod texts;
 
-use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use rw_console::{ConsoleHandle, Place};
-use rw_link::{EnrolmentFile, Identity};
-use rw_proto::{Capabilities, Role};
+use rw_link::Identity;
+use rw_proto::{PowerAction, Role};
 use rw_store::SettingsFile;
-use rw_student::{Desk, DeskHandle, Node, NodeConfig, StudentAction, StudentSettings};
+use rw_student::{Desk, Machine, StudentAction, StudentSettings};
 use tempfile::TempDir;
-use tokio::runtime::Handle;
+use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
 
 use self::{
     pc::PracticePc,
+    power::MadeUpPc,
     screens::{Screens, Work},
 };
 use crate::ui::Program;
@@ -65,8 +68,10 @@ const HAND_UP_AFTER: Duration = Duration::from_secs(12);
 const UNPLUGGED_AFTER: Duration = Duration::from_secs(25);
 
 pub struct PracticeClass {
-    students: Vec<Node>,
-    events: tokio::task::JoinHandle<()>,
+    /// Each lives on its own, also while its power is off.
+    pcs: Vec<JoinHandle<()>>,
+    over: watch::Sender<bool>,
+    events: JoinHandle<()>,
     /// Lets go of the desks when the class ends.
     _screens: Screens,
     /// Goes away together with the class.
@@ -81,6 +86,7 @@ impl PracticeClass {
 
     /// Students who read and answer this many times faster than usual.
     pub async fn start_with_haste(console: &ConsoleHandle, haste: u32) -> anyhow::Result<Self> {
+        let haste = haste.max(1);
         let folder = TempDir::with_prefix("Roomwright students ").context("making a folder")?;
         let work = CLASS.iter().enumerate().map(|(index, (_, program, number, done))| Work {
             program: *program,
@@ -93,27 +99,44 @@ impl PracticeClass {
         let enrolment = console.create_enrolment(Role::Teacher, 1, vec![])?;
         // Each waits for the disk many times, so they do it at the same time.
         let coming = (0..CLASS.len()).map(|index| {
-            let desk = Desk::start(Arc::new(PracticePc::new(&screens, index)));
+            let (machine, wishes) = PracticePc::new(&screens, index);
+            let machine = Arc::new(machine);
+            let desk = Desk::start(machine.clone());
             screens.meet(index, desk.clone());
             let own_folder = folder.path().join(format!("{:02}", index + 1));
             let (console, file) = (console.clone(), enrolment.clone());
             let here = Handle::current();
             tokio::task::spawn_blocking(move || {
-                let node =
-                    here.block_on(student(&console, desk.clone(), index, own_folder, file))?;
-                anyhow::Ok((node, desk))
+                std::fs::create_dir_all(&own_folder)?;
+                SettingsFile::new(own_folder.join("student.toml")).save(&StudentSettings {
+                    consoles: vec![file.into()],
+                    ..StudentSettings::default()
+                })?;
+                let mut pc = MadeUpPc {
+                    name: format!("LAB-{:02}", index + 1),
+                    folder: own_folder,
+                    address: SocketAddr::from(([127, 0, 0, 1], 0)),
+                    identity: Identity::generate()?,
+                    desk,
+                    machine,
+                    haste,
+                };
+                let node = here.block_on(async {
+                    let node = pc.switch_on().await?;
+                    let added = console.add_by_address(node.address().to_string()).await;
+                    added.context("connecting a made-up student")?;
+                    anyhow::Ok(node)
+                })?;
+                anyhow::Ok((pc, node, wishes))
             })
         });
-        let mut students = Vec::new();
-        let mut desks = Vec::new();
+        let mut class = Vec::new();
         for student in coming.collect::<Vec<_>>() {
-            let (node, desk) = student.await??;
-            students.push(node);
-            desks.push(desk);
+            class.push(student.await??);
         }
         console.change_settings(|settings| {
-            for (index, student) in students.iter().enumerate() {
-                let key = student.public_key();
+            for (index, (_, node, _)) in class.iter().enumerate() {
+                let key = node.public_key();
                 if let Some(pc) = settings.pcs.iter_mut().find(|pc| pc.key == key) {
                     pc.nickname = Some(CLASS[index].0.into());
                     pc.group = vec!["Year 8".into(), format!("Set {}", index % 2 + 1)];
@@ -122,22 +145,28 @@ impl PracticeClass {
             }
         })?;
 
-        let unplugged = students.remove(UNPLUGGED);
-        let curious = desks.swap_remove(CURIOUS);
+        let curious = class[CURIOUS].0.desk.clone();
+        let unplugged = Arc::clone(&class[UNPLUGGED].0.machine);
+        let (over, is_over) = watch::channel(false);
+        let pcs = class
+            .into_iter()
+            .map(|(pc, node, wishes)| tokio::spawn(pc.live(node, wishes, is_over.clone())))
+            .collect();
         let events = tokio::spawn(async move {
             tokio::time::sleep(HAND_UP_AFTER).await;
             curious.student(StudentAction::RaiseHand(true));
             tokio::time::sleep(UNPLUGGED_AFTER - HAND_UP_AFTER).await;
-            unplugged.stop().await;
+            // Someone tripped over the cable. The PC can be woken again.
+            let _ = unplugged.power(PowerAction::ShutDown, true);
         });
-        Ok(Self { students, events, _screens: screens, _folder: folder })
+        Ok(Self { pcs, over, events, _screens: screens, _folder: folder })
     }
 
     pub async fn stop(self) {
         self.events.abort();
-        let stopping = self.students.into_iter().map(|student| tokio::spawn(student.stop()));
-        for stopped in stopping.collect::<Vec<_>>() {
-            let _ = stopped.await;
+        let _ = self.over.send(true);
+        for pc in self.pcs {
+            let _ = pc.await;
         }
     }
 }
@@ -148,40 +177,15 @@ fn seat(index: usize) -> Place {
     Place { x: column as f32 + (column / 2) as f32 * 0.35, y: (index / COLUMNS) as f32 }
 }
 
-/// Switches a made-up student PC on and connects it.
-async fn student(
-    console: &ConsoleHandle,
-    desk: DeskHandle,
-    index: usize,
-    folder: PathBuf,
-    file: EnrolmentFile,
-) -> anyhow::Result<Node> {
-    std::fs::create_dir_all(&folder)?;
-    SettingsFile::new(folder.join("student.toml"))
-        .save(&StudentSettings { consoles: vec![file.into()], ..StudentSettings::default() })?;
-    let config = NodeConfig {
-        name: format!("LAB-{:02}", index + 1),
-        folder,
-        // Only this PC can reach it.
-        listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
-        media: Capabilities::default(),
-        dry_run: true,
-    };
-    let node = Node::start(config, Identity::generate()?, desk)
-        .await
-        .context("starting a made-up student")?;
-    let address = node.address().to_string();
-    console.add_by_address(address).await.context("connecting a made-up student")?;
-    Ok(node)
-}
-
 #[cfg(test)]
 mod tests {
     use std::{collections::HashSet, time::Instant};
 
     use rw_console::{Console, ConsoleConfig, ConsoleEvent, Seat, ShareLook, ShareSource};
     use rw_media::{Frame, TestPattern, compare::difference};
-    use rw_proto::{Letter, LetterKind, MessageId, MonitorChoice, PublicKey};
+    use rw_proto::{
+        Command, Letter, LetterKind, MessageId, MonitorChoice, Power, PublicKey, Reply, RunCommand,
+    };
     use tokio::{sync::mpsc::UnboundedReceiver, time::timeout};
 
     use super::{share::LARGEST, *};
@@ -258,6 +262,51 @@ mod tests {
         drop(handle);
         lesson.console.stop().await;
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_pc_goes_off_wakes_up_and_restarts() {
+        let lesson = lesson(20).await;
+        let handle = lesson.console.handle();
+        let key = |name: &str| {
+            handle.settings().pcs.iter().find(|pc| pc.label() == name).map(|pc| pc.key).unwrap()
+        };
+        let (one, other) = (key(CLASS[1].0), key(CLASS[2].0));
+        let until = async |pc: PublicKey, online: bool| {
+            let end = Instant::now() + PATIENCE;
+            while handle.is_online(&pc) != online {
+                assert!(Instant::now() < end, "it should be online: {online}");
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let ask = async |pc: PublicKey, action, seconds| {
+            let power = Power { action, seconds, force: false };
+            handle.request(&pc, Command::Run(RunCommand::Power(power))).await.unwrap();
+        };
+        until(one, true).await;
+        until(other, true).await;
+
+        ask(one, PowerAction::ShutDown, 1).await;
+        until(one, false).await;
+        // It would have been back long ago if nobody had to wake it.
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert!(!handle.is_online(&one));
+        assert_eq!(handle.wake(&[one], &[]).await, []);
+        until(one, true).await;
+        let answer = handle.request(&one, Command::Run(RunCommand::Programs)).await.unwrap();
+        assert!(matches!(answer, Reply::Programs(programs) if !programs.is_empty()));
+
+        ask(other, PowerAction::Restart, 0).await;
+        until(other, false).await;
+        until(other, true).await;
+
+        // The class can end while some are off.
+        ask(one, PowerAction::Sleep, 0).await;
+        until(one, false).await;
+        lesson.class.stop().await;
+        drop(handle);
+        lesson.console.stop().await;
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn everyone_sees_a_shared_screen_and_a_few_close_it() {
         let lesson = lesson(20).await;
