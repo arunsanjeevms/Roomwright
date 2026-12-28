@@ -368,6 +368,8 @@ mod tests {
                 (dx - i64::from(x)).abs() <= 1 && (dy - i64::from(y)).abs() <= 1,
                 "{x},{y}: {dx},{dy}"
             );
+            let same = dot(seen, MonitorChoice::Primary, &monitors).unwrap();
+            assert_eq!((i64::from(same.0), i64::from(same.1)), (dx, dy));
         }
         let second = on_desktop((32768, 32768), MonitorChoice::Index(1), &monitors);
         assert_eq!(pixel(second, &monitors), (-640, 712));
@@ -377,6 +379,7 @@ mod tests {
         let gone = on_desktop((0, 0), MonitorChoice::Index(5), &monitors);
         assert_eq!(pixel(gone, &monitors), (-1280, 0));
         assert_eq!(on_desktop((7, 8), MonitorChoice::Primary, &[]).0.signum(), 1);
+        assert_eq!(dot((7, 8), MonitorChoice::Primary, &[]), None);
     }
 
     #[test]
