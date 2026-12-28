@@ -70,18 +70,22 @@ pub fn in_front(window: isize, stay: bool) -> Result<(), WinError> {
 /// Leaves one of this program's windows out of every picture that is taken of the
 /// screen, by any program, or lets it be in them again. People still see it.
 pub fn leave_out_of_pictures(window: isize, out: bool) -> Result<(), WinError> {
-    let window = HWND(window as *mut _);
+    // Windows draws the window anew even if nothing changes.
+    if is_left_out_of_pictures(window)? == out {
+        return Ok(());
+    }
     let wanted = if out { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    // SAFETY: Windows checks the handle, and no memory is passed.
+    unsafe { SetWindowDisplayAffinity(HWND(window as *mut _), wanted) }
+        .doing("keeping a window out of pictures")
+}
+
+pub fn is_left_out_of_pictures(window: isize) -> Result<bool, WinError> {
     let mut now = 0;
     // SAFETY: Windows checks the handle, and `now` lives until the call returns.
-    unsafe {
-        GetWindowDisplayAffinity(window, &mut now).doing("reading how a window is captured")?;
-        // Windows draws the window anew even if nothing changes.
-        if now != wanted.0 {
-            SetWindowDisplayAffinity(window, wanted).doing("keeping a window out of pictures")?;
-        }
-    }
-    Ok(())
+    unsafe { GetWindowDisplayAffinity(HWND(window as *mut _), &mut now) }
+        .doing("reading how a window is captured")?;
+    Ok(now == WDA_EXCLUDEFROMCAPTURE.0)
 }
 
 /// Whether a click at this place on the desktop would go to a window of this
