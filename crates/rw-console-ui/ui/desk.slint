@@ -54,6 +54,8 @@ export component DeskTile inherits Rectangle {
 
     property <bool> has-picture: root.desk.picture.width > 0
         && (root.desk.state == DeskState.live || root.desk.state == DeskState.paused);
+    // What is wrong stands in place of the picture, unless there isn't enough room.
+    property <bool> names-state: !root.compact && !root.has-picture && root.width > 118px;
 
     accessible-role: list-item;
     accessible-label: root.desk.name;
@@ -114,7 +116,7 @@ export component DeskTile inherits Rectangle {
                     }
                 }
 
-                if root.width > 118px: Fine {
+                if root.names-state: Fine {
                     horizontal-alignment: center;
                     text: States.label(root.desk.state);
                     wrap: word-wrap;
@@ -136,6 +138,13 @@ export component DeskTile inherits Rectangle {
                 y: 6px;
                 spacing: 4px;
                 alignment: start;
+
+                if root.desk.leaving != "": Badge {
+                    icon: Icons.power;
+                    text: root.desk.leaving;
+                    wash: Theme.red;
+                    marker: Theme.on-marker;
+                }
 
                 if root.desk.hand: Badge {
                     icon: Icons.hand;
@@ -186,7 +195,7 @@ export component DeskTile inherits Rectangle {
                 }
 
                 Fine {
-                    text: root.desk.note != "" ? root.desk.note : States.label(root.desk.state);
+                    text: root.desk.note != "" || root.names-state ? root.desk.note : States.label(root.desk.state);
                     overflow: elide;
                 }
             }
@@ -198,8 +207,8 @@ export component DeskTile inherits Rectangle {
                 colorize: Theme.red;
             }
 
-            // A live picture speaks for itself. Anything else gets an icon too.
-            if root.desk.state != DeskState.live: Glyph {
+            // A live picture speaks for itself, and so does the icon in place of one.
+            if root.has-picture && root.desk.state != DeskState.live: Glyph {
                 source: States.icon(root.desk.state);
                 size: 16px;
                 colorize: States.marker(root.desk.state);
@@ -214,13 +223,15 @@ export component DeskTile inherits Rectangle {
         cross-axis-alignment: center;
 
         Glyph {
-            source: root.desk.hand ? Icons.hand
+            source: root.desk.leaving != "" ? Icons.power
+                : root.desk.hand ? Icons.hand
                 : root.desk.eyes-up ? Icons.eyes-up
                 : root.desk.locked ? Icons.keyboard-locked
                 : root.desk.controlled ? Icons.pointer
                 : States.icon(root.desk.state);
             size: 16px;
-            colorize: root.desk.hand ? Theme.orange
+            colorize: root.desk.leaving != "" ? Theme.red
+                : root.desk.hand ? Theme.orange
                 : root.desk.eyes-up || root.desk.locked ? Theme.red
                 : root.desk.controlled ? Theme.blue
                 : States.marker(root.desk.state);
