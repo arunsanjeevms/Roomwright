@@ -4,4 +4,5 @@
 //! its own windows, where they are imported as `@rw`. This crate adds the parts
 //! that need Rust.
 
+pub mod hands;
 pub mod offscreen;

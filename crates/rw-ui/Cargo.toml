@@ -12,4 +12,5 @@ workspace = true
 
 [dependencies]
 png.workspace = true
+rw-proto.workspace = true
 slint.workspace = true
