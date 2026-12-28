@@ -251,7 +251,8 @@ impl Room {
             | ConsoleEvent::TransferChanged
             | ConsoleEvent::SharedInput { .. }
             | ConsoleEvent::Refused { .. }
-            | ConsoleEvent::NotListening { .. } => return false,
+            | ConsoleEvent::NotListening { .. }
+            | ConsoleEvent::Terminal { .. } => return false,
         }
         if self.filter.only_connected {
             self.refilter();

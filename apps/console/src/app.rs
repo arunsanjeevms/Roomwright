@@ -39,6 +39,7 @@ use crate::{
     room::{Area, Filter, Metrics, Room, parse_group},
     share::OnShow,
     talk::Talk,
+    terminal::CommandLines,
     ui::{
         DeskView, FoundPc as FoundView, LogRow, LookWindow, MainWindow, NeedView, SettingsView,
         SheetKind, Theme,
@@ -129,12 +130,16 @@ pub type AskWhere = Box<dyn Fn(String, Box<dyn FnOnce(Option<PathBuf>) + Send>)>
 /// before, or else in the middle of the screen in this logical size.
 pub type PlaceWindow = Box<dyn Fn(&slint::Window, (f32, f32), Option<WindowPlace>)>;
 
+/// Brings a window that is already open to the front, to be worked with.
+pub type RaiseWindow = Box<dyn Fn(&slint::Window)>;
+
 /// Puts text on this PC's clipboard.
 pub type CopyText = Box<dyn Fn(&str) -> Result<(), String>>;
 
 /// What the app needs from the PC it runs on, so that tests can stand in.
 pub struct Surroundings {
     pub place_window: PlaceWindow,
+    pub raise: RaiseWindow,
     pub ask_where: AskWhere,
     pub ask_which: AskWhich,
     /// Where to look for PCs: usually every network's broadcast address.
@@ -199,6 +204,7 @@ pub struct App {
     /// What runs on the PCs that the dialog about programs is about.
     pub(crate) programs: RefCell<ProgramList>,
     pub(crate) files: FileWork,
+    pub(crate) command_lines: CommandLines,
     /// Which PCs didn't do something a moment ago, and why.
     failures: RefCell<Vec<(PublicKey, String)>>,
 
@@ -247,6 +253,7 @@ impl App {
             on_show: OnShow::default(),
             programs: RefCell::default(),
             files: FileWork::default(),
+            command_lines: CommandLines::default(),
             failures: RefCell::default(),
             view_timer: Timer::default(),
             toast_timer: Timer::default(),
@@ -292,6 +299,7 @@ impl App {
         self.connect_share();
         self.connect_run();
         self.connect_files();
+        self.connect_command_lines();
         {
             let mut room = self.room.borrow_mut();
             room.set_grid(settings.view.grid);
@@ -453,6 +461,7 @@ impl App {
         self.show_leaving(&room, now);
 
         let window = &self.window;
+        window.set_can_command(self.may_command().is_some());
         let connected = format!("{} of {} connected", room.online_count(), room.count());
         window.set_known_pcs(room.count() as i32);
         window.set_selection(room.selection(now));
@@ -624,6 +633,7 @@ impl App {
                 }
                 self.change_room(|room| room.apply(event, Timestamp::now()));
                 self.with_look(|look| look.link_changed(self, *pc, *state));
+                self.command_link_changed(*pc, *state);
                 self.show_pictures();
             }
             ConsoleEvent::Closed { .. } | ConsoleEvent::Answered { .. } => self.talk_event(event),
@@ -640,8 +650,11 @@ impl App {
             ConsoleEvent::TransferChanged => return self.transfers_changed(),
             // These come in one after the other while a pointer moves.
             ConsoleEvent::SharedInput { pc, event } => return self.guest_input(*pc, *event),
+            // And these while a program writes.
+            ConsoleEvent::Terminal { pc, event } => return self.command_line_event(*pc, event),
         }
         self.with_look(|look| look.describe(self));
+        self.describe_command_lines();
     }
 
     /// Asks several PCs for the same thing at once. `then` learns what each says.
@@ -923,6 +936,7 @@ impl App {
             self.walls.borrow_mut().remove(key);
             self.images.borrow_mut().remove(key);
             self.pictures.forget(*key);
+            self.forget_command_line(*key);
             if let Err(error) = self.console.forget(key) {
                 self.not_saved(&error);
                 break;
@@ -1144,6 +1158,9 @@ impl App {
         if let Some(look) = &*self.look.borrow() {
             Theme::get(&look.window()).invoke_choose(scheme(colours));
         }
+        for window in self.command_lines.windows() {
+            Theme::get(&window).invoke_choose(scheme(colours));
+        }
     }
 
     pub(crate) fn close_sheet(&self) {
@@ -1161,7 +1178,7 @@ impl App {
         });
     }
 
-    fn tell(&self, title: &str, text: &str) {
+    pub(crate) fn tell(&self, title: &str, text: &str) {
         self.window.set_message_title(title.into());
         self.window.set_message(text.into());
         self.window.set_sheet(SheetKind::Message);
@@ -1337,6 +1354,8 @@ fn action_in_words(name: &str) -> &str {
         "files.find" => "Looked for files",
         "files.collect" => "Collected files",
         "files.delete" => "Deleted files",
+        "terminal.open" => "Opened a command line",
+        "terminal.close" => "Closed the command line",
         other => other,
     }
 }
