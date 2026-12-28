@@ -39,6 +39,8 @@ export struct DeskView {
     controlled: bool,
     // How long until it is switched off or left, such as "0:45". Empty if it stays.
     leaving: string,
+    // How far files are on their way to or from it, from 0 to 1. Below 0 if none are.
+    moving: float,
 }
 
 export struct NeedView {

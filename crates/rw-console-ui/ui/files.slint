@@ -1,0 +1,826 @@
+// Handing out files, collecting them, and how far they are on their way.
+
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Fine, Heading, Glyph, PushButton, IconButton, Tone, TextField, CheckRow, TickBox, Select,
+    ProgressBar, Field, Notice, Sheet, FocusRing
+} from "@rw/controls.slint";
+
+// A file or folder that is about to be handed out.
+export struct ItemRow {
+    name: string,
+    // How big it is, or what is wrong with it.
+    note: string,
+    is-folder: bool,
+    warns: bool,
+}
+
+// How files are handed out.
+export struct HandOutView {
+    // A place in the list of folders. After the last one, `below` is a whole path.
+    folder: int,
+    below: string,
+    if-there: int,
+    then: int,
+}
+
+// Where to look for files, and for which ones.
+export struct SearchView {
+    folder: int,
+    below: string,
+    names: string,
+    deep: bool,
+}
+
+// A student whose PC was searched, or one of their files.
+export struct FoundRow {
+    name: string,
+    note: string,
+    size: string,
+    is-student: bool,
+    // Their files are in the rows below.
+    is-open: bool,
+    // 0: none of the files, 1: some of them, 2: all
+    chosen: int,
+    has-files: bool,
+    warns: bool,
+}
+
+export enum TransferStep { waiting, moving, done, trouble, stopped }
+
+// How far files are with one PC.
+export struct TransferRow {
+    name: string,
+    note: string,
+    // From 0 to 1.
+    share: float,
+    step: TransferStep,
+    can-stop: bool,
+    can-retry: bool,
+}
+
+export struct TransferView {
+    // Empty if there is none.
+    id: string,
+    title: string,
+    // What is happening to what, such as "Handing out Plan.docx".
+    heading: string,
+    // From where and to where.
+    place: string,
+    note: string,
+    share: float,
+    collects: bool,
+    going: bool,
+    warns: bool,
+    can-retry: bool,
+    // Some have arrived already.
+    has-files: bool,
+}
+
+// A folder on the student PCs.
+component PlaceFields inherits HorizontalLayout {
+    in-out property <int> folder;
+    in-out property <string> below <=> way.text;
+    out property <bool> is-other: root.folder == 6;
+    callback accepted;
+    spacing: 8px;
+
+    Select {
+        width: 176px;
+        label: @tr("Folder on their PCs");
+        options: [
+            @tr("Desktop"), @tr("Documents"), @tr("Downloads"), @tr("Pictures"), @tr("Music"),
+            @tr("Videos"), @tr("Another folder")
+        ];
+        current <=> root.folder;
+    }
+
+    way := TextField {
+        horizontal-stretch: 1;
+        label: root.is-other ? @tr("Full path of the folder") : @tr("Folder inside it");
+        placeholder: root.is-other ? "D:\\Lessons" : @tr("A folder inside it, if you like");
+        accepted => { root.accepted(); }
+    }
+}
+
+component ItemLine {
+    in property <ItemRow> item;
+    callback take-out;
+    height: 40px;
+    accessible-role: list-item;
+    accessible-label: root.item.name;
+    accessible-description: root.item.note;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 6px;
+        spacing: 10px;
+        cross-axis-alignment: center;
+
+        Glyph {
+            source: root.item.warns ? Icons.warning : root.item.is-folder ? Icons.folder : Icons.file;
+            colorize: root.item.warns ? Theme.orange : Theme.soft;
+        }
+
+        Words { horizontal-stretch: 1; text: root.item.name; font-weight: 500; overflow: elide; }
+        Fine { text: root.item.note; color: root.item.warns ? Theme.orange : Theme.soft; }
+        IconButton {
+            size: 28px;
+            icon: Icons.close;
+            tint: Theme.soft;
+            label: @tr("Take {} off the list", root.item.name);
+            clicked => { root.take-out(); }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.frame;
+    }
+}
+
+export component HandOutSheet inherits Sheet {
+    in property <string> audience;
+    in property <[ItemRow]> items;
+    // How much everything is together.
+    in property <string> total;
+    in property <HandOutView> initial;
+    in property <string> problem;
+    callback add(folders: bool);
+    callback take-out(index: int);
+    callback go(how: HandOutView);
+    title: @tr("Hand out files to {}", root.audience);
+    sheet-width: 560px;
+
+    property <bool> single: root.items.length <= 1 && !root.items[0].is-folder;
+
+    function send() {
+        root.go({ folder: where.folder, below: where.below, if-there: there.current, then: next.current });
+    }
+
+    Rectangle {
+        height: clamp(root.items.length * 40px + 2px, 92px, 202px);
+        border-width: 1px;
+        border-color: Theme.frame;
+        border-radius: Theme.corner;
+        clip: true;
+
+        if root.items.length == 0: VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            HorizontalLayout {
+                alignment: center;
+                Glyph { source: Icons.files; size: 26px; colorize: Theme.edge; }
+            }
+            Fine {
+                horizontal-alignment: center;
+                text: @tr("Choose what to hand out, or drag it onto this window.");
+                font-size: Theme.body;
+            }
+        }
+
+        ListView {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            for item[index] in root.items: ItemLine {
+                item: item;
+                take-out => { root.take-out(index); more.focus(); }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        cross-axis-alignment: center;
+        more := PushButton { text: @tr("Add files…"); icon: Icons.file; clicked => { root.add(false); } }
+        PushButton { text: @tr("Add a folder…"); icon: Icons.folder; clicked => { root.add(true); } }
+        Fine { horizontal-stretch: 1; horizontal-alignment: right; text: root.total; font-size: Theme.body; }
+    }
+
+    Field {
+        title: @tr("Where they go on each PC");
+        note: where.is-other ? @tr("The same path on every PC. Names such as %USERPROFILE% are filled in there.")
+            : @tr("A folder that isn't there yet is made.");
+        where := PlaceFields {
+            folder: root.initial.folder;
+            below: root.initial.below;
+            accepted => { root.send(); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 14px;
+
+        Field {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            title: @tr("If a file is there already");
+            note: there.current == 0 ? @tr("The new one gets a number.")
+                : there.current == 1 ? @tr("The old one goes to the Recycle Bin.")
+                : @tr("The new one isn't sent.");
+            there := Select {
+                label: parent.title;
+                options: [@tr("Keep both"), @tr("Replace it"), @tr("Leave it as it is")];
+                current: root.initial.if-there;
+            }
+        }
+
+        Field {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            title: @tr("When everything is there");
+            note: next.current == 0 ? @tr("Students see a notice about it.")
+                : next.current == 1 && !root.single ? @tr("Only one file can be opened. With several, the folder is shown.")
+                : @tr("In front of whatever they are doing.");
+            next := Select {
+                label: parent.title;
+                options: [@tr("Do nothing more"), @tr("Open the file"), @tr("Show the folder")];
+                current: root.initial.then;
+            }
+        }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton {
+            text: @tr("Hand out");
+            icon: Icons.files;
+            tone: Tone.primary;
+            clicked => { root.send(); }
+        }
+    }
+
+    init => { more.focus(); }
+}
+
+component FoundLine {
+    in property <FoundRow> found;
+    callback choose;
+    callback unfold;
+    height: 48px;
+    accessible-role: list-item;
+    accessible-label: root.found.name;
+    accessible-description: root.found.note + (root.found.size != "" ? ". " + root.found.size : "");
+
+    area := TouchArea {
+        enabled: root.found.has-files;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => {
+            if (root.found.is-student) { root.unfold(); } else { root.choose(); }
+        }
+    }
+
+    Rectangle { background: area.has-hover ? Theme.sunken : transparent; }
+
+    HorizontalLayout {
+        padding-left: root.found.is-student ? 8px : 38px;
+        padding-right: 8px;
+        spacing: 6px;
+        cross-axis-alignment: center;
+
+        TickBox {
+            label: root.found.is-student ? @tr("All files of {}", root.found.name) : root.found.name;
+            state: root.found.chosen;
+            enabled: root.found.has-files;
+            clicked => { root.choose(); }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Words {
+                text: root.found.name;
+                font-weight: root.found.is-student ? 600 : 400;
+                color: root.found.has-files ? Theme.ink : Theme.soft;
+                overflow: elide;
+            }
+            Fine { text: root.found.note; color: root.found.warns ? Theme.orange : Theme.soft; overflow: elide; }
+        }
+
+        Fine { text: root.found.size; horizontal-alignment: right; }
+
+        if root.found.is-student && root.found.has-files: IconButton {
+            size: 28px;
+            icon: root.found.is-open ? Icons.chevron-down : Icons.chevron-right;
+            tint: Theme.soft;
+            label: root.found.is-open ? @tr("Hide the files of {}", root.found.name) : @tr("Show the files of {}", root.found.name);
+            clicked => { root.unfold(); }
+        }
+
+        if !root.found.is-student || !root.found.has-files: Rectangle { width: 28px; }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.frame;
+    }
+}
+
+export component CollectSheet inherits Sheet {
+    in property <string> audience;
+    in property <SearchView> initial;
+    // What was looked for before.
+    in property <[string]> sought;
+    in property <[FoundRow]> found;
+    in property <bool> searching;
+    in property <bool> searched;
+    // How far the search is, or what came of it.
+    in property <string> note;
+    in property <bool> warns;
+    in property <int> chosen;
+    // Folders on the teacher's PC. The last one stands for any other.
+    in property <[string]> places;
+    in-out property <int> place;
+    in property <int> sorting;
+    in property <bool> may-delete;
+    in property <string> problem;
+    callback look-for(how: SearchView);
+    callback choose(row: int);
+    callback unfold(row: int);
+    callback place-chosen(index: int);
+    callback collect(sorting: int);
+    callback delete;
+    title: @tr("Collect files from {}", root.audience);
+    sheet-width: 680px;
+
+    // Nothing is deleted without asking.
+    property <bool> asks;
+
+    function look() {
+        root.asks = false;
+        root.look-for({ folder: where.folder, below: where.below, names: names.text, deep: deep.checked });
+    }
+
+    where := PlaceFields {
+        vertical-stretch: 0;
+        folder: root.initial.folder;
+        below: root.initial.below;
+        accepted => { root.look(); }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+
+        names := TextField {
+            horizontal-stretch: 1;
+            icon: Icons.search;
+            label: @tr("Names to look for");
+            placeholder: @tr("Every file, or names such as *.docx; essay");
+            text: root.initial.names;
+            accepted => { root.look(); }
+        }
+
+        if root.sought.length > 0: Select {
+            width: 150px;
+            label: @tr("Use names from before");
+            placeholder: @tr("From before");
+            options: root.sought;
+            current: -1;
+            chosen(index) => {
+                names.text = root.sought[index];
+                self.current = -1;
+                names.focus();
+            }
+        }
+
+        PushButton {
+            text: root.searched ? @tr("Look again") : @tr("Look");
+            icon: Icons.search;
+            tone: root.searched ? Tone.plain : Tone.primary;
+            clicked => { root.look(); }
+        }
+    }
+
+    deep := CheckRow {
+        text: @tr("Also in the folders inside");
+        checked: root.initial.deep;
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        preferred-height: 300px;
+        min-height: 110px;
+        border-width: 1px;
+        border-color: Theme.frame;
+        border-radius: Theme.corner;
+        clip: true;
+
+        if !root.searched: VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            HorizontalLayout {
+                alignment: center;
+                Glyph { source: Icons.collect; size: 26px; colorize: Theme.edge; }
+            }
+            Fine {
+                horizontal-alignment: center;
+                text: @tr("Look first. Then choose whose files you want.");
+                font-size: Theme.body;
+            }
+        }
+
+        ListView {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            for row[index] in root.found: FoundLine {
+                found: row;
+                choose => { root.choose(index); }
+                unfold => { root.unfold(index); }
+            }
+        }
+    }
+
+    if root.note != "": Notice {
+        text: root.note;
+        icon: root.warns ? Icons.off-list : Icons.collect;
+        marker: root.warns ? Theme.orange : Theme.blue;
+        wash: root.warns ? Theme.orange-wash : Theme.blue-wash;
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+
+    if root.asks: Rectangle {
+        vertical-stretch: 0;
+        border-radius: Theme.corner;
+        background: Theme.red-wash;
+
+        HorizontalLayout {
+            padding: 10px;
+            spacing: 8px;
+            cross-axis-alignment: center;
+            Glyph { source: Icons.remove; colorize: Theme.red; }
+            Words {
+                horizontal-stretch: 1;
+                text: root.chosen == 1 ? @tr("Move this file to the Recycle Bin of the student's PC?")
+                    : @tr("Move these {} files to the Recycle Bins of the student PCs?", root.chosen);
+                font-weight: 500;
+                wrap: word-wrap;
+            }
+            PushButton { text: @tr("Keep them"); clicked => { root.asks = false; } }
+            PushButton { text: @tr("Delete"); tone: Tone.danger; clicked => { root.asks = false; root.delete(); } }
+        }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+        cross-axis-alignment: center;
+        Words { text: @tr("Save in"); }
+        Select {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            label: @tr("Save in");
+            options: root.places;
+            current <=> root.place;
+            chosen(index) => { root.place-chosen(index); }
+        }
+        kept := Select {
+            width: 230px;
+            label: @tr("How to keep them apart");
+            options: [@tr("A folder for each student"), @tr("Together, with their names")];
+            current: root.sorting;
+        }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            if root.may-delete: PushButton {
+                text: @tr("Delete…");
+                icon: Icons.remove;
+                enabled: root.chosen > 0 && !root.asks;
+                clicked => { root.asks = true; }
+            }
+        }
+
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton {
+            text: root.chosen == 1 ? @tr("Collect 1 file") : root.chosen > 1 ? @tr("Collect {} files", root.chosen) : @tr("Collect");
+            icon: Icons.collect;
+            tone: Tone.primary;
+            enabled: root.chosen > 0 && !root.searching;
+            clicked => { root.collect(kept.current); }
+        }
+    }
+
+    init => { names.focus(); }
+}
+
+component TransferLine {
+    in property <TransferRow> pc;
+    callback stop;
+    callback try-again;
+    min-height: 50px;
+    accessible-role: list-item;
+    accessible-label: root.pc.name;
+    accessible-description: root.pc.note;
+
+    property <color> marker: root.pc.step == TransferStep.done ? Theme.green
+        : root.pc.step == TransferStep.trouble ? Theme.orange
+        : root.pc.step == TransferStep.moving ? Theme.blue : Theme.soft;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        padding-top: 7px;
+        padding-bottom: 8px;
+        spacing: 12px;
+        cross-axis-alignment: center;
+
+        Glyph {
+            source: root.pc.step == TransferStep.done ? Icons.check
+                : root.pc.step == TransferStep.trouble ? Icons.warning
+                : root.pc.step == TransferStep.moving ? Icons.files
+                : root.pc.step == TransferStep.stopped ? Icons.close : Icons.clock;
+            colorize: root.marker;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Words { text: root.pc.name; font-weight: 600; overflow: elide; }
+            Fine {
+                text: root.pc.note;
+                color: root.pc.step == TransferStep.trouble ? Theme.orange : Theme.soft;
+                wrap: word-wrap;
+            }
+        }
+
+        if root.pc.can-retry: PushButton { text: @tr("Try again"); clicked => { root.try-again(); } }
+        if root.pc.can-stop: PushButton { text: @tr("Stop"); clicked => { root.stop(); } }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.frame;
+    }
+
+    if root.pc.step == TransferStep.moving: Rectangle {
+        x: 0px;
+        y: parent.height - 3px;
+        width: parent.width * clamp(root.pc.share, 0, 1);
+        height: 3px;
+        background: Theme.blue;
+        animate width { duration: 200ms; easing: ease-out; }
+    }
+}
+
+export component TransferSheet inherits Sheet {
+    in property <TransferView> transfer;
+    in property <[TransferRow]> pcs;
+    in property <int> speed;
+    // -1 stands for every PC.
+    callback stop(row: int);
+    callback try-again(row: int);
+    callback speed-chosen(index: int);
+    callback show-folder;
+    title: root.transfer.heading;
+    sheet-width: 640px;
+
+    VerticalLayout {
+        vertical-stretch: 0;
+        spacing: 7px;
+        Words { text: root.transfer.place; color: Theme.soft; overflow: elide; }
+        ProgressBar {
+            value: root.transfer.share;
+            label: root.transfer.heading;
+            marker: root.transfer.warns ? Theme.orange : root.transfer.going ? Theme.blue : Theme.green;
+        }
+        Words { text: root.transfer.note; font-weight: 500; wrap: word-wrap; }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        preferred-height: clamp(root.pcs.length * 52px + 2px, 54px, 366px);
+        min-height: 54px;
+        border-width: 1px;
+        border-color: Theme.frame;
+        border-radius: Theme.corner;
+        clip: true;
+
+        ScrollView {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            VerticalLayout {
+                alignment: start;
+                for pc[index] in root.pcs: TransferLine {
+                    pc: pc;
+                    // The button goes away, and mustn't take the keyboard with it.
+                    stop => { root.stop(index); done.focus(); }
+                    try-again => { root.try-again(index); done.focus(); }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        Fine { text: @tr("Speed for all files"); font-size: Theme.body; }
+        Select {
+            width: 172px;
+            label: @tr("Speed for all files");
+            options: [
+                @tr("As fast as possible"), @tr("Up to 20 MB/s"), @tr("Up to 10 MB/s"), @tr("Up to 5 MB/s"),
+                @tr("Up to 2 MB/s"), @tr("Up to 1 MB/s"), @tr("Up to 500 KB/s")
+            ];
+            current: root.speed;
+            chosen(index) => { root.speed-chosen(index); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.transfer.collects && root.transfer.has-files: PushButton {
+            text: @tr("Open the folder");
+            icon: Icons.folder;
+            clicked => { root.show-folder(); }
+        }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+        alignment: end;
+        if root.transfer.can-retry: PushButton { text: @tr("Try all again"); icon: Icons.update; clicked => { root.try-again(-1); done.focus(); } }
+        if root.transfer.going: PushButton { text: @tr("Stop all"); tone: Tone.danger; clicked => { root.stop(-1); done.focus(); } }
+        done := PushButton { text: @tr("Close"); tone: Tone.primary; clicked => { root.closed(); } }
+    }
+
+    init => { done.focus(); }
+}
+
+// Someone wants to close the program, and with it whatever is on its way.
+export component StillGoingSheet inherits Sheet {
+    in property <string> what;
+    callback leave;
+    title: @tr("Files are still on their way");
+    sheet-width: 460px;
+
+    Words { text: root.what; font-weight: 500; wrap: word-wrap; }
+    Words { text: @tr("If you close Roomwright now, whatever hasn't arrived yet stays behind."); wrap: word-wrap; }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        PushButton { text: @tr("Close anyway"); tone: Tone.danger; clicked => { root.leave(); } }
+        stay := PushButton { text: @tr("Keep it open"); tone: Tone.primary; clicked => { root.closed(); } }
+    }
+
+    init => { stay.focus(); }
+}
+
+// In the side panel: files that were handed out or collected, and how far they are.
+export component TransferEntry {
+    in property <TransferView> transfer;
+    callback clicked;
+
+    min-height: 58px;
+    accessible-role: button;
+    accessible-label: root.transfer.heading;
+    accessible-description: root.transfer.note;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        border-radius: Theme.corner;
+        background: area.has-hover ? Theme.sunken : transparent;
+    }
+
+    HorizontalLayout {
+        padding: 8px;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: start;
+            Glyph {
+                source: root.transfer.collects ? Icons.collect : Icons.files;
+                size: 20px;
+                colorize: root.transfer.warns ? Theme.orange : Theme.blue;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Words { text: root.transfer.title; font-weight: 600; overflow: elide; }
+            Fine { text: root.transfer.note; overflow: elide; }
+            ProgressBar {
+                value: root.transfer.share;
+                label: root.transfer.note;
+                marker: root.transfer.warns ? Theme.orange : root.transfer.going ? Theme.blue : Theme.green;
+            }
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Along the bottom of the window while files are on their way.
+export component MovingChip {
+    in property <TransferView> transfer;
+    // Others that are on their way as well.
+    in property <int> others;
+    callback clicked;
+
+    property <string> text: root.others == 0 ? root.transfer.heading
+        : @tr("{} and {} more", root.transfer.heading, root.others);
+
+    width: 250px;
+    height: 30px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-description: root.transfer.note;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        border-radius: Theme.corner;
+        background: area.has-hover ? Theme.sunken : transparent;
+    }
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 8px;
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        Glyph {
+            source: root.transfer.collects ? Icons.collect : Icons.files;
+            size: 16px;
+            colorize: root.transfer.warns ? Theme.orange : Theme.blue;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Fine { text: root.text; font-size: 13px; color: Theme.ink; overflow: elide; }
+            ProgressBar {
+                height: 4px;
+                value: root.transfer.share;
+                label: root.text;
+                marker: root.transfer.warns ? Theme.orange : Theme.blue;
+            }
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Over the board while someone drags files across the window.
+export component DropZone inherits Rectangle {
+    in property <string> audience;
+    background: Theme.board.with-alpha(0.86);
+
+    Rectangle {
+        x: 18px;
+        y: 18px;
+        width: parent.width - 36px;
+        height: parent.height - 36px;
+        border-radius: Theme.corner + 6px;
+        border-width: 3px;
+        border-color: Theme.blue;
+        background: Theme.blue-wash;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 12px;
+            HorizontalLayout {
+                alignment: center;
+                Glyph { source: Icons.files; size: 52px; colorize: Theme.blue; }
+            }
+            Heading { horizontal-alignment: center; text: @tr("Drop them here"); font-size: Theme.title; }
+            Words {
+                horizontal-alignment: center;
+                text: root.audience == "" ? @tr("Then choose who gets them.") : @tr("They are for {}. You can still say where they go.", root.audience);
+            }
+        }
+    }
+}
