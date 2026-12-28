@@ -238,6 +238,14 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_is_gone_is_an_error_and_not_ours() {
+        assert!(leave_out_of_pictures(0, true).is_err());
+        assert!(!is_own(HWND::default()));
+        // Far beyond every monitor.
+        assert!(!is_own_at((i32::MIN, i32::MIN)));
+    }
+
+    #[test]
     fn there_is_a_place_on_this_pc_whatever_the_settings_say() {
         let usual = opening((800.0, 500.0), None).unwrap();
         assert!(usual.area.width > 0 && usual.area.height > 0);
