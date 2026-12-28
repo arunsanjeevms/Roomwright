@@ -11,24 +11,26 @@ use std::{
 
 use anyhow::Context;
 use jiff::{Timestamp, tz::TimeZone};
-use roomwright_student::{
-    Placement, SceneInbox, StudentWindows,
-    ui::{BannerWindow, EyesUpWindow},
-};
+use roomwright_student::{OnlyDrawn, SceneInbox, StudentWindows, View};
 use rw_media::Frame;
-use rw_proto::{InputEvent, LetterKind, MessageId, Modifiers, PointerButton, StudentStatus};
+use rw_proto::{
+    InputEvent, LetterKind, MessageId, Modifiers, PointerButton, StreamId, StudentStatus,
+};
 use rw_student::{DeskHandle, Scene};
-use rw_ui::offscreen::{Canvas, Stage};
+use rw_ui::{
+    hands,
+    offscreen::{Canvas, Stage},
+};
 use slint::{
     ComponentHandle, LogicalPosition, Model, ModelRc, PlatformError, SharedString, VecModel,
     platform::{Key, PointerEventButton, WindowEvent},
 };
 
-use super::texts::{CODE, ESSAYS, REMARKS};
-use crate::{
-    keys,
-    ui::{Dot, PracticeCaption, PracticeScreen, Program},
+use super::{
+    share::ClassShare,
+    texts::{CODE, ESSAYS, REMARKS},
 };
+use crate::ui::{Dot, PracticeCaption, PracticeScreen, Program};
 
 /// Made-up monitors have the shape of a desk on the board.
 pub const SIZE: (u32, u32) = (1280, 800);
@@ -36,7 +38,9 @@ const FULL: (f32, f32) = (SIZE.0 as f32, SIZE.1 as f32);
 const TASKBAR: f32 = 48.0;
 const TICK: Duration = Duration::from_millis(100);
 const LETTER_WIDTH: f32 = 480.0;
+const SHARED_SIZE: (f32, f32) = (960.0, 640.0);
 const CAPTION: f32 = 32.0;
+const CLOSE_BUTTON: f32 = 46.0;
 /// Where the pages in the browser are. The windows know them in the same order.
 const ADDRESSES: [&str; 3] = ["atlas.example/rivers", "sky.example/clouds", "power.example/dam"];
 const MONTHS: i32 = 12;
@@ -57,7 +61,9 @@ pub struct Work {
 pub enum Job {
     /// Whose desk hears what this student does.
     Meet(usize, DeskHandle),
-    Show(usize, Scene),
+    Show(usize, Box<Scene>),
+    /// The shared screen looks different.
+    View,
     Input(usize, InputEvent),
     Press(usize, Modifiers, u16),
     /// A picture, unless it is still the one with this number.
@@ -84,6 +90,7 @@ pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Screens {
     pub jobs: mpsc::Sender<Job>,
     pub facts: Vec<Arc<Facts>>,
+    pub share: Arc<ClassShare>,
 }
 
 impl Screens {
@@ -92,7 +99,8 @@ impl Screens {
         let (jobs, inbox) = mpsc::channel();
         let facts: Vec<Arc<Facts>> = class.iter().map(|_| Arc::default()).collect();
         let (ready, started) = mpsc::channel();
-        let own_facts = facts.clone();
+        let share = Arc::<ClassShare>::default();
+        let (own_facts, own_share) = (facts.clone(), Arc::clone(&share));
         thread::Builder::new()
             .name("rw-practice".into())
             .spawn(move || {
@@ -106,6 +114,8 @@ impl Screens {
                         canvas: Canvas::new(SIZE.0, SIZE.1),
                         caption: PracticeCaption::new()?,
                         zone: TimeZone::system(),
+                        share: own_share,
+                        view: None,
                         stage,
                     })
                 });
@@ -119,7 +129,7 @@ impl Screens {
             })
             .context("starting the made-up screens")?;
         match started.recv() {
-            Ok(Ok(())) => Ok(Self { jobs, facts }),
+            Ok(Ok(())) => Ok(Self { jobs, facts, share }),
             Ok(Err(problem)) => anyhow::bail!("the made-up screens can't be drawn: {problem}"),
             Err(_) => anyhow::bail!("the made-up screens ended at once"),
         }
@@ -130,7 +140,7 @@ impl Screens {
     }
 
     #[cfg(test)]
-    fn picture(&self, seat: usize) -> Option<Frame> {
+    pub fn picture(&self, seat: usize) -> Option<Frame> {
         let (reply, answer) = mpsc::sync_channel(1);
         self.jobs.send(Job::Picture { seat, seen: 0, reply }).ok()?;
         answer.recv().ok()?.map(|(_, frame)| frame)
@@ -149,6 +159,9 @@ struct Class {
     canvas: Canvas,
     caption: PracticeCaption,
     zone: TimeZone,
+    share: Arc<ClassShare>,
+    /// What the shared screen looks like.
+    view: Option<(StreamId, View)>,
 }
 
 impl Class {
@@ -182,13 +195,34 @@ impl Class {
     fn take(&mut self, job: Job) {
         match job {
             Job::Meet(seat, desk) => self.with(seat, |student| student.meet(desk)),
-            Job::Show(seat, scene) => self.with(seat, |student| student.show(scene)),
+            Job::Show(seat, scene) => self.show(seat, *scene),
+            Job::View => {
+                self.view = self.share.take().or(self.view.take());
+                if let Some((stream, view)) = &self.view {
+                    self.students.iter_mut().for_each(|student| student.look(*stream, view));
+                }
+            }
             Job::Input(seat, event) => self.at_keyboard(seat, |student| student.input(event)),
             Job::Press(seat, modifiers, key) => {
                 self.at_keyboard(seat, |student| student.press(modifiers, key));
             }
             Job::Picture { seat, seen, reply } => drop(reply.send(self.picture(seat, seen))),
             Job::Stop => {}
+        }
+    }
+
+    fn show(&mut self, seat: usize, scene: Scene) {
+        let is_on = |class: &Self| class.students.iter().any(|one| one.scene.shared.is_some());
+        let was_on = is_on(self);
+        let Some(student) = self.students.get_mut(seat) else { return };
+        student.show(scene);
+        // The others may have seen it for a while.
+        if let Some((stream, view)) = &self.view {
+            student.look(*stream, view);
+        }
+        if was_on && !is_on(self) {
+            self.view = None;
+            self.share.end();
         }
     }
 
@@ -228,23 +262,56 @@ impl Class {
     }
 }
 
-/// The student's own windows are put on the made-up screen when it is drawn.
-struct MadeUpScreen;
-
-impl Placement for MadeUpScreen {
-    fn monitors(&self) -> usize {
-        1
-    }
-    fn banner(&self, _window: &BannerWindow) {}
-    fn cover(&self, _window: &EyesUpWindow, _monitor: usize) {}
-}
-
 /// A message or question that this student is reading.
 struct Reading {
     id: MessageId,
     /// When they get around to it.
     due: Instant,
     has_answer: bool,
+}
+
+/// The windows on a made-up screen, from back to front.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spot {
+    Program,
+    Shared,
+    Letter,
+}
+
+/// Where a window is, without its title bar.
+#[derive(Clone, Copy)]
+struct Place {
+    left: f32,
+    top: f32,
+    width: f32,
+    height: f32,
+}
+
+impl Place {
+    const WHOLE: Self = Self { left: 0.0, top: 0.0, width: FULL.0, height: FULL.1 };
+
+    /// In the middle of what the taskbar leaves free, together with its title bar.
+    fn centred(width: f32, height: f32) -> Self {
+        let top = ((FULL.1 - TASKBAR - height + CAPTION) / 2.0).round();
+        let left = ((FULL.0 - width) / 2.0).round();
+        Self { left, top: top.max(CAPTION + 40.0), width, height }
+    }
+
+    fn has_caption(&self) -> bool {
+        self.top >= CAPTION
+    }
+
+    fn contains(&self, (x, y): (f32, f32)) -> bool {
+        (self.left..self.left + self.width).contains(&x)
+            && (self.top..self.top + self.height).contains(&y)
+    }
+
+    fn is_on_close_button(&self, (x, y): (f32, f32)) -> bool {
+        let right = self.left + self.width;
+        self.has_caption()
+            && (right - CLOSE_BUTTON..right).contains(&x)
+            && (self.top - CAPTION..self.top).contains(&y)
+    }
 }
 
 struct Student {
@@ -268,12 +335,14 @@ struct Student {
     /// Where the page or the curve is moving to.
     target: f32,
     reading: Option<Reading>,
+    /// The shared screen that this student has had enough of, and since when.
+    bored: Option<(StreamId, Instant)>,
     random: Random,
 
     pointer: Option<(f32, f32)>,
-    /// Whether the pointer and the keyboard are in the message on show.
-    over_letter: bool,
-    in_letter: bool,
+    /// Where the pointer and the keyboard are.
+    over: Spot,
+    typing_in: Spot,
     held: Vec<u16>,
     buttons: Vec<PointerButton>,
 }
@@ -283,14 +352,14 @@ impl Student {
         let screen = PracticeScreen::new()?;
         let desk = Rc::<RefCell<Option<DeskHandle>>>::default();
         let act = Rc::clone(&desk);
-        let act = Box::new(move |action| {
+        let act = Rc::new(move |action| {
             if let Some(desk) = &*act.borrow() {
                 desk.student(action);
             }
         });
         let inbox = SceneInbox::new(|| ());
         let name = format!("LAB-{:02}", seat + 1);
-        let windows = StudentWindows::new(&name, inbox.clone(), Box::new(MadeUpScreen), act)?;
+        let windows = StudentWindows::new(&name, inbox.clone(), Box::new(OnlyDrawn), act)?;
         let now = Instant::now();
         let mut student = Self {
             seat,
@@ -309,10 +378,11 @@ impl Student {
             next: now,
             target: 0.0,
             reading: None,
+            bored: None,
             random: Random(seat as u64 + 1),
             pointer: None,
-            over_letter: false,
-            in_letter: false,
+            over: Spot::Program,
+            typing_in: Spot::Program,
             held: Vec::new(),
             buttons: Vec::new(),
         };
@@ -380,12 +450,27 @@ impl Student {
         }
         // Something may have appeared or gone, which no single window notices.
         self.number += 1;
-        if self.scene.letters.is_empty() {
-            self.in_letter = false;
-            self.over_letter = false;
+        for spot in [Spot::Letter, Spot::Shared] {
+            if self.place_of(spot).is_none() {
+                let is_gone = |used: &mut Spot| {
+                    if *used == spot {
+                        *used = Spot::Program;
+                    }
+                };
+                is_gone(&mut self.over);
+                is_gone(&mut self.typing_in);
+            }
         }
         if self.scene.watching.control.is_none() {
             self.pointer = None;
+        }
+    }
+
+    /// Shows how the shared screen looks now, if this student sees it.
+    fn look(&mut self, stream: StreamId, view: &View) {
+        if self.scene.shared.as_ref().is_some_and(|shared| shared.options.stream == stream) {
+            self.inbox.put_view(stream, view.clone());
+            self.windows.update();
         }
     }
 
@@ -403,12 +488,8 @@ impl Student {
             return;
         }
         self.read(now);
-        let has_to_wait = self.scene.locked_by.is_some()
-            || self.scene.eyes_up.is_some()
-            || self.scene.watching.control.is_some()
-            || !self.scene.letters.is_empty();
-        if has_to_wait {
-            self.finish_the_word();
+        self.watch(now);
+        if self.has_to_wait() {
             // They pick up where they left off, but not at once.
             self.next = now + Duration::from_millis(800);
             return;
@@ -617,6 +698,25 @@ impl Student {
         }
     }
 
+    /// A few close a shared screen after a while, if they may.
+    fn watch(&mut self, now: Instant) {
+        let Some(shared) = &self.scene.shared else { return };
+        let stream = shared.options.stream;
+        if self.seat % 9 != 4 || !shared.options.can_close {
+            return;
+        }
+        match self.bored {
+            // Someone who gets to see it again leaves it open.
+            Some((seen, since)) if seen == stream => {
+                if now >= since && self.scene.watching.control.is_none() {
+                    self.windows.shared().invoke_dismiss();
+                    self.bored = Some((stream, now + Duration::from_secs(3_600)));
+                }
+            }
+            _ => self.bored = Some((stream, now + self.takes(8_000, 14_000))),
+        }
+    }
+
     /// Fills in an answer. Most agree, and a few don't.
     fn think(&mut self, choices: usize, several: bool, own_words: bool) {
         let letter = self.windows.letter();
@@ -640,13 +740,21 @@ impl Student {
 
     // ---- What a teacher does with their mouse and keyboard
 
-    fn letter_place(&self) -> Option<(f32, f32, f32)> {
-        let letter = self.windows.letter();
-        letter.window().is_visible().then(|| {
-            let height = letter.get_wanted_height().round();
-            let top = ((FULL.1 - TASKBAR - height + CAPTION) / 2.0).round();
-            (((FULL.0 - LETTER_WIDTH) / 2.0).round(), top.max(CAPTION + 40.0), height)
-        })
+    /// Where a window is, unless it is closed.
+    fn place_of(&self, spot: Spot) -> Option<Place> {
+        match spot {
+            Spot::Program => Some(Place::WHOLE),
+            Spot::Shared => {
+                self.scene.shared.as_ref().map(|shared| match shared.options.full_screen {
+                    true => Place::WHOLE,
+                    false => Place::centred(SHARED_SIZE.0, SHARED_SIZE.1),
+                })
+            }
+            Spot::Letter => (!self.scene.letters.is_empty()).then(|| {
+                let height = self.windows.letter().get_wanted_height().round();
+                Place::centred(LETTER_WIDTH, height)
+            }),
+        }
     }
 
     fn input(&mut self, event: InputEvent) {
@@ -664,17 +772,14 @@ impl Student {
                 // 120 units are a notch, which is 60 pixels here.
                 let (delta_x, delta_y) = (-f32::from(dx) / 2.0, f32::from(dy) / 2.0);
                 let position = self.position();
-                self.send(
-                    WindowEvent::PointerScrolled { position, delta_x, delta_y },
-                    self.over_letter,
-                );
+                self.send(WindowEvent::PointerScrolled { position, delta_x, delta_y }, self.over);
                 self.target = self.screen.get_scroll();
             }
             InputEvent::Key { key, down } => self.key(key, down),
             InputEvent::Text(letter) => {
                 let text = SharedString::from(letter);
-                self.send(WindowEvent::KeyPressed { text: text.clone() }, self.in_letter);
-                self.send(WindowEvent::KeyReleased { text }, self.in_letter);
+                self.send(WindowEvent::KeyPressed { text: text.clone() }, self.typing_in);
+                self.send(WindowEvent::KeyReleased { text }, self.typing_in);
             }
             InputEvent::ReleaseAll => {
                 for key in std::mem::take(&mut self.held) {
@@ -706,7 +811,7 @@ impl Student {
         self.held.retain(|held| *held != key);
         if down {
             let has = |wanted: Key| {
-                self.held.iter().any(|held| keys::heard(*held) == Some(char::from(wanted)))
+                self.held.iter().any(|held| hands::heard(*held) == Some(char::from(wanted)))
             };
             // What Windows itself does with keys.
             let closes = key == 0x73 && has(Key::Alt);
@@ -717,22 +822,20 @@ impl Student {
             }
             self.held.push(key);
         }
-        if let Some(letter) = keys::heard(key) {
+        if let Some(letter) = hands::heard(key) {
             let text = SharedString::from(letter);
             let event = match down {
                 true => WindowEvent::KeyPressed { text },
                 false => WindowEvent::KeyReleased { text },
             };
-            self.send(event, self.in_letter);
+            self.send(event, self.typing_in);
         }
     }
 
     fn position(&self) -> LogicalPosition {
         let (x, y) = self.pointer.unwrap_or_default();
-        match self.letter_place() {
-            Some((left, top, _)) if self.over_letter => LogicalPosition::new(x - left, y - top),
-            _ => LogicalPosition::new(x, y),
-        }
+        let Place { left, top, .. } = self.place_of(self.over).unwrap_or(Place::WHOLE);
+        LogicalPosition::new(x - left, y - top)
     }
 
     fn move_to(&mut self, (x, y): (f32, f32)) {
@@ -740,16 +843,17 @@ impl Student {
         self.number += 1;
         // While a button is down, the window it was pressed in keeps the pointer.
         if self.buttons.is_empty() {
-            let over = self.letter_place().is_some_and(|(left, top, height)| {
-                (left..left + LETTER_WIDTH).contains(&x) && (top..top + height).contains(&y)
-            });
-            if over != self.over_letter {
-                self.send(WindowEvent::PointerExited, self.over_letter);
-                self.over_letter = over;
+            let is_here =
+                |spot: &Spot| self.place_of(*spot).is_some_and(|place| place.contains((x, y)));
+            let over =
+                [Spot::Letter, Spot::Shared].into_iter().find(is_here).unwrap_or(Spot::Program);
+            if over != self.over {
+                self.send(WindowEvent::PointerExited, self.over);
+                self.over = over;
             }
         }
         let position = self.position();
-        self.send(WindowEvent::PointerMoved { position }, self.over_letter);
+        self.send(WindowEvent::PointerMoved { position }, self.over);
     }
 
     fn click(&mut self, button: PointerButton, down: bool) {
@@ -759,14 +863,13 @@ impl Student {
         }
         if down {
             self.buttons.push(button);
-            self.in_letter = self.over_letter;
-            let (x, y) = self.pointer.unwrap_or_default();
-            let closes = self.letter_place().is_some_and(|(left, top, _)| {
-                (left + LETTER_WIDTH - 46.0..left + LETTER_WIDTH).contains(&x)
-                    && (top - CAPTION..top).contains(&y)
-            });
-            if closes {
-                return self.windows.letter().window().dispatch_event(WindowEvent::CloseRequested);
+            self.typing_in = self.over;
+            let at = self.pointer.unwrap_or_default();
+            let closes = |spot: &Spot| {
+                self.place_of(*spot).is_some_and(|place| place.is_on_close_button(at))
+            };
+            if let Some(spot) = [Spot::Letter, Spot::Shared].into_iter().find(closes) {
+                return self.send(WindowEvent::CloseRequested, spot);
             }
         }
         let position = self.position();
@@ -781,13 +884,14 @@ impl Student {
             true => WindowEvent::PointerPressed { position, button },
             false => WindowEvent::PointerReleased { position, button },
         };
-        self.send(event, self.over_letter);
+        self.send(event, self.over);
     }
 
-    fn send(&self, event: WindowEvent, to_letter: bool) {
-        match to_letter {
-            true => self.windows.letter().window().dispatch_event(event),
-            false => self.screen.window().dispatch_event(event),
+    fn send(&self, event: WindowEvent, to: Spot) {
+        match to {
+            Spot::Program => self.screen.window().dispatch_event(event),
+            Spot::Shared => self.windows.shared().window().dispatch_event(event),
+            Spot::Letter => self.windows.letter().window().dispatch_event(event),
         }
     }
 
@@ -797,6 +901,7 @@ impl Student {
         let covers = self.windows.covers();
         let changed = [
             stage.has_changed(&self.screen),
+            stage.has_changed(self.windows.shared()),
             stage.has_changed(self.windows.letter()),
             stage.has_changed(self.windows.banner()),
             covers.iter().any(|cover| stage.has_changed(cover)),
@@ -810,26 +915,23 @@ impl Student {
         canvas: &mut Canvas,
         caption: &PracticeCaption,
     ) -> Result<(), PlatformError> {
+        let shared = self.place_of(Spot::Shared);
         if let Some(cover) = self.windows.covers().first() {
             canvas.draw(stage, cover, (0, 0), FULL)?;
         } else {
-            canvas.draw(stage, &self.screen, (0, 0), FULL)?;
-            // The first drawing may only now have built what the size depends on.
-            if let Some((left, top, height)) = self.letter_place() {
+            if shared.is_none_or(|place| place.has_caption()) {
+                canvas.draw(stage, &self.screen, (0, 0), FULL)?;
+            }
+            if let Some(place) = shared {
+                draw_frame(stage, canvas, caption, "Shared screen", place)?;
+                draw_in(stage, canvas, self.windows.shared(), place)?;
+            }
+            if let Some(place) = self.place_of(Spot::Letter) {
                 let letter = self.windows.letter();
-                let (x, y) = (left as u32, top as u32);
-                let whole = height + CAPTION;
-                for spread in 1..=6 {
-                    let size = (LETTER_WIDTH as u32 + 2 * spread, whole as u32 + 2 * spread);
-                    let corner = (x - spread, y - CAPTION as u32 - spread + 3);
-                    canvas.fill(corner, size, [0, 0, 0, 12]);
-                }
-                caption.set_text(match letter.get_question() {
-                    true => format!("Question from {}", letter.get_from()).into(),
-                    false => format!("Message from {}", letter.get_from()).into(),
-                });
-                canvas.draw(stage, caption, (x, y - CAPTION as u32), (LETTER_WIDTH, CAPTION))?;
-                canvas.draw(stage, letter, (x, y), (LETTER_WIDTH, height))?;
+                let what = if letter.get_question() { "Question" } else { "Message" };
+                let title = format!("{what} from {}", letter.get_from());
+                draw_frame(stage, canvas, caption, &title, place)?;
+                draw_in(stage, canvas, letter, place)?;
             }
         }
         let banner = self.windows.banner();
@@ -842,6 +944,37 @@ impl Student {
         }
         Ok(())
     }
+}
+
+/// A title bar and a shadow, as Windows gives them to a window.
+fn draw_frame(
+    stage: &Stage,
+    canvas: &mut Canvas,
+    caption: &PracticeCaption,
+    title: &str,
+    place: Place,
+) -> Result<(), PlatformError> {
+    if !place.has_caption() {
+        return Ok(());
+    }
+    let (left, top) = (place.left as u32, (place.top - CAPTION) as u32);
+    let (width, height) = (place.width as u32, (place.height + CAPTION) as u32);
+    for spread in 1..=6 {
+        let size = (width + 2 * spread, height + 2 * spread);
+        canvas.fill((left - spread, top - spread + 3), size, [0, 0, 0, 12]);
+    }
+    caption.set_text(title.into());
+    canvas.draw(stage, caption, (left, top), (place.width, CAPTION))
+}
+
+fn draw_in(
+    stage: &Stage,
+    canvas: &mut Canvas,
+    window: &impl ComponentHandle,
+    place: Place,
+) -> Result<(), PlatformError> {
+    let corner = (place.left as u32, place.top as u32);
+    canvas.draw(stage, window, corner, (place.width, place.height))
 }
 
 fn open(screen: &PracticeScreen, facts: &Facts, program: Program) {
@@ -996,7 +1129,7 @@ mod tests {
                 if number > 0 && seat != 1 {
                     continue;
                 }
-                screens.jobs.send(Job::Show(seat, scene.clone())).unwrap();
+                screens.jobs.send(Job::Show(seat, Box::new(scene.clone()))).unwrap();
                 let frame = screens.picture(seat).unwrap();
                 assert!(!seen.contains(&frame.pixels), "{number} {seat} looks like another one");
                 if let Some(folder) = &folder {
@@ -1038,7 +1171,7 @@ mod tests {
         let screens = Screens::start(vec![working(Program::Writer)], 1).unwrap();
         let pc = super::super::pc::PracticePc::new(&screens, 0);
         let send = |job| screens.jobs.send(job).unwrap();
-        send(Job::Show(0, helped()));
+        send(Job::Show(0, Box::new(helped())));
         let before = screens.picture(0).unwrap();
         let control = Modifiers { control: true, ..Modifiers::default() };
         send(Job::Press(0, control, u16::from(b'A')));
@@ -1091,7 +1224,7 @@ mod tests {
         use rw_student::Platform;
         let program = || pc.status().active_app;
         assert_eq!(program().as_deref(), Some("Writer"));
-        screens.jobs.send(Job::Show(0, helped())).unwrap();
+        screens.jobs.send(Job::Show(0, Box::new(helped()))).unwrap();
         let alt = Modifiers { alt: true, ..Modifiers::default() };
         screens.jobs.send(Job::Press(0, alt, 0x73)).unwrap();
         eventually("the program is closed", || program().is_none());
