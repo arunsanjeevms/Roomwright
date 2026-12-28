@@ -98,15 +98,17 @@ impl Look {
     /// Shows another student in the same window.
     pub fn go_to(&self, app: &App, pc: PublicKey) {
         let was_open = self.is_open.replace(true);
-        if was_open && pc == self.pc.get() {
-            return;
+        if !was_open || pc != self.pc.get() {
+            if was_open {
+                self.stop(app);
+            }
+            self.pc.set(pc);
+            self.start(app);
         }
         if was_open {
-            self.stop(app);
-        }
-        self.pc.set(pc);
-        self.start(app);
-        if let Err(error) = self.window.show() {
+            // It may be behind the others, or out of sight.
+            (app.around.raise)(self.window.window());
+        } else if let Err(error) = self.window.show() {
             tracing::error!(%error, "the close-up window could not be shown");
         }
     }

@@ -127,7 +127,7 @@ fn run() -> anyhow::Result<()> {
             }
             app.remember_view();
         }
-        // The close-up window may still be open, but goes with the console.
+        // Other windows may still be open, but go with the console.
         let _ = slint::quit_event_loop();
         CloseRequestResponse::HideWindow
     });
@@ -212,6 +212,14 @@ fn start_log(folder: &Path) {
 fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
     Ok(Surroundings {
         place_window: Box::new(place_window),
+        raise: Box::new(|window| {
+            window.with_winit_window(|window| {
+                if window.is_minimized() == Some(true) {
+                    window.set_minimized(false);
+                }
+                window.focus_window();
+            });
+        }),
         ask_where: Box::new(|suggested_name, done| {
             let dialog = FileDialog {
                 pick: Pick::Save { suggested_name },
