@@ -2,10 +2,10 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Answer, CodecError, HardwareAddress, HelpCommand, InputEvent, MIN_PROTOCOL_VERSION,
+    Answer, Blocked, CodecError, HardwareAddress, HelpCommand, InputEvent, MIN_PROTOCOL_VERSION,
     MediaPacket, MessageId, MonitorChoice, MonitorInfo, PROTOCOL_VERSION, PowerState, RequestId,
-    Role, RunCommand, RunningProgram, ScreenState, ShareCommand, ShareEvent, StreamId, TalkCommand,
-    TerminalCommand, TerminalEvent, ViewOptions, WallOptions,
+    Role, RulesCommand, RulesState, RunCommand, RunningProgram, ScreenState, ShareCommand,
+    ShareEvent, StreamId, TalkCommand, TerminalCommand, TerminalEvent, ViewOptions, WallOptions,
     files::{FileCommand, FileReply},
     frame::Channel,
 };
@@ -78,6 +78,7 @@ pub enum Command {
     Run(RunCommand),
     Files(FileCommand),
     Terminal(TerminalCommand),
+    Rules(RulesCommand),
 }
 
 impl Command {
@@ -86,9 +87,11 @@ impl Command {
     pub fn required_role(&self) -> Role {
         match self {
             Command::Look(_) => Role::Viewer,
-            Command::Help(_) | Command::Talk(_) | Command::Share(_) | Command::Run(_) => {
-                Role::Teacher
-            }
+            Command::Help(_)
+            | Command::Talk(_)
+            | Command::Share(_)
+            | Command::Run(_)
+            | Command::Rules(_) => Role::Teacher,
             Command::Files(files) => files.required_role(),
             // Whoever can type commands can do everything that the student can.
             Command::Terminal(_) => Role::Admin,
@@ -168,6 +171,8 @@ pub struct StudentStatus {
     pub eyes_up: bool,
     /// Which teacher has the mouse and keyboard.
     pub controlled_by: Option<String>,
+    /// Whoever is signed in may change anything on this PC.
+    pub is_admin: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,6 +189,9 @@ pub enum StudentEvent {
     /// A countdown started, was called off, or came to nothing.
     Power(PowerState),
     Terminal(TerminalEvent),
+    /// Rules were set or taken away, or began or ceased to apply.
+    Rules(RulesState),
+    Blocked(Blocked),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
