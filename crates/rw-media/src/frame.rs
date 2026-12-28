@@ -31,6 +31,13 @@ impl Frame {
         Self::new(width, height, pixels)
     }
 
+    /// Takes a picture whose pixels are red, green, blue, alpha.
+    pub fn from_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Self, MediaError> {
+        let mut pixels = rgba.to_vec();
+        pixels.chunks_exact_mut(4).for_each(|pixel| pixel.swap(0, 2));
+        Self::new(width, height, pixels)
+    }
+
     /// Copies the picture into `out` as red, green, blue, alpha, which is what
     /// windows are drawn with. `out` holds four bytes per pixel.
     pub fn write_rgba(&self, out: &mut [u8]) {
@@ -175,6 +182,17 @@ mod tests {
             assert!(frame.pixels.chunks_exact(4).all(|p| p == [1, 2, 3, 4]));
         }
         fill(&mut [], [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn colours_change_places_and_back() {
+        let rgba = [1, 2, 3, 255, 4, 5, 6, 255];
+        let frame = Frame::from_rgba(2, 1, &rgba).unwrap();
+        assert_eq!(frame.pixels, [3, 2, 1, 255, 6, 5, 4, 255]);
+        let mut back = [0; 8];
+        frame.write_rgba(&mut back);
+        assert_eq!(back, rgba);
+        assert!(Frame::from_rgba(2, 2, &rgba).is_err());
     }
 
     #[test]
