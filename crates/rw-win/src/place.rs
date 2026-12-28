@@ -3,8 +3,8 @@
 use windows::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::{
-        GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
-        MonitorFromRect,
+        GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
+        MonitorFromPoint, MonitorFromRect,
     },
     System::Threading::GetCurrentProcessId,
     UI::{
@@ -159,6 +159,25 @@ pub fn opening(usual: (f32, f32), before: Option<Area>) -> Result<Opening, WinEr
     }
 }
 
+/// Where a small window of this size is least in the way: in the lower right corner
+/// of the main monitor, above the taskbar.
+pub fn corner(size: (i32, i32)) -> Result<Area, WinError> {
+    let (mut dpi, mut same) = (96, 96);
+    // SAFETY: the pointers are to local values, and Windows checks the monitor.
+    unsafe {
+        let monitor = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same)
+            .doing("reading a monitor's scale")?;
+        Ok(in_corner(work_area(monitor)?, size, (12 * dpi / 96) as i32))
+    }
+}
+
+fn in_corner(room: Area, (width, height): (i32, i32), gap: i32) -> Area {
+    let left = room.left + (room.width - width - gap).max(0);
+    let top = room.top + (room.height - height - gap).max(0);
+    Area { left, top, width, height }
+}
+
 /// The part of a monitor that the taskbar leaves free.
 fn work_area(monitor: HMONITOR) -> Result<Area, WinError> {
     let mut info =
@@ -213,6 +232,17 @@ mod tests {
         // On a second monitor, left of the first.
         let second = Area { left: -1920, top: 200, ..ROOM };
         assert_eq!(settle(second, FRAME, USUAL, None).area, Area { left: -1769, top: 234, ..area });
+    }
+
+    #[test]
+    fn a_small_window_goes_to_the_corner_above_the_taskbar() {
+        let place = in_corner(ROOM, (380, 100), 12);
+        assert_eq!(place, Area { left: 1528, top: 1028, width: 380, height: 100 });
+        // What is too large for a tiny monitor at least begins on it.
+        let tiny = Area { left: 100, top: 50, width: 300, height: 80 };
+        assert_eq!(in_corner(tiny, (380, 100), 12), Area { left: 100, top: 50, ..place });
+        let real = corner((380, 100)).unwrap();
+        assert_eq!((real.width, real.height), (380, 100));
     }
 
     #[test]
