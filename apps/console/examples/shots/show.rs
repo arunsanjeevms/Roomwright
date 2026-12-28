@@ -28,6 +28,8 @@ use slint::{
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
+use crate::slide::MadeUpScreen;
+
 const PATIENCE: Duration = Duration::from_secs(40);
 const SIZE: (f32, f32) = (1280.0, 800.0);
 const LOOK_SIZE: (f32, f32) = (1120.0, 760.0);
@@ -82,6 +84,8 @@ impl Show {
             }),
             paste: Box::new(move || Ok(clipboard.borrow().clone())),
             open_practice: None,
+            screen: Box::new(MadeUpScreen::new(&stage)?),
+            plays_video: Box::new(|| true),
             zone: TimeZone::system(),
         };
         let app = App::start(handle, events, pictures, mailbox, around, runtime.handle().clone())?;
@@ -142,6 +146,11 @@ impl Show {
 
     pub fn desks(&self) -> Vec<DeskView> {
         self.app.window().get_desks().iter().collect()
+    }
+
+    /// What the bar above the board says about the screen on show.
+    pub fn shared(&self) -> String {
+        self.app.window().get_share().text.into()
     }
 
     pub fn sees(&self, name: &str) -> bool {
@@ -210,6 +219,16 @@ impl Show {
     pub fn save(&self, name: &str) -> Done {
         self.wait(Duration::from_millis(250));
         self.main().save(&self.out.join(format!("{name}.png")))
+    }
+
+    /// Photographs the strip on the shared monitor.
+    pub fn save_strip(&self, name: &str) -> Done {
+        let strip = self.app.strip().ok_or("no strip")?;
+        // It is as wide as what it says.
+        self.stage.show(&strip, 200.0, 46.0, SCALE)?;
+        let width = strip.get_needed_width();
+        let strip = self.stage.show(&strip, width, 46.0, SCALE)?;
+        strip.save(&self.out.join(format!("{name}.png")))
     }
 }
 
