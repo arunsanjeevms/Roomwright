@@ -5,7 +5,11 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub use crate::essential::TrustedDirs;
-use crate::{essential, paths, wildcard};
+use crate::{
+    essential,
+    lists::{self, Import},
+    paths, wildcard,
+};
 
 /// How a list is used. Apps and websites share these modes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -175,6 +179,25 @@ fn stem(name: &str) -> &str {
         .and_then(|cut| name.split_at_checked(cut))
         .filter(|(_, ending)| ending.eq_ignore_ascii_case(".exe"))
         .map_or(name, |(stem, _)| stem)
+}
+
+/// Reads a list with one pattern on each line. Empty lines are skipped, and so are
+/// those that start with a `#`. A name that starts with one needs quotes around it.
+pub fn import(text: &str) -> Import<AppPattern, PatternError> {
+    lists::read(text, |line| match line.trim_start() {
+        "" => Ok(None),
+        line if line.starts_with('#') => Ok(None),
+        line => AppPattern::parse(line).map(Some),
+    })
+}
+
+/// Writes a list that [`import`] reads back.
+pub fn export(patterns: &[AppPattern]) -> String {
+    let line = |AppPattern(text): &AppPattern| match text.starts_with('#') {
+        true => format!("\"{text}\"\n"),
+        false => format!("{text}\n"),
+    };
+    patterns.iter().map(line).collect()
 }
 
 impl fmt::Display for AppPattern {
@@ -505,6 +528,19 @@ mod tests {
     }
 
     #[test]
+    fn lists_are_read_and_written_as_text() {
+        let text = "\u{FEFF}game.exe\r\n\r\n# Not this week:\r\n  C:\\Games\\\r\nMy #1 Game.exe\n\
+                    \"#hash.exe\"\nGames\\\n*\n";
+        let import = import(text);
+        let entries = ["game.exe", r"C:\Games", "My #1 Game.exe", "#hash.exe"];
+        assert_eq!(import.patterns, entries.map(|entry| AppPattern::parse(entry).unwrap()));
+        let errors = [(7, PatternError::NotAFullPath), (8, PatternError::TooBroad)];
+        assert_eq!(import.errors, errors);
+        let written = export(&import.patterns);
+        assert_eq!(written, "game.exe\nC:\\Games\nMy #1 Game.exe\n\"#hash.exe\"\n");
+    }
+
+    #[test]
     fn entries_that_name_one_app_can_be_counted() {
         let is_one = |text| AppPattern::parse(text).unwrap().is_one_app();
         assert!(is_one("game.exe") && is_one("game") && is_one(r"C:\Games\chess.exe"));
@@ -530,6 +566,16 @@ mod tests {
                 let unrelated = pattern.matches_file("zzz.exe", Some(r"Q:\qqqq\zzz.exe"));
                 prop_assert!(!unrelated || text.contains('?'));
             }
+        }
+
+        #[test]
+        fn a_list_survives_export_and_import(
+            texts in prop::collection::vec(r#"[a#*.?\\: "]{1,10}"#, 0..6),
+        ) {
+            let patterns: Vec<_> =
+                texts.iter().filter_map(|text| AppPattern::parse(text).ok()).collect();
+            let expected = Import { patterns: patterns.clone(), errors: vec![] };
+            prop_assert_eq!(import(&export(&patterns)), expected);
         }
 
         #[test]
