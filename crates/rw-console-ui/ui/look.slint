@@ -22,6 +22,8 @@ export component LookWindow inherits Window {
     in property <bool> helping;
     in property <bool> locked;
     in property <bool> eyes-up;
+    // The class sees this screen.
+    in property <bool> on-show;
     in-out property <bool> share-clipboard;
     in property <[string]> sequences;
     in property <string> toast;
@@ -32,6 +34,7 @@ export component LookWindow inherits Window {
     callback toggle-help;
     callback toggle-lock;
     callback toggle-eyes-up;
+    callback toggle-share;
     callback press-keys(keys: string);
     callback press-sequence(index: int);
     callback send-clipboard;
@@ -109,6 +112,15 @@ export component LookWindow inherits Window {
                         label: root.locked ? @tr("Unlock the student's mouse and keyboard") : @tr("Lock the student's mouse and keyboard");
                         checked: root.locked;
                         clicked => { root.toggle-lock(); }
+                    }
+
+                    IconButton {
+                        icon: Icons.share;
+                        label: root.on-show ? @tr("Stop showing this screen to the class") : @tr("Show this screen to the class");
+                        tint: root.on-show ? Theme.orange : Theme.ink;
+                        checked: root.on-show;
+                        enabled: root.on-show || root.has-picture;
+                        clicked => { root.toggle-share(); }
                     }
 
                     clipboard-button := IconButton {
@@ -202,7 +214,11 @@ export component LookWindow inherits Window {
                     VerticalLayout {
                         horizontal-stretch: 1;
                         alignment: center;
-                        Fine { text: @tr("The student can see that you are looking."); overflow: elide; }
+                        Fine {
+                            text: root.on-show ? @tr("The class can see this screen, and the student knows.")
+                                : @tr("The student can see that you are looking.");
+                            overflow: elide;
+                        }
                         if root.rate != "": Fine { text: root.rate; overflow: elide; }
                     }
 
