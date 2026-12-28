@@ -10,11 +10,9 @@ use rw_console::{
     ConsoleEvent, ConsoleHandle, Delivery, LinkState, LoggedAction, Outcome, RequestError,
     RulesOrder,
 };
-use rw_link::Identity;
 use rw_policy::{
     apps::{AppPattern, AppPolicy, ListMode},
     limits::{DailyLimit, LimitAction},
-    password::HashedPassword,
     ruleset::{DeviceRules, Percent, RuleSet, SoundRule},
     sites::{OnBlock, SitePattern, SitePolicy},
 };
@@ -24,13 +22,7 @@ use rw_student::{Deed, MachineRules, News, Password, StudentAction};
 
 /// Writes a set of rules down, as the teacher does before using it.
 fn write(teacher: &ConsoleHandle, set: RuleSet) -> RulesOrder {
-    let id = set.id;
-    let written = teacher.change_settings(|settings| {
-        settings.rules.sets.retain(|old| old.id != id);
-        settings.rules.sets.push(set);
-    });
-    written.unwrap();
-    RulesOrder::Use { set: id, until: None }
+    RulesOrder::Use { set: teacher.save_rules(set).unwrap(), until: None }
 }
 
 fn no_games() -> RuleSet {
@@ -82,7 +74,9 @@ async fn rules_are_kept_by_the_pc_and_known_to_everybody() {
     let ConsoleEvent::Rules { state, .. } = event else { unreachable!() };
     let rules = state.rules.unwrap();
     assert_eq!((rules.name.as_str(), rules.from.as_str()), ("No games", "Ms Okonkwo"));
-    assert_eq!((rules.id, rules.until, rules.minutes_left), (20, None, None));
+    assert_eq!((rules.version.id, rules.version.library), (20, teacher.handle.public_key()));
+    assert_eq!((rules.until, rules.minutes_left), (None, None));
+    assert_eq!(teacher.handle.who_has_rules(20), [key]);
     assert!(state.problems.is_empty(), "{:?}", state.problems);
 
     // The student reads what they are, and Windows follows.
@@ -144,20 +138,8 @@ async fn what_the_rules_dont_allow_goes_and_the_teacher_hears_of_it() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_pc_that_is_away_gets_its_rules_when_it_comes_back() {
-    let mut teacher = Teacher::start(None).await;
-    let identity = Identity::generate().unwrap();
-    let private = *identity.private_bytes();
-    let again = || Identity::from_private(private.into()).unwrap();
-    let student = Student::start(1, vec![teacher.enrolment(Role::Teacher).into()]).await;
-    // The first connection makes the PC known. Then it is switched off.
-    let folder = student.folder;
-    student.node.stop().await;
-    let student = Student::resume(folder, 1, again(), 0).await;
-    let (key, port) = (student.node.public_key(), student.node.address().port());
-    teacher.handle.add_by_address(student.address()).await.unwrap();
-    teacher.wait_for_link(key, LinkState::Online).await;
-    let Student { node, folder, .. } = student;
-    node.stop().await;
+    let (mut teacher, student, key) = connected(Role::Teacher).await;
+    let off = student.switch_off().await;
     teacher.wait_for_link(key, LinkState::Offline).await;
 
     let order = write(&teacher.handle, no_games());
@@ -165,7 +147,7 @@ async fn a_pc_that_is_away_gets_its_rules_when_it_comes_back() {
     assert_eq!(result, Ok(Delivery::Later));
     assert_eq!(teacher.handle.settings().rules.waiting_for(&key), Some(&order));
 
-    let student = Student::resume(folder, 1, again(), port).await;
+    let student = off.switch_on().await;
     let is_there = |state: &RulesState| state.rules.is_some();
     teacher.wait_for("the rules", is_rules(key, is_there)).await;
     let handle = teacher.handle.clone();
@@ -173,20 +155,121 @@ async fn a_pc_that_is_away_gets_its_rules_when_it_comes_back() {
 
     // They are still there after a restart, with nobody around.
     drop((teacher, handle));
-    let Student { node, folder, .. } = student;
-    node.stop().await;
-    let student = Student::resume(folder, 1, again(), 0).await;
+    let student = student.switch_off().await.switch_on().await;
     eventually("the rules are back", || student.pc.scene().rules.is_some()).await;
     eventually("in Windows too", || student.pc.enforced().devices.block_printing).await;
+}
+
+/// What a teacher changes about rules reaches the PCs that have them, and nothing else
+/// about them changes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn changes_to_rules_reach_the_pcs_that_have_them() {
+    let (mut teacher, student, key) = connected(Role::Teacher).await;
+    let RulesOrder::Use { set: games, .. } = write(&teacher.handle, no_games()) else { panic!() };
+    let hour = Timestamp::now().as_second() + 3600;
+    for (set, until) in [(games, None), (1, Some(hour))] {
+        let order = RulesOrder::Use { set, until };
+        assert_eq!(teacher.handle.order_rules(&key, order).await, Ok(Delivery::Done));
+    }
+    teacher.handle.request(&key, Command::Rules(RulesCommand::Pause(true))).await.unwrap();
+    let exam = teacher.handle.settings().rules.set(1).unwrap().clone();
+    assert!(exam.block_internet);
+    let paused = |state: &RulesState| state.rules.as_ref().is_some_and(|rules| rules.paused);
+    teacher.wait_for("the pause", is_rules(key, paused)).await;
+
+    // Both are changed: the ones for this hour, and the usual ones under them.
+    let handle = teacher.handle.clone();
+    handle.save_rules(RuleSet { name: "Easy exam".into(), block_internet: false, ..exam }).unwrap();
+    handle.save_rules(RuleSet { name: "Hardly any games".into(), ..no_games() }).unwrap();
+    let is_new = |state: &RulesState| {
+        state.rules.as_ref().is_some_and(|rules| {
+            let then = rules.then.as_ref().map(|usual| usual.name.as_str());
+            rules.name == "Easy exam" && then == Some("Hardly any games")
+        })
+    };
+    teacher.wait_for("both changes", is_rules(key, is_new)).await;
+    let rules = handle.rules(&key).rules.unwrap();
+    assert!(rules.paused && rules.until == Some(hour) && rules.from == "Ms Okonkwo");
+    assert_eq!((handle.who_has_rules(1), handle.who_has_rules(games)), (vec![key], vec![key]));
+    handle.request(&key, Command::Rules(RulesCommand::Pause(false))).await.unwrap();
+    assert_eq!(student.pc.scene().rules.unwrap().name, "Easy exam");
+    assert!(!student.pc.enforced().block_internet);
+
+    // A new password goes to every PC, and saving the same again to nobody.
+    let updates = || {
+        let actions = handle.actions(Timestamp::MIN, Timestamp::MAX, 100).unwrap();
+        actions.iter().filter(|entry| entry.record.action == "rules.update").count()
+    };
+    eventually("it is in the log", || updates() == 2).await;
+    handle.save_rules(handle.settings().rules.set(1).unwrap().clone()).unwrap();
+    let before = handle.rules(&key).rules.unwrap().version;
+    handle.set_rules_password(Some("open sesame")).unwrap();
+    let has_password =
+        |state: &RulesState| state.rules.as_ref().is_some_and(|rules| rules.version != before);
+    teacher.wait_for("the password", is_rules(key, has_password)).await;
+    eventually("it is in the log", || updates() == 4).await;
+
+    // Deleted rules stay where they are, but nobody else gets them.
+    handle.delete_rules(1).unwrap();
+    assert_eq!(handle.who_has_rules(1), [key]);
+    let gone = handle.order_rules(&key, RulesOrder::Use { set: 1, until: None }).await;
+    assert!(matches!(gone, Err(RequestError::Refused(Refusal::Failed(_)))));
+    let new = handle.save_rules(RuleSet { name: "New".into(), ..RuleSet::default() }).unwrap();
+    assert!(new > games && handle.who_has_rules(new).is_empty());
+    assert_eq!(handle.rules(&key).rules.unwrap().name, "Easy exam");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pc_hears_of_changes_when_it_comes_back() {
+    let (mut teacher, student, key) = connected(Role::Teacher).await;
+    let order = write(&teacher.handle, no_games());
+    teacher.handle.order_rules(&key, order).await.unwrap();
+    let is_there = |state: &RulesState| state.rules.is_some();
+    teacher.wait_for("the rules", is_rules(key, is_there)).await;
+
+    let off = student.switch_off().await;
+    teacher.wait_for_link(key, LinkState::Offline).await;
+    assert_eq!(teacher.handle.rules(&key).rules.unwrap().name, "No games", "it still has them");
+    let open = RuleSet { devices: DeviceRules::default(), ..no_games() };
+    teacher.handle.save_rules(RuleSet { name: "Printing is fine".into(), ..open }).unwrap();
+
+    let student = off.switch_on().await;
+    let is_new = |state: &RulesState| {
+        state.rules.as_ref().is_some_and(|rules| rules.name == "Printing is fine")
+    };
+    teacher.wait_for("the change", is_rules(key, is_new)).await;
+    eventually("Windows follows", || !student.pc.enforced().devices.block_printing).await;
+}
+
+/// Every console has rules with the number 1.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn other_consoles_only_change_their_own_rules() {
+    let first = Teacher::start(None).await;
+    let mut second = Teacher::start(None).await;
+    let enrolments = [&first, &second].map(|teacher| teacher.enrolment(Role::Teacher).into());
+    let student = Student::start(1, enrolments.into()).await;
+    let key = student.node.public_key();
+    for teacher in [&first, &second] {
+        teacher.handle.add_by_address(student.address()).await.unwrap();
+    }
+    let exam = RulesOrder::Use { set: 1, until: None };
+    assert_eq!(first.handle.order_rules(&key, exam).await, Ok(Delivery::Done));
+    let is_exam = |state: &RulesState| state.rules.as_ref().is_some_and(|r| r.name == "Exam");
+    second.wait_for("the rules of the first", is_rules(key, is_exam)).await;
+    assert!(second.handle.who_has_rules(1).is_empty());
+
+    let other = RuleSet { id: 1, name: "Reading".into(), ..RuleSet::default() };
+    second.handle.save_rules(other).unwrap();
+    // It answers in order, so an update would have come before.
+    second.handle.request(&key, Command::Rules(RulesCommand::Pause(false))).await.unwrap();
+    assert_eq!(student.pc.scene().rules.unwrap().name, "Exam");
+    assert_eq!(first.handle.who_has_rules(1), [key]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn when_the_time_is_up_the_student_is_signed_out() {
     let (mut teacher, student, key) = connected(Role::Teacher).await;
-    let set_password = teacher.handle.change_settings(|settings| {
-        settings.rules.password = Some(HashedPassword::new("open sesame", [1; 16]).unwrap());
-    });
-    set_password.unwrap();
+    teacher.handle.set_rules_password(Some("open sesame")).unwrap();
     let refused = teacher.handle.request(&key, Command::Rules(RulesCommand::MoreTime(5))).await;
     assert!(matches!(refused, Err(RequestError::Refused(Refusal::Failed(_)))), "{refused:?}");
 
@@ -238,9 +321,8 @@ async fn when_the_time_is_up_the_student_is_signed_out() {
     assert_eq!(student.pc.went(), [(PowerAction::SignOut, true)]);
 
     // The PC has it all in its own log.
-    let Student { node, folder, .. } = student;
-    node.stop().await;
-    let log = ActionLog::open(folder.path().join("actions.redb")).unwrap();
+    let off = student.switch_off().await;
+    let log = ActionLog::open(off.folder.path().join("actions.redb")).unwrap();
     let actions = log.between(Timestamp::MIN, Timestamp::MAX, 100).unwrap();
     let find = |action: &str| -> Vec<&LoggedAction> {
         actions.iter().filter(|entry| entry.record.action == action).collect()
@@ -261,10 +343,7 @@ async fn when_the_time_is_up_the_student_is_signed_out() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn nobody_can_guess_the_password_by_trying() {
     let (teacher, student, key) = connected(Role::Teacher).await;
-    let set_password = teacher.handle.change_settings(|settings| {
-        settings.rules.password = Some(HashedPassword::new("open sesame", [1; 16]).unwrap());
-    });
-    set_password.unwrap();
+    teacher.handle.set_rules_password(Some("open sesame")).unwrap();
     let order = write(&teacher.handle, limited(5));
     teacher.handle.order_rules(&key, order).await.unwrap();
     let reason = || student.pc.scene().time.and_then(|time| time.refused);
