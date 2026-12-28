@@ -115,7 +115,41 @@ pub fn news(News { from, deed }: &News) -> (NoteKind, String) {
             (NoteKind::Sound, format!("{from} set the sound to {percent}%"))
         }
         Deed::ShowedDesktop => (NoteKind::Desktop, format!("{from} minimised your windows")),
+        Deed::Received { name, count, folder, opened } => {
+            let text = match (count, opened) {
+                (_, true) => format!("{from} sent you {name} and opened it"),
+                (0 | 1, false) => format!("{from} sent you {name}. It is {}.", place(folder)),
+                (count, false) => {
+                    format!("{from} sent you {count} files. They are {}.", place(folder))
+                }
+            };
+            (NoteKind::Received, text)
+        }
+        Deed::LookedFor { what, folder } => {
+            let text = if what.is_empty() {
+                format!("{from} is looking at which files are {}", place(folder))
+            } else {
+                format!("{from} is looking for files {}: {what}", place(folder))
+            };
+            (NoteKind::Search, text)
+        }
+        Deed::Collected { name, count, folder } => {
+            let what = some_files(name, *count);
+            (NoteKind::Collected, format!("{from} is copying {what} from {folder}"))
+        }
+        Deed::Deleted { name, count, folder } => {
+            let what = some_files(name, *count);
+            (NoteKind::Deleted, format!("{from} put {what} from {folder} into the Recycle Bin"))
+        }
     }
+}
+
+fn some_files(name: &str, count: usize) -> String {
+    if count <= 1 { name.to_owned() } else { format!("{count} files, such as {name},") }
+}
+
+fn place(folder: &str) -> String {
+    if folder == "Desktop" { "on your desktop".into() } else { format!("in {folder}") }
 }
 
 /// How loud this PC may be for now.
@@ -228,6 +262,39 @@ mod tests {
         let limit = |loudest| sound(&SoundLimit { from: "Mr Lind".into(), loudest });
         assert_eq!(limit(0), "Mr Lind keeps this PC silent for now");
         assert_eq!(limit(30), "Mr Lind keeps the sound at 30% or lower for now");
+    }
+
+    #[test]
+    fn a_student_learns_what_happens_to_their_files() {
+        let told = |deed| news(&News { from: "Ms Okonkwo".into(), deed }).1;
+        let received = |count, folder: &str, opened| {
+            let (name, folder) = ("Plan.docx".into(), folder.into());
+            told(Deed::Received { name, count, folder, opened })
+        };
+        assert_eq!(
+            received(1, "Desktop", false),
+            "Ms Okonkwo sent you Plan.docx. It is on your desktop."
+        );
+        assert_eq!(
+            received(12, r"Documents\Rain", false),
+            r"Ms Okonkwo sent you 12 files. They are in Documents\Rain."
+        );
+        assert_eq!(received(1, "Desktop", true), "Ms Okonkwo sent you Plan.docx and opened it");
+
+        let look =
+            |what: &str| told(Deed::LookedFor { what: what.into(), folder: "Documents".into() });
+        assert_eq!(look("*.docx"), "Ms Okonkwo is looking for files in Documents: *.docx");
+        assert_eq!(look(""), "Ms Okonkwo is looking at which files are in Documents");
+
+        let (name, folder) = (|| "Plan.docx".to_owned(), || "Documents".to_owned());
+        let collected = |count| told(Deed::Collected { name: name(), count, folder: folder() });
+        assert_eq!(collected(1), "Ms Okonkwo is copying Plan.docx from Documents");
+        assert_eq!(
+            collected(3),
+            "Ms Okonkwo is copying 3 files, such as Plan.docx, from Documents"
+        );
+        let deleted = told(Deed::Deleted { name: name(), count: 1, folder: folder() });
+        assert_eq!(deleted, "Ms Okonkwo put Plan.docx from Documents into the Recycle Bin");
     }
 
     #[test]
