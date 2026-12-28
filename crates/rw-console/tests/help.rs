@@ -86,13 +86,14 @@ async fn a_hold_comes_back_after_a_dropout_and_a_release_does_not() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_teacher_at_a_time_has_the_mouse() {
-    let first = Teacher::start_as("Ms Okonkwo", None).await;
-    let second = Teacher::start_as("Mr Lind", None).await;
+    let mut first = Teacher::start_as("Ms Okonkwo", None).await;
+    let mut second = Teacher::start_as("Mr Lind", None).await;
     let files = [&first, &second].map(|teacher| teacher.enrolment(Role::Teacher).into());
     let student = Student::start(3, files.to_vec()).await;
     let key = student.node.public_key();
-    for teacher in [&first, &second] {
+    for teacher in [&mut first, &mut second] {
         teacher.handle.add_by_address(student.address()).await.unwrap();
+        teacher.wait_for_link(key, LinkState::Online).await;
     }
     let take = || Command::Help(HelpCommand::TakeControl(MonitorChoice::Primary));
     let click = InputEvent::Move { x: 1, y: 2 };
