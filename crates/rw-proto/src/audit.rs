@@ -3,8 +3,8 @@
 use std::time::{Duration, Instant};
 
 use crate::{
-    Command, HelpCommand, LetterKind, LookCommand, PowerAction, RunCommand, ShareCommand,
-    TalkCommand, TerminalCommand,
+    Command, HelpCommand, LetterKind, LookCommand, PowerAction, RulesCommand, RunCommand,
+    ShareCommand, TalkCommand, TerminalCommand,
     files::{FileCommand, first_of, summary},
 };
 
@@ -77,6 +77,8 @@ impl Command {
                 FileCommand::Take { from, files, .. } | FileCommand::Delete { from, files },
             ) => files.first().map(|first| format!("{} ({from})", first_of(first, files.len()))),
             Command::Terminal(TerminalCommand::Open { shell, .. }) => Some(shell.label().into()),
+            Command::Rules(RulesCommand::Use(rules)) => Some(rules.set.name.clone()),
+            Command::Rules(RulesCommand::MoreTime(minutes)) => Some(format!("{minutes} minutes")),
             _ => None,
         };
         let words = words.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -164,6 +166,13 @@ impl Command {
                 TerminalCommand::Resize { .. } => "terminal.resize",
                 TerminalCommand::Seen { .. } => "terminal.seen",
                 TerminalCommand::Close(_) => "terminal.close",
+            },
+            Command::Rules(rules) => match rules {
+                RulesCommand::Use(_) => "rules.use",
+                RulesCommand::TakeAway => "rules.take-away",
+                RulesCommand::Pause(true) => "rules.pause",
+                RulesCommand::Pause(false) => "rules.resume",
+                RulesCommand::MoreTime(_) => "rules.more-time",
             },
         }
     }
