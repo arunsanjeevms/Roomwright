@@ -12,6 +12,7 @@ use std::{
 
 use jiff::{Timestamp, ToSpan};
 use rw_link::{Backoff, EnrolmentFile, Identity, LinkError};
+use rw_policy::password::PasswordError;
 use rw_proto::{
     Answer, Blocked, Capabilities, Command, HardwareAddress, HelpCommand, Hold, InputEvent, Letter,
     LookCommand, MediaPacket, MessageId, PowerState, PublicKey, Refusal, Reply, Role, RulesState,
@@ -54,6 +55,8 @@ pub enum ConsoleError {
     Listen { port: u16, source: io::Error },
     #[error("this enrolment period is not valid")]
     BadPeriod,
+    #[error(transparent)]
+    Password(#[from] PasswordError),
 }
 
 impl ConsoleError {
@@ -206,6 +209,8 @@ pub(crate) struct Shared {
     letters: Mutex<HashMap<PublicKey, Letters>>,
     /// How loud each PC may be at most.
     limits: Mutex<HashMap<PublicKey, u8>>,
+    /// What each PC last said about its rules.
+    pub(crate) in_place: Mutex<HashMap<PublicKey, RulesState>>,
     /// The screen that is on show. There is only one at a time.
     share: Mutex<Option<Show>>,
     next_share: AtomicU32,
@@ -221,7 +226,7 @@ pub(crate) struct Shared {
     whole: Arc<()>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -437,7 +442,7 @@ impl Shared {
     }
 
     /// Submits a command now and deals with the answer in the background.
-    fn send(self: &Arc<Self>, pc: &PublicKey, command: &Command) {
+    pub(crate) fn send(self: &Arc<Self>, pc: &PublicKey, command: &Command) {
         let Some(session) = self.sessions().get(pc).cloned() else {
             return;
         };
@@ -600,6 +605,7 @@ impl Console {
             holds: Mutex::default(),
             letters: Mutex::default(),
             limits: Mutex::default(),
+            in_place: Mutex::default(),
             share: Mutex::default(),
             next_share: AtomicU32::new(FIRST_SHARE),
             moves: Moves::new(speed_limit),
@@ -798,6 +804,7 @@ impl ConsoleHandle {
         lock(&self.shared.holds).remove(pc);
         lock(&self.shared.letters).remove(pc);
         lock(&self.shared.limits).remove(pc);
+        lock(&self.shared.in_place).remove(pc);
         self.shared.moves.forget(pc);
         if let Some(show) = &*lock(&self.shared.share) {
             show.audience.remove(pc);

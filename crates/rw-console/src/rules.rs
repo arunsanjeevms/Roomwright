@@ -1,11 +1,12 @@
 //! The rules that a teacher has written, and getting them to the PCs.
 //!
 //! Once rules have arrived, the PC keeps them by itself. A PC that is away gets them
-//! when it comes back.
+//! when it comes back, and so it does with every later change to them.
 
 use std::sync::Arc;
 
 use jiff::{Timestamp, tz::TimeZone};
+use rw_link::LinkError;
 use rw_policy::{
     apps::{AppPattern, AppPolicy, ListMode},
     limits::{DailyLimit, LimitAction},
@@ -13,10 +14,15 @@ use rw_policy::{
     ruleset::{DeviceRules, RuleSet, SoundRule},
     sites::{OnBlock, SitePolicy},
 };
-use rw_proto::{Command, PublicKey, Refusal, Rules, RulesCommand};
+use rw_proto::{Command, PublicKey, Refusal, Rules, RulesCommand, RulesState, RulesVersion};
+use rw_store::StoreError;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
-use crate::{ConsoleEvent, ConsoleHandle, RequestError, console::Shared};
+use crate::{
+    ConsoleError, ConsoleEvent, ConsoleHandle, RequestError,
+    console::{Shared, lock},
+};
 
 /// Everything about rules that this console keeps.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,33 +67,50 @@ impl RulesSettings {
         self.sets.iter().find(|set| set.id == id)
     }
 
-    /// A number that no set has yet.
-    pub fn free_id(&self) -> u64 {
-        self.sets.iter().map(|set| set.id).max().unwrap_or(0) + 1
+    /// A number that no set has or ever had. A PC may still use one that has been
+    /// deleted here.
+    pub fn new_id(&self) -> u64 {
+        let highest = self.sets.iter().map(|set| set.id).max().unwrap_or(0);
+        let now = u64::try_from(Timestamp::now().as_microsecond()).unwrap_or(0);
+        now.max(highest + 1)
     }
 
     pub fn waiting_for(&self, pc: &PublicKey) -> Option<&RulesOrder> {
         self.waiting.iter().find(|waiting| waiting.pc == *pc).map(|waiting| &waiting.order)
     }
 
-    fn command(&self, order: &RulesOrder) -> Option<RulesCommand> {
+    /// A set as it goes to the PCs.
+    fn rules(&self, library: PublicKey, id: u64, until: Option<i64>) -> Option<Box<Rules>> {
+        let set = self.set(id)?.clone();
+        let password = self.password.clone();
+        Some(Box::new(Rules {
+            library,
+            edition: edition(&set, password.as_ref()),
+            set,
+            time_zone: TimeZone::system().iana_name().unwrap_or("UTC").to_owned(),
+            until,
+            password,
+        }))
+    }
+
+    fn command(&self, library: PublicKey, order: &RulesOrder) -> Option<RulesCommand> {
         Some(match order {
             RulesOrder::TakeAway => RulesCommand::TakeAway,
-            RulesOrder::Use { set, until } => {
-                let zone = TimeZone::system();
-                RulesCommand::Use(Box::new(Rules {
-                    set: self.set(*set)?.clone(),
-                    time_zone: zone.iana_name().unwrap_or("UTC").to_owned(),
-                    until: *until,
-                    password: self.password.clone(),
-                }))
-            }
+            RulesOrder::Use { set, until } => RulesCommand::Use(self.rules(library, *set, *until)?),
         })
     }
 
     fn is_over(order: &RulesOrder, now: Timestamp) -> bool {
         matches!(order, RulesOrder::Use { until: Some(until), .. } if *until <= now.as_second())
     }
+}
+
+/// The same for the same rules, and nearly always another one after a change.
+fn edition(set: &RuleSet, password: Option<&HashedPassword>) -> u32 {
+    let bytes = rw_proto::encode(&(set, password)).unwrap_or_default();
+    let hash: [u8; 32] = Sha256::digest(&bytes).into();
+    let [a, b, c, d, ..] = hash;
+    u32::from_be_bytes([a, b, c, d])
 }
 
 /// A few to start with. They can be changed and deleted like any others.
@@ -136,6 +159,39 @@ impl Default for RulesSettings {
 }
 
 impl Shared {
+    /// Takes in how things stand with the rules of a PC.
+    pub(crate) fn heard_about_rules(self: &Arc<Self>, pc: PublicKey, state: RulesState) {
+        lock(&self.in_place).insert(pc, state.clone());
+        self.emit(ConsoleEvent::Rules { pc, state });
+        self.update_rules(&pc);
+    }
+
+    /// Gives a PC the rules that have been changed since it got them from here.
+    fn update_rules(self: &Arc<Self>, pc: &PublicKey) {
+        let Some(session) = self.sessions().get(pc).cloned() else { return };
+        let library = self.identity.public();
+        for version in self.rules_of(pc).filter(|version| version.library == library) {
+            let latest = self.settings().rules.rules(library, version.id, None);
+            let changed = latest.filter(|rules| rules.edition != version.edition);
+            if let Some(rules) = changed.filter(|rules| session.will_hear_of(rules)) {
+                self.send(pc, &Command::Rules(RulesCommand::Update(rules)));
+            }
+        }
+    }
+
+    /// The rules in place on a PC, and the ones that apply again after them.
+    fn rules_of(&self, pc: &PublicKey) -> impl Iterator<Item = RulesVersion> + use<> {
+        let rules = lock(&self.in_place).get(pc).and_then(|state| state.rules.clone());
+        rules.into_iter().flat_map(|rules| rules.versions())
+    }
+
+    fn update_everyone(self: &Arc<Self>) {
+        let connected: Vec<PublicKey> = self.sessions().keys().copied().collect();
+        for pc in &connected {
+            self.update_rules(pc);
+        }
+    }
+
     /// Keeps an order for a PC that is away, or forgets the one it had.
     fn keep_order(&self, pc: &PublicKey, order: Option<RulesOrder>) {
         if order.is_none() && self.settings().rules.waiting_for(pc).is_none() {
@@ -157,8 +213,8 @@ impl Shared {
             let settings = self.settings();
             let Some(order) = settings.rules.waiting_for(pc).cloned() else { return };
             let is_over = RulesSettings::is_over(&order, Timestamp::now());
-            let command = settings.rules.command(&order).filter(|_| !is_over);
-            (order, command)
+            let command = settings.rules.command(self.identity.public(), &order);
+            (order, command.filter(|_| !is_over))
         };
         let Some(command) = command else {
             // They were deleted, or would have ended by now.
@@ -186,6 +242,66 @@ impl Shared {
 }
 
 impl ConsoleHandle {
+    /// How things stood with the rules of a PC when it was last heard of. It keeps
+    /// them while it is away.
+    pub fn rules(&self, pc: &PublicKey) -> RulesState {
+        lock(&self.shared.in_place).get(pc).cloned().unwrap_or_default()
+    }
+
+    /// Every PC that has these rules, whether they apply now or again later.
+    pub fn who_has_rules(&self, id: u64) -> Vec<PublicKey> {
+        let library = self.public_key();
+        let mut pcs: Vec<PublicKey> = lock(&self.shared.in_place).keys().copied().collect();
+        pcs.retain(|pc| {
+            let mut versions = self.shared.rules_of(pc);
+            versions.any(|version| (version.library, version.id) == (library, id))
+        });
+        pcs
+    }
+
+    /// Keeps these rules, in place of those with the same number. New ones have 0 and
+    /// get one. PCs that have them hear of the change now, or when they are back.
+    pub fn save_rules(&self, mut set: RuleSet) -> Result<u64, StoreError> {
+        let id = self.shared.change(|settings| {
+            if set.id == 0 {
+                set.id = settings.rules.new_id();
+            }
+            let (id, sets) = (set.id, &mut settings.rules.sets);
+            match sets.iter_mut().find(|old| old.id == id) {
+                Some(old) => *old = set,
+                None => sets.push(set),
+            }
+            id
+        })?;
+        self.shared.update_everyone();
+        Ok(id)
+    }
+
+    /// PCs that have these rules keep them until somebody takes them away. Those that
+    /// were still to get them don't.
+    pub fn delete_rules(&self, id: u64) -> Result<(), StoreError> {
+        let uses = |order: &RulesOrder| matches!(order, RulesOrder::Use { set, .. } if *set == id);
+        self.shared.change(|settings| {
+            settings.rules.sets.retain(|set| set.id != id);
+            settings.rules.waiting.retain(|waiting| !uses(&waiting.order));
+        })
+    }
+
+    /// Sets the password with which a teacher gives more time at a student's PC, for
+    /// all rules at once. Without one, that only works from here. This takes a moment
+    /// on purpose.
+    pub fn set_rules_password(&self, password: Option<&str>) -> Result<(), ConsoleError> {
+        let new = |password: &str| {
+            let mut salt = [0; 16];
+            getrandom::fill(&mut salt).map_err(|_| LinkError::NoRandomness)?;
+            Ok::<_, ConsoleError>(HashedPassword::new(password, salt)?)
+        };
+        let password = password.map(new).transpose()?;
+        self.shared.change(|settings| settings.rules.password = password)?;
+        self.shared.update_everyone();
+        Ok(())
+    }
+
     /// Sees to it that a PC follows this order, now or when it comes back. The order
     /// is on its way when this returns.
     pub fn order_rules(
@@ -194,7 +310,7 @@ impl ConsoleHandle {
         order: RulesOrder,
     ) -> impl Future<Output = Result<Delivery, RequestError>> + Send + use<> {
         let shared = Arc::clone(&self.shared);
-        let command = shared.settings().rules.command(&order);
+        let command = shared.settings().rules.command(self.public_key(), &order);
         // Whatever it was, this takes its place.
         shared.keep_order(pc, None);
         let request = command.map(|command| self.request(pc, Command::Rules(command)));
