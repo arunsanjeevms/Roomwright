@@ -5,7 +5,17 @@
 import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
 
-export enum Program { desktop, writer, browser, tables, graphs, draw, code, game }
+export enum Program { desktop, writer, browser, tables, graphs, draw, code, game, files }
+
+// What Files shows.
+export enum Sight { folder, text, picture, nothing }
+
+export struct FileRow {
+    name: string,
+    // How big a file is.
+    size: string,
+    is-folder: bool,
+}
 
 // What to do with an essay that isn't saved.
 export enum Unsaved { save, discard, keep-open }
@@ -49,6 +59,7 @@ global Made {
         { program: Program.draw, name: @tr("Draw"), letter: "D", tone: #a3473a },
         { program: Program.code, name: @tr("Code"), letter: "C", tone: #3b4252 },
         { program: Program.game, name: @tr("Star Hopper"), letter: "S", tone: #4a3da3 },
+        { program: Program.files, name: @tr("Files"), letter: "F", tone: #8a6414 },
     ];
 
     out property <[Month]> months: [
@@ -116,6 +127,7 @@ global Made {
         if (program == Program.graphs) { return root.programs[3].tone; }
         if (program == Program.draw) { return root.programs[4].tone; }
         if (program == Program.code) { return root.programs[5].tone; }
+        if (program == Program.files) { return root.programs[7].tone; }
         return root.programs[6].tone;
     }
 }
@@ -715,6 +727,158 @@ component GameApp inherits Rectangle {
     }
 }
 
+// A folder, or a file in it.
+component FilesApp inherits Rectangle {
+    in property <string> place;
+    in property <string> name;
+    in property <Sight> sight;
+    in property <[FileRow]> rows;
+    in property <string> text;
+    in property <image> picture;
+    in property <bool> has-parent;
+    callback close;
+    callback go-up;
+    callback look(index: int);
+    background: root.sight == Sight.picture ? #20252f : root.sight == Sight.text ? #e5e8eb : white;
+
+    if root.sight == Sight.folder: Flickable {
+        y: 88px;
+        height: parent.height - 88px;
+        content-height: max(self.height, 24px + root.rows.length * 48px);
+        mouse-drag-pan-enabled: false;
+
+        for entry[index] in root.rows: Rectangle {
+            x: 24px;
+            y: 12px + index * 48px;
+            width: parent.width - 48px;
+            height: 44px;
+            border-radius: 6px;
+            background: area.has-hover ? #f3ecdc : transparent;
+
+            // A folder with its tab, or a sheet of paper.
+            if entry.is-folder: Rectangle { x: 14px; y: 9px; width: 16px; height: 8px; border-radius: 2px; background: #c08a1e; }
+            if entry.is-folder: Rectangle { x: 14px; y: 13px; width: 32px; height: 21px; border-radius: 3px; background: #e0aa3e; }
+            if !entry.is-folder: Rectangle {
+                x: 18px;
+                y: 7px;
+                width: 23px;
+                height: 30px;
+                border-radius: 2px;
+                border-width: 1px;
+                border-color: #98a4ae;
+                background: white;
+                for line in 4: Rectangle { x: 5px; y: 7px + line * 5px; width: 13px; height: 1px; background: #98a4ae; }
+            }
+
+            Text {
+                x: 64px;
+                width: parent.width - 220px;
+                height: 100%;
+                vertical-alignment: center;
+                text: entry.name;
+                color: #2b3330;
+                font-size: 18px;
+                overflow: elide;
+            }
+
+            Text {
+                x: parent.width - 150px;
+                width: 130px;
+                height: 100%;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                text: entry.size;
+                color: #66727c;
+                font-size: 16px;
+            }
+
+            area := TouchArea { double-clicked => { root.look(index); } }
+        }
+    }
+
+    if root.sight == Sight.folder && root.rows.length == 0: Text {
+        y: 150px;
+        text: @tr("This folder is empty.");
+        color: #66727c;
+        font-size: 19px;
+    }
+
+    if root.sight == Sight.text: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 112px;
+        width: 860px;
+        height: 700px;
+        background: white;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: #00000026;
+        clip: true;
+
+        Text {
+            x: 50px;
+            y: 40px;
+            width: parent.width - 100px;
+            height: 580px;
+            text: root.text;
+            color: #2b3330;
+            font-size: 18px;
+            wrap: word-wrap;
+            vertical-alignment: top;
+        }
+    }
+
+    if root.sight == Sight.picture: Image {
+        x: 40px;
+        y: 112px;
+        width: parent.width - 80px;
+        height: parent.height - 136px;
+        source: root.picture;
+        image-fit: contain;
+    }
+
+    if root.sight == Sight.nothing: VerticalLayout {
+        y: 88px;
+        height: parent.height - 88px;
+        alignment: center;
+        spacing: 14px;
+        padding: 60px;
+        Text { horizontal-alignment: center; text: root.name; color: #5f4610; font-size: 40px; font-weight: 700; overflow: elide; }
+        Text { horizontal-alignment: center; text: @tr("This PC is made up, so it can't show what's in this file."); color: #5c6b78; font-size: 19px; }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 38px;
+        width: 100%;
+        height: 50px;
+        background: #f5f1e8;
+
+        Rectangle {
+            x: 24px;
+            width: 56px;
+            height: 34px;
+            border-radius: 6px;
+            background: !root.has-parent ? transparent : up.has-hover ? #e6dcc4 : #ede6d5;
+            Text { text: @tr("Up"); color: root.has-parent ? #5f4610 : #b3aa95; font-size: 16px; }
+            up := TouchArea { enabled: root.has-parent; clicked => { root.go-up(); } }
+        }
+
+        Text {
+            x: 100px;
+            width: parent.width - 124px;
+            text: root.place;
+            color: #4b4433;
+            font-size: 17px;
+            overflow: elide;
+        }
+    }
+
+    Caption {
+        text: root.name + " – " + @tr("Files");
+        tone: Made.programs[7].tone;
+        close => { root.close(); }
+    }
+}
+
 component DesktopApp inherits Rectangle {
     callback open(program: Program);
     background: @linear-gradient(165deg, #27506d 0%, #7fb2bd 100%);
@@ -784,6 +948,16 @@ export component PracticeScreen inherits Window {
     in-out property <int> tint;
     in property <int> beat;
     in property <string> clock;
+    // What Files shows, and where that is.
+    in property <string> file-place;
+    in property <string> file-name;
+    in property <Sight> file-sight;
+    in property <[FileRow]> file-rows;
+    in property <string> file-text;
+    in property <image> file-picture;
+    in property <bool> file-has-parent;
+    callback look(index: int);
+    callback go-up;
     callback open(program: Program);
     callback leave(program: Program);
     callback decided(what: Unsaved);
@@ -874,6 +1048,22 @@ export component PracticeScreen inherits Window {
         height: 752px;
         beat: root.beat;
         close => { root.leave(Program.game); }
+    }
+
+    if root.program == Program.files: FilesApp {
+        y: 0px;
+        height: 752px;
+        clip: true;
+        place: root.file-place;
+        name: root.file-name;
+        sight: root.file-sight;
+        rows: root.file-rows;
+        text: root.file-text;
+        picture: root.file-picture;
+        has-parent: root.file-has-parent;
+        close => { root.leave(Program.files); }
+        go-up => { root.go-up(); }
+        look(index) => { root.look(index); }
     }
 
     // Along the bottom: a button for every program, Roomwright's icon, the time.
