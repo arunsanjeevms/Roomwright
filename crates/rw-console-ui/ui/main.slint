@@ -16,6 +16,9 @@ import {
     AnswerView, AskSheet, BarView, EyesUpSheet, KeysSheet, QuestionView, SentSheet, SentView, WriteSheet
 } from "talk.slint";
 import { ShareBar, ShareLookView, ShareSheet, ShareView } from "share.slint";
+import {
+    LeavingBar, LeavingView, OpenSheet, PowerSheet, ProgramRow, ProgramsSheet, SoundSheet
+} from "run.slint";
 
 export component MainWindow inherits Window {
     // The room
@@ -26,6 +29,9 @@ export component MainWindow inherits Window {
     // What keeps students from working right now. Empty if nothing does.
     in property <string> attention;
     in property <ShareView> share;
+    in property <LeavingView> leaving;
+    // PCs that can be woken: those that are chosen, or all while nobody is.
+    in property <int> asleep;
     in property <[SentView]> sent-list;
     in property <int> known-pcs;
     in property <string> class-title;
@@ -76,6 +82,13 @@ export component MainWindow inherits Window {
     in property <[string]> share-monitors;
     in property <int> share-monitor;
     in property <ShareLookView> share-look;
+    in property <[string]> opened-before;
+    in property <[string]> options-before;
+    in property <[ProgramRow]> programs;
+    in property <string> programs-note;
+    in property <bool> programs-warn;
+    in-out property <bool> all-programs;
+    in property <int> power-wait;
 
     // A short confirmation along the bottom, such as "Saved 4 pictures".
     in property <string> toast;
@@ -125,6 +138,19 @@ export component MainWindow inherits Window {
     callback share-here;
     // Lets the student who is chosen use the teacher's screen, or nobody.
     callback let-use(on: bool);
+    callback open-for-them(what: string, options: string);
+    pure callback describe-opening(what: string) -> string;
+    callback list-programs;
+    callback programs-filtered;
+    callback close-program(file: string, force: bool);
+    callback set-volume(percent: int);
+    // How loud they may be at most, or -1 to let go.
+    callback limit-volume(percent: int);
+    callback show-desktop;
+    callback screensaver(on: bool);
+    callback power(action: int, wait: int, force: bool);
+    callback stay-on;
+    callback wake;
     callback look;
     callback take-control;
     callback save-picture;
@@ -227,6 +253,21 @@ export component MainWindow inherits Window {
             MenuItem { title: root.share.on ? @tr("Stop showing the screen") : @tr("Show my screen…"); enabled: root.free && (root.share.on || root.anyone); shortcut: @keys(Control + D); activated => { root.show-or-stop(); } }
             MenuSeparator { }
             MenuItem { title: @tr("Press keys…"); enabled: root.anyone; shortcut: @keys(Control + K); activated => { root.open(SheetKind.keys); } }
+        }
+
+        Menu {
+            title: @tr("PCs");
+            MenuItem { title: @tr("Open a website or program…"); enabled: root.anyone; shortcut: @keys(Control + O); activated => { root.open(SheetKind.open); } }
+            MenuItem { title: @tr("Programs…"); enabled: root.anyone; shortcut: @keys(Control + T); activated => { root.open(SheetKind.programs); } }
+            MenuItem { title: @tr("Show the desktop"); enabled: root.anyone; activated => { root.show-desktop(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Sound…"); enabled: root.anyone; activated => { root.open(SheetKind.sound); } }
+            MenuItem { title: @tr("Start the screensaver"); enabled: root.anyone; activated => { root.screensaver(true); } }
+            MenuItem { title: @tr("End the screensaver"); enabled: root.anyone; activated => { root.screensaver(false); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Shut down, restart or sign out…"); enabled: root.anyone; activated => { root.open(SheetKind.power); } }
+            MenuItem { title: @tr("Call the countdown off"); enabled: root.free && root.leaving.can-stop; activated => { root.stay-on(); } }
+            MenuItem { title: @tr("Wake PCs that are off"); enabled: root.free && root.asleep > 0; activated => { root.wake(); } }
         }
 
         Menu {
@@ -339,6 +380,11 @@ export component MainWindow inherits Window {
             }
         }
 
+        if root.leaving.text != "": LeavingBar {
+            leaving: root.leaving;
+            stop => { root.stay-on(); board.focus(); }
+        }
+
         if root.share.on: ShareBar {
             share: root.share;
             // The buttons go away, and mustn't take the keyboard with them.
@@ -413,6 +459,11 @@ export component MainWindow inherits Window {
                         MenuItem { title: @tr("Send a message…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.write); } }
                         MenuItem { title: @tr("Ask a question…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.ask); } }
                         MenuSeparator { }
+                        MenuItem { title: @tr("Open a website or program…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.open); } }
+                        MenuItem { title: @tr("Programs…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.programs); } }
+                        MenuItem { title: @tr("Shut down, restart or sign out…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.power); } }
+                        if root.selection.asleep > 0: MenuItem { title: root.selection.asleep == 1 ? @tr("Wake this PC") : @tr("Wake {} PCs", root.selection.asleep); activated => { root.wake(); } }
+                        MenuSeparator { }
                         MenuItem { title: @tr("Rename…"); enabled: root.selection.count == 1; activated => { root.open(SheetKind.rename); } }
                         MenuItem { title: @tr("Move to a group…"); activated => { root.open(SheetKind.regroup); } }
                         MenuItem { title: @tr("Remove…"); activated => { root.open(SheetKind.remove); } }
@@ -484,6 +535,12 @@ export component MainWindow inherits Window {
                 write => { root.open(SheetKind.write); }
                 ask => { root.open(SheetKind.ask); }
                 show-or-stop => { root.show-or-stop(); }
+                open-things => { root.open(SheetKind.open); }
+                programs => { root.open(SheetKind.programs); }
+                sound => { root.open(SheetKind.sound); }
+                power => { root.open(SheetKind.power); }
+                // The button goes away, and mustn't take the keyboard with it.
+                wake => { root.wake(); board.focus(); }
                 share-theirs => { root.open(SheetKind.share-theirs); }
                 share-here => { root.share-here(); }
                 let-use(on) => { root.let-use(on); }
@@ -663,6 +720,44 @@ export component MainWindow inherits Window {
         initial: root.share-look;
         problem: root.problem;
         start(monitor, look) => { root.share-screen(root.sheet == SheetKind.share-theirs, monitor, look); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.open: OpenSheet {
+        audience: root.audience.label;
+        used: root.opened-before;
+        used-options: root.options-before;
+        problem: root.problem;
+        describe(what) => { return root.describe-opening(what); }
+        go(what, options) => { root.open-for-them(what, options); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.programs: ProgramsSheet {
+        audience: root.audience.label;
+        programs: root.programs;
+        note: root.programs-note;
+        warns: root.programs-warn;
+        show-all <=> root.all-programs;
+        filtered => { root.programs-filtered(); }
+        refresh => { root.list-programs(); }
+        close-program(file, force) => { root.close-program(file, force); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.sound: SoundSheet {
+        audience: root.audience.label;
+        loudest: root.audience.loudest;
+        set-once(percent) => { root.set-volume(percent); root.close-sheet(); }
+        limit(percent) => { root.limit-volume(percent); root.close-sheet(); }
+        free => { root.limit-volume(-1); root.close-sheet(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.power: PowerSheet {
+        audience: root.audience.label;
+        wait: root.power-wait;
+        go(action, wait, force) => { root.power(action, wait, force); root.close-sheet(); }
         closed => { root.close-sheet(); }
     }
 
