@@ -348,6 +348,35 @@ main > .hero {
   line-height: 1.55;
 }
 
+/* What it is written in, in the marker colour that comes closest to rust. */
+.made-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85rem;
+  justify-self: start;
+  padding: 0.7rem 1.15rem 0.75rem 0.95rem;
+  background: var(--orange-wash);
+  border: 1.5px solid var(--orange);
+  border-radius: var(--corner);
+  color: var(--ink);
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.made-in strong {
+  display: block;
+  color: var(--orange);
+  font-size: 1.2rem;
+}
+
+.made-in .icon {
+  color: var(--orange);
+}
+
+.made-in:hover {
+  background: color-mix(in oklab, var(--orange-wash), var(--orange) 14%);
+}
+
 .room-board {
   position: relative;
   padding: clamp(0.9rem, 2vw, 1.6rem);
@@ -949,11 +978,75 @@ main > .hero {
   font-size: 1.15rem;
 }
 
-/* ---- Speed */
+/* ---- Rust and speed */
 
 .speed {
   background: var(--panel);
   border-block: 1px solid var(--frame);
+}
+
+.ingredients {
+  margin-bottom: clamp(3.5rem, 7vw, 5.5rem);
+}
+
+/* As long as the lines of source. */
+.mix {
+  display: flex;
+  gap: 5px;
+  height: clamp(20px, 2.4vw, 30px);
+}
+
+.mix i {
+  flex-basis: 0;
+  border-radius: 4px;
+}
+
+.mix .rust {
+  background: var(--orange);
+}
+
+.mix .slint {
+  background: var(--blue);
+}
+
+.ingredients dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.75rem clamp(1.75rem, 4vw, 3.5rem);
+  margin-top: 1.6rem;
+}
+
+.ingredients dt {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 1.9rem;
+  font-size: 1.2rem;
+  font-weight: 650;
+}
+
+.ingredients .rust dt {
+  color: var(--orange);
+}
+
+.ingredients .slint dt {
+  color: var(--blue);
+}
+
+.ingredients dd {
+  margin-top: 0.35rem;
+  color: var(--soft);
+}
+
+.ingredients b {
+  color: var(--ink);
+}
+
+.speed .heading h3 {
+  font-size: clamp(1.45rem, 2.4vw, 2rem);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
 }
 
 .replay {
@@ -1454,6 +1547,28 @@ footer {
   .screen .bars rect {
     animation: sway 4.5s ease-in-out infinite alternate;
   }
+  .made-in:hover .icon {
+    animation: scuttle 700ms ease-in-out;
+  }
+  .ingredients[data-seen="true"] .mix i {
+    animation: grow 900ms var(--settle) backwards;
+    transform-origin: left;
+  }
+  .ingredients[data-seen="true"] .mix .slint {
+    animation-delay: 450ms;
+  }
+}
+
+/* Sideways, as crabs do. */
+@keyframes scuttle {
+  20%,
+  60% {
+    transform: translateX(-4px) rotate(-7deg);
+  }
+  40%,
+  80% {
+    transform: translateX(4px) rotate(7deg);
+  }
 }
 
 @keyframes type {
@@ -1535,7 +1650,8 @@ footer {
   .left-out,
   .replay,
   .prices,
-  .questions {
+  .questions,
+  .ingredients dl {
     grid-template-columns: minmax(0, 1fr);
   }
   .student-both {
