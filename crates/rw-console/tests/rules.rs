@@ -108,14 +108,18 @@ async fn rules_are_kept_by_the_pc_and_known_to_everybody() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_the_rules_dont_allow_goes_and_the_teacher_hears_of_it() {
     let (mut teacher, student, key) = connected(Role::Teacher).await;
-    let order = write(&teacher.handle, no_games());
+    student.pc.open_page("asteroids.example", "Asteroids");
+    let mut set = no_games();
+    set.sites.patterns.push(SitePattern::parse("asteroids.example").unwrap());
+    let order = write(&teacher.handle, set);
     teacher.handle.order_rules(&key, order).await.unwrap();
-    // The one from before may stay for a moment, so that work can be saved.
-    let warned = || {
-        let news = student.pc.news();
-        news.iter().any(|news| matches!(news.deed, Deed::StoppingProgram { .. }))
-    };
-    eventually("the student is warned", warned).await;
+    // What was open before goes as well. A program may stay for a moment, so that work
+    // can be saved.
+    let is_told = |check: fn(&Deed) -> bool| student.pc.news().iter().any(|new| check(&new.deed));
+    let is_warned = || is_told(|deed| matches!(deed, Deed::StoppingProgram { .. }));
+    eventually("the student is warned", is_warned).await;
+    let is_left = || is_told(|deed| matches!(deed, Deed::LeftPage { .. }));
+    eventually("the page from before is gone", is_left).await;
 
     student.pc.open_page("rivers.example", "Rivers");
     student.pc.open_page("www.starhopper.example/play", "Play now");
