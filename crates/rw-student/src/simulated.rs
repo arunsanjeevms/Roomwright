@@ -4,20 +4,23 @@
 use std::{
     sync::{
         Arc, Mutex, MutexGuard, OnceLock, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::Duration,
 };
 
+use jiff::{SignedDuration, Timestamp};
 use rw_media::{CaptureError, Frame, ScreenSource, TestPattern};
+use rw_policy::apps::TrustedDirs;
 use rw_proto::{
     HardwareAddress, InputEvent, KeyStep, MediaPacket, MediaPayload, MonitorChoice, PowerAction,
     Reply, RunCommand, RunningProgram, Shell, StreamId, StudentStatus, TerminalSize,
 };
 
 use crate::{
-    AskAgain, CommandLine, Disk, Machine, News, Platform, Player, Scene, ShellSetting, Showing,
-    SimulatedDisk, SimulatedShell, Watching,
+    AskAgain, CommandLine, Disk, InUse, Machine, MachineRules, News, OpenPage, OpenProgram,
+    Platform, Player, Scene, ShellSetting, Showing, SimulatedDisk, SimulatedShell, Watching,
+    caretaker,
 };
 
 /// How many of the last scenes it remembers.
@@ -28,6 +31,14 @@ const MEMORY: usize = 50;
 pub enum Pressed {
     Input(InputEvent, MonitorChoice),
     Keys(Vec<KeyStep>),
+}
+
+/// One copy of a program that is running.
+#[derive(Clone)]
+struct Copy {
+    process: u32,
+    started: Timestamp,
+    program: RunningProgram,
 }
 
 pub struct SimulatedPc {
@@ -46,7 +57,13 @@ pub struct SimulatedPc {
     player: OnceLock<Option<Player>>,
     shared: Arc<Mutex<Option<(StreamId, Frame)>>>,
     played_video: AtomicBool,
-    programs: Mutex<Vec<RunningProgram>>,
+    programs: Mutex<Vec<Copy>>,
+    next_process: AtomicU32,
+    /// The tabs of its only browser window. The last one is in front.
+    tabs: Mutex<Vec<OpenPage>>,
+    enforced: Mutex<MachineRules>,
+    /// How far its clock is ahead.
+    ahead: Mutex<Duration>,
     /// What was done here once, oldest first, and what the student was told of it.
     ran: Mutex<Vec<RunCommand>>,
     news: Mutex<Vec<News>>,
@@ -65,6 +82,19 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl SimulatedPc {
     /// PCs with different seeds show different pictures.
     pub fn new(seed: u32) -> Self {
+        let programs = [
+            program("Writer", "writer.exe", "Where rain comes from - Writer", 182_000),
+            program("Star Hopper", "starhopper.exe", "Star Hopper", 411_000),
+            program("Clipboard helper", "cliphelp.exe", "", 9_000),
+            RunningProgram {
+                essential: true,
+                ..program("Windows Explorer", "explorer.exe", "", 96_000)
+            },
+        ];
+        // They have been open for a while.
+        let started = Timestamp::now() - SignedDuration::from_mins(10);
+        let copies =
+            (1..).zip(programs).map(|(process, program)| Copy { process, started, program });
         Self {
             seed,
             size: (1280, 720),
@@ -81,15 +111,11 @@ impl SimulatedPc {
             player: OnceLock::new(),
             shared: Arc::default(),
             played_video: AtomicBool::default(),
-            programs: Mutex::new(vec![
-                program("Writer", "writer.exe", "Where rain comes from - Writer", 182_000),
-                program("Star Hopper", "starhopper.exe", "Star Hopper", 411_000),
-                program("Clipboard helper", "cliphelp.exe", "", 9_000),
-                RunningProgram {
-                    essential: true,
-                    ..program("Windows Explorer", "explorer.exe", "", 96_000)
-                },
-            ]),
+            programs: Mutex::new(copies.collect()),
+            next_process: AtomicU32::new(100),
+            tabs: Mutex::default(),
+            enforced: Mutex::default(),
+            ahead: Mutex::default(),
             ran: Mutex::default(),
             news: Mutex::default(),
             loudest: Mutex::default(),
@@ -176,6 +202,29 @@ impl SimulatedPc {
         &self.disk
     }
 
+    /// The student opens a program.
+    pub fn open_program(&self, name: &str, file: &str) {
+        let process = self.next_process.fetch_add(1, Ordering::Relaxed);
+        let program = program(name, file, name, 100_000);
+        lock(&self.programs).push(Copy { process, started: Timestamp::now(), program });
+    }
+
+    /// The student opens a page in another tab of the browser.
+    pub fn open_page(&self, address: &str, title: &str) {
+        let page = OpenPage { window: 1, address: Some(address.into()), title: title.into() };
+        lock(&self.tabs).push(page);
+    }
+
+    /// What the rules have changed about this PC.
+    pub fn enforced(&self) -> MachineRules {
+        lock(&self.enforced).clone()
+    }
+
+    /// Puts all its clocks forward, as if this much time had passed.
+    pub fn let_pass(&self, time: Duration) {
+        *lock(&self.ahead) += time;
+    }
+
     /// How many command lines are open.
     pub fn open_shells(&self) -> usize {
         lock(&self.shells).iter().filter(|shell| !shell.has_ended()).count()
@@ -194,11 +243,11 @@ impl SimulatedPc {
     /// Writer asks whether to save, unless it is forced.
     fn close(&self, file: &str, force: bool) -> Result<Reply, String> {
         let mut programs = lock(&self.programs);
-        let position = programs.iter().position(|running| running.file == file);
+        let position = programs.iter().position(|copy| copy.program.file == file);
         let Some(position) = position else {
             return Err(format!("{file} isn't running here"));
         };
-        let (name, essential) = (programs[position].name.clone(), programs[position].essential);
+        let RunningProgram { name, essential, .. } = programs[position].program.clone();
         if essential {
             return Err(format!("{name} belongs to Windows and can't be closed"));
         }
@@ -207,6 +256,10 @@ impl SimulatedPc {
             programs.remove(position);
         }
         Ok(Reply::Closed { name, left: u32::from(asks) })
+    }
+
+    fn running(&self) -> Vec<RunningProgram> {
+        lock(&self.programs).iter().map(|copy| copy.program.clone()).collect()
     }
 }
 
@@ -289,7 +342,7 @@ impl Platform for SimulatedPc {
         self.check()?;
         lock(&self.ran).push(command.clone());
         match command {
-            RunCommand::Programs => Ok(Reply::Programs(lock(&self.programs).clone())),
+            RunCommand::Programs => Ok(Reply::Programs(self.running())),
             RunCommand::Close { file, force } => self.close(file, *force),
             RunCommand::Power(power) => {
                 lock(&self.went).push((power.action, power.force));
@@ -317,7 +370,7 @@ impl Platform for SimulatedPc {
         _size: TerminalSize,
     ) -> Result<Arc<dyn CommandLine>, String> {
         self.check()?;
-        let programs = lock(&self.programs).clone();
+        let programs = self.running();
         let setting = ShellSetting {
             user: lock(&self.status).user.clone().unwrap_or_default(),
             pc: format!("PC-{:02}", self.seed),
@@ -327,6 +380,54 @@ impl Platform for SimulatedPc {
         let shell = Arc::new(SimulatedShell::open(setting, shell));
         lock(&self.shells).push(Arc::clone(&shell));
         Ok(shell)
+    }
+}
+
+impl InUse for SimulatedPc {
+    fn programs(&self) -> Vec<OpenProgram> {
+        let programs = lock(&self.programs);
+        let open = programs.iter().filter(|copy| !copy.program.windows.is_empty());
+        open.map(|Copy { process, started, program }| OpenProgram {
+            process: *process,
+            started: *started,
+            name: program.name.clone(),
+            file: program.file.clone(),
+            path: Some(format!(r"C:\Program Files\{}\{}", program.name, program.file)),
+            product: Some(program.name.clone()),
+        })
+        .collect()
+    }
+
+    fn end(&self, process: u32, force: bool) -> Result<(), String> {
+        self.check()?;
+        let mut programs = lock(&self.programs);
+        programs.retain(|copy| {
+            let asks = copy.program.file == "writer.exe" && !force;
+            copy.process != process || asks
+        });
+        Ok(())
+    }
+
+    fn pages(&self) -> Vec<OpenPage> {
+        lock(&self.tabs).last().cloned().into_iter().collect()
+    }
+
+    fn leave(&self, page: &OpenPage, instead: Option<&str>) -> Result<(), String> {
+        self.check()?;
+        let mut tabs = lock(&self.tabs);
+        if tabs.last() == Some(page) {
+            tabs.pop();
+            tabs.extend(instead.map(|address| OpenPage {
+                address: Some(address.into()),
+                title: address.into(),
+                ..page.clone()
+            }));
+        }
+        Ok(())
+    }
+
+    fn trusted(&self) -> TrustedDirs {
+        TrustedDirs::new(r"C:\Windows", r"C:\Program Files\Roomwright").expect("both are folders")
     }
 }
 
@@ -348,5 +449,16 @@ impl Machine for SimulatedPc {
         // The first bits say that no manufacturer has given this number away.
         let [_, _, a, b] = self.seed.to_be_bytes();
         vec![HardwareAddress([0x02, 0, 0, 0, a, b])]
+    }
+
+    fn enforce(&self, rules: &MachineRules) -> Vec<String> {
+        lock(&self.enforced).clone_from(rules);
+        self.check().err().into_iter().collect()
+    }
+
+    fn clock(&self) -> (Timestamp, u64) {
+        let ahead = *lock(&self.ahead);
+        let (now, ms) = caretaker::real_clock();
+        (now + ahead, ms + ahead.as_millis() as u64)
     }
 }
