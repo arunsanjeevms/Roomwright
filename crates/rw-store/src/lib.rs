@@ -9,7 +9,10 @@ mod logfile;
 mod settings;
 
 pub use actions::{ActionLog, ActionRecord, ActionWriter, LoggedAction, Outcome};
-pub use files::{file_name, save_new};
+pub use files::{
+    file_name, is_from_internet, is_in_use, mark_from_internet, move_over, reserve_name, save_new,
+    split_name, with_free_name,
+};
 pub use logfile::open_log;
 pub use settings::{Loaded, Origin, SettingsFile};
 
