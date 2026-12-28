@@ -1,6 +1,6 @@
 //! Which websites a student may open.
 
-use std::{collections::HashSet, fmt};
+use std::{collections::HashSet, fmt, net::Ipv4Addr};
 
 use serde::{Deserialize, Serialize};
 use url::{Host, ParseError, Url};
@@ -285,13 +285,24 @@ impl SitePolicy {
         }
     }
 
-    /// Where blocked pages are sent, if they are. Websites often move visitors
-    /// between their name with and without `www.`, so both are included.
-    fn redirect_target(&self) -> Option<Place> {
+    /// The page to open instead of a blocked one, as a full address. `None` if there is
+    /// none, or if what the teacher typed isn't on the web.
+    pub fn redirect_address(&self) -> Option<String> {
+        self.redirect_url().map(String::from)
+    }
+
+    fn redirect_url(&self) -> Option<Url> {
         let OnBlock::Redirect(target) = &self.on_block else {
             return None;
         };
-        let url = to_url(target.trim())?;
+        let is_on_the_web = |url: &Url| matches!(url.scheme(), "http" | "https") && url.has_host();
+        to_url(target.trim()).filter(is_on_the_web)
+    }
+
+    /// Where blocked pages are sent, if they are. Websites often move visitors
+    /// between their name with and without `www.`, so both are included.
+    fn redirect_target(&self) -> Option<Place> {
+        let url = self.redirect_url()?;
         let host = match url.host()? {
             Host::Domain(name) => Host::Domain(
                 name.strip_prefix("www.").filter(|rest| rest.contains('.')).unwrap_or(name),
@@ -350,14 +361,43 @@ const MAX_BROWSER_ENTRIES: usize = 1000;
 /// Browsers compare paths as plain text, so there `/games` also covers
 /// `/gamesworld` and misses `/Games`. They can't look for keywords at all.
 ///
-/// The entry `*` may block the browser's own new tab page too. Its address
-/// differs between browsers, so whoever writes the policy has to allow it.
+/// The entry `*` stands for every website. The browser's own pages, such as the one
+/// for a new tab, aren't covered.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrowserLists {
     pub block: Vec<String>,
     pub allow: Vec<String>,
     /// How many patterns, counted from the end of the list, didn't fit.
     pub dropped: usize,
+}
+
+impl BrowserLists {
+    /// The same lists for the `WebsiteFilter` policy of Firefox, which writes them in
+    /// another way.
+    ///
+    /// It can't tell ports apart. So a site that is allowed on one port is allowed on
+    /// all of them, and one that is blocked on one port is missing here.
+    pub fn for_firefox(&self) -> Self {
+        let write = |entry: &String, keep_ports: bool| {
+            let (site, path) = entry.split_at(entry.find('/').unwrap_or(entry.len()));
+            // The colons inside an IPv6 address don't start a port.
+            let port = site.rsplit_once(':').filter(|(_, port)| !port.ends_with(']'));
+            let host = port.map_or(site, |(host, _)| host);
+            let is_number = host.starts_with('[') || host.parse::<Ipv4Addr>().is_ok();
+            let below = if is_number { "" } else { "*." };
+            let path = if path.is_empty() { "/" } else { path };
+            match host {
+                "*" => Some("<all_urls>".to_owned()),
+                _ if port.is_some() && !keep_ports => None,
+                _ => Some(format!("*://{below}{host}{path}*")),
+            }
+        };
+        Self {
+            block: self.block.iter().filter_map(|entry| write(entry, false)).collect(),
+            allow: self.allow.iter().filter_map(|entry| write(entry, true)).collect(),
+            dropped: self.dropped,
+        }
+    }
 }
 
 /// A list read from text.
@@ -637,6 +677,28 @@ mod tests {
         }
     }
 
+    /// A browser gets this as it is, so it must not be anything else than an address.
+    #[test]
+    fn a_redirect_is_a_full_address() {
+        let address = |target: &str| {
+            let on_block = OnBlock::Redirect(target.to_owned());
+            SitePolicy { on_block, ..SitePolicy::default() }.redirect_address()
+        };
+        for (target, full) in [
+            (" school.example ", "https://school.example/"),
+            ("http://intranet:8080/rules?class=7", "http://intranet:8080/rules?class=7"),
+            ("school.example/a \"b\"", "https://school.example/a%20%22b%22"),
+            // Nothing that a browser could take for an option.
+            ("--new-window", "https://--new-window/"),
+        ] {
+            assert_eq!(address(target).as_deref(), Some(full), "{target:?}");
+        }
+        for target in ["", "file:///C:/x.html", "ftp://school.example", "C:\\x.exe"] {
+            assert_eq!(address(target), None, "{target:?}");
+        }
+        assert_eq!(SitePolicy::default().redirect_address(), None);
+    }
+
     fn title_blocked(keyword: &str, title: &str) -> bool {
         let policy =
             SitePolicy { keywords: vec![String::new(), keyword.to_owned()], ..Default::default() };
@@ -690,6 +752,27 @@ mod tests {
         assert_eq!((&only.block, &only.allow), (&vec!["*".to_owned()], &entries));
         let all = lists(ListMode::BlockAll);
         assert_eq!((&all.block, &all.allow), (&vec!["*".to_owned()], &vec![]));
+    }
+
+    #[test]
+    fn firefox_gets_its_own_spelling() {
+        let list = ["example.com", "a.test:8080/x", "192.168.1.2/y", "[::1]", "[::1]:80"];
+        let lists = |mode| policy(mode, &list).browser_lists().for_firefox();
+        let block = lists(ListMode::BlockListed);
+        let entries = ["*://*.example.com/*", "*://192.168.1.2/y*", "*://[::1]/*"];
+        assert_eq!((block.block, block.allow), (entries.map(str::to_owned).to_vec(), vec![]));
+        let only = lists(ListMode::OnlyListed);
+        assert_eq!(only.block, ["<all_urls>"]);
+        assert_eq!(
+            only.allow,
+            [
+                "*://*.example.com/*",
+                "*://*.a.test/x*",
+                "*://192.168.1.2/y*",
+                "*://[::1]/*",
+                "*://[::1]/*",
+            ],
+        );
     }
 
     #[test]
