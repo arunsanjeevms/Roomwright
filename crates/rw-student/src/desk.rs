@@ -481,12 +481,13 @@ impl Desk {
             return Err((reply, Refusal::Failed(reason.into())));
         }
         let port = Arc::clone(&console.port);
+        let news = News { from: console.viewer.name.clone(), deed: Deed::OpenedCommandLine };
         let ended = move || {
             if let Some(door) = door.upgrade() {
                 let _ = door.blocking_send(Order::TerminalEnded(session, id));
             }
         };
-        console.terminals.insert(id, Terminal::open(platform, port, what, reply, ended));
+        console.terminals.insert(id, Terminal::open(platform, port, what, news, reply, ended));
         Ok(())
     }
 
