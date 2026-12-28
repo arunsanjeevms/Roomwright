@@ -77,7 +77,7 @@ impl App {
         self.window.set_attention(attention.into());
     }
 
-    fn in_words(&self, room: &Room, audience: &[PublicKey]) -> String {
+    pub(crate) fn in_words(&self, room: &Room, audience: &[PublicKey]) -> String {
         let only = match audience {
             [only] => Some(room.label(only)),
             _ => None,
@@ -133,6 +133,7 @@ impl App {
         for id in staying {
             self.withdraw(id);
         }
+        self.stop_sharing_if_it_holds();
         self.redraw();
         self.show_sent();
     }
