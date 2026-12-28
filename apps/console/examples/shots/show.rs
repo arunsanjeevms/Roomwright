@@ -17,7 +17,7 @@ use roomwright_console::{
     files::Wanted,
     pictures::Pictures,
     practice::PracticeClass,
-    ui::{DeskState, DeskView, LookWindow, MainWindow, SheetKind, Theme},
+    ui::{DeskState, DeskView, LookWindow, MainWindow, SheetKind, TerminalWindow, Theme},
 };
 use rw_console::{Console, ConsoleConfig};
 use rw_link::Identity;
@@ -35,6 +35,7 @@ use crate::slide::{self, MadeUpScreen};
 const PATIENCE: Duration = Duration::from_secs(40);
 const SIZE: (f32, f32) = (1280.0, 800.0);
 const LOOK_SIZE: (f32, f32) = (1120.0, 760.0);
+const COMMAND_LINE_SIZE: (f32, f32) = (940.0, 620.0);
 /// Pictures are this much larger than on an ordinary screen, so that they stay
 /// sharp on others.
 const SCALE: f32 = 1.5;
@@ -53,6 +54,8 @@ pub struct Show {
     class: Option<PracticeClass>,
     runtime: Runtime,
     documents: PathBuf,
+    /// The text that the teacher copied last.
+    clipboard: Rc<RefCell<String>>,
     _folder: TempDir,
 }
 
@@ -77,12 +80,13 @@ impl Show {
             false => None,
         };
         let clipboard = Rc::<RefCell<String>>::default();
-        let copied = Rc::clone(&clipboard);
+        let (copied, pasted) = (Rc::clone(&clipboard), Rc::clone(&clipboard));
         let documents = folder.path().join("Documents");
         let lesson = lesson_files(&documents)?;
         slide::save(&stage, &documents.join(PICTURE))?;
         let around = Surroundings {
             place_window: Box::new(|_, _, _| ()),
+            raise: Box::new(|_| ()),
             ask_where: Box::new(|_, done| done(None)),
             ask_which: Box::new(move |wanted, done| {
                 let fitting = lesson.iter().filter(|(kind, _)| *kind == wanted);
@@ -97,7 +101,7 @@ impl Show {
                 text.clone_into(&mut copied.borrow_mut());
                 Ok(())
             }),
-            paste: Box::new(move || Ok(clipboard.borrow().clone())),
+            paste: Box::new(move || Ok(pasted.borrow().clone())),
             open_practice: None,
             screen: Box::new(MadeUpScreen::new(&stage)?),
             plays_video: Box::new(|| true),
@@ -114,6 +118,7 @@ impl Show {
             class,
             runtime,
             documents,
+            clipboard,
             _folder: folder,
         };
         show.colours(ColorScheme::Light);
@@ -268,6 +273,20 @@ impl Show {
         done
     }
 
+    /// Opens the command line of whoever is chosen for a while.
+    pub fn command_line(&self, action: impl FnOnce(&CommandLine) -> Done) -> Done {
+        self.click("Command line");
+        let window = self.app.command_line_windows().pop().ok_or("no command line")?;
+        self.stage.show(&window, COMMAND_LINE_SIZE.0, COMMAND_LINE_SIZE.1, SCALE)?;
+        self.until("it is open", || !window.get_opening());
+        self.wait(Duration::from_millis(300));
+        let line = CommandLine { show: self, window };
+        let done = action(&line);
+        line.window.window().dispatch_event(WindowEvent::CloseRequested);
+        self.wait(Duration::from_millis(100));
+        done
+    }
+
     pub fn save(&self, name: &str) -> Done {
         // Whatever moves begins to do so when it is drawn for the first time.
         self.main().picture()?;
@@ -327,6 +346,59 @@ impl Look<'_> {
 
     pub fn type_text(&self, text: &str) {
         self.actor().type_text(text);
+    }
+
+    pub fn save(&self, name: &str) -> Done {
+        self.actor().picture()?;
+        self.show.wait(Duration::from_millis(250));
+        self.actor().save(&self.show.out.join(format!("{name}.png")))
+    }
+}
+
+/// The window with a student's command line.
+pub struct CommandLine<'a> {
+    show: &'a Show,
+    window: TerminalWindow,
+}
+
+impl CommandLine<'_> {
+    fn actor(&self) -> Actor<'_, TerminalWindow> {
+        self.show.stage.on(&self.window)
+    }
+
+    pub fn type_text(&self, text: &str) {
+        self.actor().type_text(text);
+        // Each letter takes a moment on this stage, which has to pass here as well.
+        let letters = u32::try_from(text.chars().count()).unwrap_or(0);
+        self.show.wait(Duration::from_millis(40) * letters + Duration::from_millis(100));
+    }
+
+    pub fn run(&self, command: &str) {
+        self.type_text(command);
+        self.actor().key(Key::Return);
+        self.show.wait(Duration::from_millis(250));
+    }
+
+    pub fn mark_all(&self) {
+        self.actor().holding(Key::Control, |_| {
+            self.actor().holding(Key::Shift, |actor| actor.key("a"));
+        });
+        self.show.wait(Duration::from_millis(200));
+    }
+
+    pub fn paste(&self, text: &str) {
+        text.clone_into(&mut self.show.clipboard.borrow_mut());
+        self.actor().holding(Key::Control, |actor| actor.key("v"));
+        self.show.wait(Duration::from_millis(100));
+    }
+
+    pub fn click(&self, name: &str) {
+        click_in(self.show, &self.window, name);
+        self.show.wait(Duration::from_millis(250));
+    }
+
+    pub fn colours(&self, scheme: ColorScheme) {
+        Theme::get(&self.window).invoke_choose(scheme);
     }
 
     pub fn save(&self, name: &str) -> Done {

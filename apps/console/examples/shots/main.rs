@@ -19,7 +19,7 @@ type Done = Result<(), Box<dyn Error>>;
 /// A name and what to photograph. Scenes leave the lesson as they found it.
 type Scene = (&'static str, fn(&Show) -> Done);
 
-const CLASS: [Scene; 20] = [
+const CLASS: [Scene; 21] = [
     ("room", room),
     ("chosen", chosen),
     ("eyes-up", eyes_up),
@@ -34,6 +34,7 @@ const CLASS: [Scene; 20] = [
     ("keys", keys),
     ("open", open),
     ("programs", programs),
+    ("command-line", command_line),
     ("hand-out", hand_out),
     ("collect", collect),
     ("sound", sound),
@@ -418,6 +419,38 @@ fn power(show: &Show) -> Done {
     show.click("Lock Windows");
     show.until("nobody can look", || show.sees("Sign-in screen"));
     show.save("locked-windows")?;
+    show.escape();
+    Ok(())
+}
+
+fn command_line(show: &Show) -> Done {
+    show.click("Dev Patel");
+    show.save("command-line-button")?;
+    show.command_line(|line| {
+        line.run("whoami");
+        line.run("cd documents");
+        line.run("dir");
+        line.run("tasklist");
+        line.type_text("echo Remember to save");
+        line.save("command-line")?;
+        line.colours(ColorScheme::Dark);
+        line.save("command-line-dark")?;
+        line.colours(ColorScheme::Light);
+        line.run("");
+        line.run("count 40");
+        line.run("star-hopper");
+        line.save("command-line-long")?;
+        line.mark_all();
+        line.save("command-line-marked")?;
+        line.click("PowerShell");
+        line.run("help");
+        line.paste("md Rivers\ncd Rivers\ndir\n");
+        line.save("command-line-paste")?;
+        line.click("Don't paste");
+        line.run("exit");
+        line.save("command-line-over")
+    })?;
+    show.save("command-line-board")?;
     show.escape();
     Ok(())
 }
