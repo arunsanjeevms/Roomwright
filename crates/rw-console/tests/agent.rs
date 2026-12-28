@@ -15,7 +15,8 @@ use rw_media::TestPattern;
 use rw_proto::{
     Capabilities, Command, HelpCommand, Hold, Letter, LetterKind, LookCommand, MediaPayload,
     MessageId, MonitorChoice, Power, PowerAction, PublicKey, Refusal, Reply, Role, RunCommand,
-    ScreenState, StreamId, WallOptions,
+    ScreenState, Shell, StreamId, TerminalCommand, TerminalEvent, TerminalId, TerminalSize,
+    WallOptions,
     files::{Afterwards, Folder, FoundFile, IfThere, Location, PART_SIZE},
 };
 use rw_store::SettingsFile;
@@ -64,10 +65,14 @@ struct Desk {
 }
 
 async fn start() -> (Teacher, Service, PublicKey) {
+    start_as(Role::Teacher).await
+}
+
+async fn start_as(role: Role) -> (Teacher, Service, PublicKey) {
     let mut teacher = Teacher::start(None).await;
     let folder = TempDir::new().unwrap();
     let settings = StudentSettings {
-        consoles: vec![teacher.enrolment(Role::Teacher).into()],
+        consoles: vec![teacher.enrolment(role).into()],
         ..StudentSettings::default()
     };
     SettingsFile::new(folder.path().join("student.toml")).save(&settings).unwrap();
@@ -321,4 +326,31 @@ async fn nobody_elses_files_are_collected_or_deleted() {
     let refused = teacher.handle.delete_files(&key, &end.user, documents(), &paths).await;
     assert_eq!(refused, Err(RequestError::Refused(Refusal::Failed(reason))));
     assert_eq!(next.pc.files().list(&documents()), ["Homework.docx"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_command_line_ends_with_the_user_it_belongs_to() {
+    let (mut teacher, service, key) = start_as(Role::Admin).await;
+    let id = TerminalId(3);
+    let (shell, size) = (Shell::CommandPrompt, TerminalSize::new(80, 25));
+    let open = || Command::Terminal(TerminalCommand::Open { id, shell, size });
+    let refused = teacher.handle.request(&key, open()).await;
+    assert_eq!(refused, Err(RequestError::Refused(Refusal::NoUser)));
+
+    let (student, _served) = sign_in(&service.board, 1).await;
+    teacher.handle.request(&key, open()).await.unwrap();
+    assert_eq!(student.pc.open_shells(), 1);
+    let old = student.pc.clone();
+    drop(student);
+    let (next, _served) = sign_in(&service.board, 2).await;
+    let is_end = |event: &ConsoleEvent| {
+        let ended = TerminalEvent::Ended(id);
+        matches!(event, ConsoleEvent::Terminal { event, .. } if *event == ended)
+    };
+    teacher.wait_for("the end", is_end).await;
+    eventually("it is closed", || old.open_shells() == 0).await;
+    assert_eq!(next.pc.open_shells(), 0);
+    // The next one is theirs.
+    teacher.handle.request(&key, open()).await.unwrap();
+    assert_eq!(next.pc.open_shells(), 1);
 }
