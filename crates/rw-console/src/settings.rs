@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use jiff::Timestamp;
 use rw_link::Token;
-use rw_proto::{PublicKey, Role};
+use rw_proto::{HardwareAddress, PublicKey, Role};
 use serde::{Deserialize, Serialize};
 
 use crate::ShareLook;
@@ -31,6 +31,9 @@ pub struct KnownPc {
     pub group: Vec<String>,
     #[serde(default)]
     pub place: Option<Place>,
+    /// Its network cards when it was last connected. They wake it up.
+    #[serde(default)]
+    pub cards: Vec<HardwareAddress>,
 }
 
 impl KnownPc {
@@ -215,6 +218,7 @@ mod tests {
             address: None,
             group: vec![],
             place: None,
+            cards: vec![],
         };
         assert_eq!(pc.label(), "LAB-04");
         pc.nickname = Some("Window seat".into());
