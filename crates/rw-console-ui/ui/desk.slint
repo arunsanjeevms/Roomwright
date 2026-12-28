@@ -56,6 +56,7 @@ export component DeskTile inherits Rectangle {
         && (root.desk.state == DeskState.live || root.desk.state == DeskState.paused);
     // What is wrong stands in place of the picture, unless there isn't enough room.
     property <bool> names-state: !root.compact && !root.has-picture && root.width > 118px;
+    property <length> caption-height: 40px;
 
     accessible-role: list-item;
     accessible-label: root.desk.name;
@@ -64,6 +65,7 @@ export component DeskTile inherits Rectangle {
         + (root.desk.controlled ? ". " + @tr("Being helped") : "")
         + (root.desk.eyes-up ? ". " + @tr("Eyes up") : "")
         + (root.desk.locked ? ". " + @tr("Locked") : "")
+        + (root.desk.moving >= 0 ? ". " + @tr("Files are on their way") : "")
         + (root.desk.note != "" ? ". " + root.desk.note : "");
     accessible-item-selectable: true;
     accessible-item-selected: root.desk.selected;
@@ -178,7 +180,7 @@ export component DeskTile inherits Rectangle {
 
         HorizontalLayout {
             vertical-stretch: 0;
-            height: 40px;
+            height: root.caption-height;
             padding-left: 4px;
             padding-right: 4px;
             spacing: 6px;
@@ -243,6 +245,24 @@ export component DeskTile inherits Rectangle {
             font-size: Theme.small;
             font-weight: 600;
             overflow: elide;
+        }
+    }
+
+    // Along the lower edge of the picture, where it covers no words.
+    if root.desk.moving >= 0: Rectangle {
+        x: 5px;
+        y: parent.height - (root.compact ? 5px : root.caption-height + self.height - 1px);
+        width: parent.width - 10px;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.frame;
+
+        Rectangle {
+            x: 0px;
+            width: parent.width * clamp(root.desk.moving, 0, 1);
+            border-radius: 2px;
+            background: Theme.blue;
+            animate width { duration: 200ms; easing: ease-out; }
         }
     }
 
