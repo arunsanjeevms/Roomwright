@@ -202,9 +202,13 @@ impl Class {
     fn at_keyboard(&mut self, seat: usize, action: impl FnOnce(&mut Student)) {
         let Some(student) = self.students.get_mut(seat) else { return };
         let clipboard = self.stage.clipboard();
-        lock(&student.facts.copied).clone_into(&mut clipboard.borrow_mut());
+        let before = lock(&student.facts.copied).clone();
+        clipboard.borrow_mut().clone_from(&before);
         action(student);
-        clipboard.borrow().clone_into(&mut lock(&student.facts.copied));
+        // The teacher may have put something else there in the meantime.
+        if *clipboard.borrow() != before {
+            clipboard.borrow().clone_into(&mut lock(&student.facts.copied));
+        }
     }
 
     fn picture(&mut self, seat: usize, seen: u64) -> Option<(u64, Frame)> {
