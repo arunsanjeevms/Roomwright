@@ -139,6 +139,16 @@ pub(crate) fn process_path(process: u32) -> Option<String> {
 
 /// The name a program gives itself, such as "Notepad" for notepad.exe.
 pub(crate) fn description(path: &str) -> Option<String> {
+    names_in(path).0
+}
+
+/// What is written in the file of a program: the name it gives itself, and the name of
+/// the product that it belongs to.
+pub(crate) fn names_in(path: &str) -> (Option<String>, Option<String>) {
+    texts(path, ["FileDescription", "ProductName"]).map_or((None, None), <[_; 2]>::into)
+}
+
+fn texts<const N: usize>(path: &str, names: [&str; N]) -> Option<[Option<String>; N]> {
     let file = wide(path);
     // SAFETY: `file` ends in a zero. The block is exactly as large as Windows
     // asked for, and every pointer into it is used while it is alive.
@@ -163,12 +173,14 @@ pub(crate) fn description(path: &str) -> Option<String> {
             return None;
         }
         let [language, page] = languages.cast::<[u16; 2]>().read_unaligned();
-        let (text, length) =
-            find(&format!("\\StringFileInfo\\{language:04x}{page:04x}\\FileDescription"))?;
-        let text = std::slice::from_raw_parts(text.cast::<u16>(), length as usize);
-        let text = String::from_utf16_lossy(text);
-        let text = text.trim_end_matches('\0').trim();
-        (!text.is_empty()).then(|| text.to_owned())
+        Some(names.map(|name| {
+            let (text, length) =
+                find(&format!("\\StringFileInfo\\{language:04x}{page:04x}\\{name}"))?;
+            let text = std::slice::from_raw_parts(text.cast::<u16>(), length as usize);
+            let text = String::from_utf16_lossy(text);
+            let text = text.trim_end_matches('\0').trim();
+            (!text.is_empty()).then(|| text.to_owned())
+        }))
     }
 }
 
@@ -189,7 +201,9 @@ mod tests {
         let windows = std::env::var("SystemRoot").unwrap();
         let name = description(&format!("{windows}\\System32\\cmd.exe")).unwrap();
         assert!(name.to_lowercase().contains("command"), "{name}");
-        assert_eq!(description("C:\\nothing\\here.exe"), None);
+        let (_, product) = names_in(&format!("{windows}\\System32\\cmd.exe"));
+        assert!(product.unwrap().contains("Windows"));
+        assert_eq!(names_in("C:\\nothing\\here.exe"), (None, None));
         assert_eq!(description(&format!("{windows}\\win.ini")), None);
     }
 
