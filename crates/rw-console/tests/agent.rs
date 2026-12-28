@@ -6,13 +6,17 @@ mod common;
 use std::{net::SocketAddr, sync::Arc};
 
 use common::{Teacher, eventually};
-use rw_console::{ConsoleEvent, LinkState, OpenScreen, RequestError, Seat, ShareLook, ShareSource};
+use rw_console::{
+    Collection, ConsoleEvent, HandOut, LinkState, OpenScreen, Pickup, RequestError, Seat,
+    ShareLook, ShareSource, Sorting, TransferState,
+};
 use rw_link::Identity;
 use rw_media::TestPattern;
 use rw_proto::{
     Capabilities, Command, HelpCommand, Hold, Letter, LetterKind, LookCommand, MediaPayload,
     MessageId, MonitorChoice, Power, PowerAction, PublicKey, Refusal, Reply, Role, RunCommand,
     ScreenState, StreamId, WallOptions,
+    files::{Afterwards, Folder, FoundFile, IfThere, Location, PART_SIZE},
 };
 use rw_store::SettingsFile;
 use rw_student::{
@@ -248,4 +252,73 @@ async fn a_limited_sound_stays_so_when_users_switch() {
         let (student, _served) = sign_in(&service.board, seed).await;
         eventually("the sound is limited", || student.pc.loudest() == Some(20)).await;
     }
+}
+
+fn documents() -> Location {
+    Location { folder: Folder::Documents, below: String::new() }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn whoever_signs_in_meanwhile_gets_every_file() {
+    let (teacher, service, key) = start().await;
+    let (student, _served) = sign_in(&service.board, 1).await;
+    let home = TempDir::new().unwrap();
+    let project = home.path().join("Project");
+    std::fs::create_dir(&project).unwrap();
+    for number in 0..4 {
+        std::fs::write(project.join(format!("{number}.bin")), vec![number; PART_SIZE]).unwrap();
+    }
+    teacher.handle.set_speed_limit(Some(2 * PART_SIZE as u64));
+    let (items, to) = (vec![project], documents());
+    let wanted = HandOut { items, to, if_there: IfThere::KeepBoth, then: Afterwards::Nothing };
+    teacher.handle.hand_out(wanted, &[key]);
+    let progress = || teacher.handle.transfers()[0].pcs[0].clone();
+    eventually("the first files are there", || progress().files >= 1).await;
+    let first = Location { below: "Project".into(), ..documents() };
+    let there = student.pc.files().list(&first).len();
+    assert!((1..4).contains(&there), "{there}");
+    drop(student);
+
+    let (next, _served) = sign_in(&service.board, 2).await;
+    teacher.handle.set_speed_limit(None);
+    eventually("it is over", || progress().state.is_over()).await;
+    let done = progress();
+    assert_eq!((done.state, done.files, done.of_files), (TransferState::Done, 4, 4));
+    assert_eq!(next.pc.files().list(&first), ["0.bin", "1.bin", "2.bin", "3.bin"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nobody_elses_files_are_collected_or_deleted() {
+    let (mut teacher, service, key) = start().await;
+    let (student, _served) = sign_in(&service.board, 1).await;
+    student.pc.files().put(&documents(), "Homework.docx", "by the first").unwrap();
+    let is_user = |name: &'static str| {
+        move |event: &ConsoleEvent| {
+            matches!(event, ConsoleEvent::Status { status, .. }
+                if status.user.as_deref() == Some(name))
+        }
+    };
+    teacher.wait_for("the first one", is_user("student1")).await;
+    let mut files = Vec::new();
+    let found = |some: Vec<FoundFile>| files.extend(some);
+    let end = teacher.handle.find_files(&key, documents(), vec![], true, found).await.unwrap();
+    assert_eq!((files.len(), end.user.as_str()), (1, "student1"));
+    drop(student);
+
+    let (next, _served) = sign_in(&service.board, 2).await;
+    next.pc.files().put(&documents(), "Homework.docx", "by the second").unwrap();
+    teacher.wait_for("the second one", is_user("student2")).await;
+    let home = TempDir::new().unwrap();
+    let paths = [files[0].path.clone()];
+    let pickup = Pickup { pc: key, label: "The first".into(), user: end.user.clone(), files };
+    let (from, into, sorting) = (documents(), home.path().to_owned(), Sorting::Folders);
+    teacher.handle.collect(Collection { from, pickups: vec![pickup], into, sorting });
+    let state = || teacher.handle.transfers()[0].pcs[0].state.clone();
+    eventually("it is over", || state().is_over()).await;
+    let reason = "someone else is signed in there now".to_owned();
+    assert_eq!(state(), TransferState::Failed(reason.clone()));
+    assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0);
+    let refused = teacher.handle.delete_files(&key, &end.user, documents(), &paths).await;
+    assert_eq!(refused, Err(RequestError::Refused(Refusal::Failed(reason))));
+    assert_eq!(next.pc.files().list(&documents()), ["Homework.docx"]);
 }
