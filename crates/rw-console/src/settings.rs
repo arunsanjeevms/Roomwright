@@ -2,10 +2,13 @@ use std::path::PathBuf;
 
 use jiff::Timestamp;
 use rw_link::Token;
-use rw_proto::{HardwareAddress, PublicKey, Role};
+use rw_proto::{
+    HardwareAddress, PublicKey, Role,
+    files::{Afterwards, IfThere, Location},
+};
 use serde::{Deserialize, Serialize};
 
-use crate::ShareLook;
+use crate::{ShareLook, Sorting};
 
 /// Where a desk stands on a room's plan, in desk-sized units.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -174,6 +177,48 @@ impl Default for RunSettings {
     }
 }
 
+/// How files were handed out and collected the last time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FileSettings {
+    /// In kilobytes per second, for all PCs together.
+    pub fastest: Option<u32>,
+    pub if_there: IfThere,
+    pub then: Afterwards,
+    pub sorting: Sorting,
+    /// Looks into the folders inside as well.
+    pub deep: bool,
+    /// Names or patterns that were looked for, the latest first.
+    pub sought: Vec<String>,
+    /// Where collected files go. `None` means a folder in Documents.
+    pub into: Option<PathBuf>,
+    pub to: Location,
+    pub from: Location,
+}
+
+impl Default for FileSettings {
+    fn default() -> Self {
+        Self {
+            fastest: None,
+            if_there: IfThere::default(),
+            then: Afterwards::default(),
+            sorting: Sorting::default(),
+            deep: true,
+            sought: Vec::new(),
+            into: None,
+            to: Location::default(),
+            from: Location::default(),
+        }
+    }
+}
+
+impl FileSettings {
+    /// In bytes per second.
+    pub fn speed_limit(&self) -> Option<u64> {
+        self.fastest.map(|kilobytes| u64::from(kilobytes) * 1024)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ConsoleSettings {
@@ -185,6 +230,7 @@ pub struct ConsoleSettings {
     pub view: ViewSettings,
     pub lesson: LessonSettings,
     pub run: RunSettings,
+    pub files: FileSettings,
     pub enrolments: Vec<Enrolment>,
     pub pcs: Vec<KnownPc>,
 }
