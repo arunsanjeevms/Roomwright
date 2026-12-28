@@ -5,7 +5,7 @@ use crate::{
     Answer, CodecError, HardwareAddress, HelpCommand, InputEvent, MIN_PROTOCOL_VERSION,
     MediaPacket, MessageId, MonitorChoice, MonitorInfo, PROTOCOL_VERSION, PowerState, RequestId,
     Role, RunCommand, RunningProgram, ScreenState, ShareCommand, ShareEvent, StreamId, TalkCommand,
-    ViewOptions, WallOptions,
+    TerminalCommand, TerminalEvent, ViewOptions, WallOptions,
     files::{FileCommand, FileReply},
     frame::Channel,
 };
@@ -77,6 +77,7 @@ pub enum Command {
     Share(ShareCommand),
     Run(RunCommand),
     Files(FileCommand),
+    Terminal(TerminalCommand),
 }
 
 impl Command {
@@ -89,6 +90,8 @@ impl Command {
                 Role::Teacher
             }
             Command::Files(files) => files.required_role(),
+            // Whoever can type commands can do everything that the student can.
+            Command::Terminal(_) => Role::Admin,
         }
     }
 
@@ -180,6 +183,7 @@ pub enum StudentEvent {
     Share(ShareEvent),
     /// A countdown started, was called off, or came to nothing.
     Power(PowerState),
+    Terminal(TerminalEvent),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -208,6 +212,7 @@ pub enum ToConsole {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::TerminalId;
 
     #[test]
     fn an_unknown_command_still_reveals_which_request_it_was() {
@@ -228,5 +233,13 @@ mod tests {
         assert_eq!(sealed.open().unwrap(), command);
         assert_eq!(command.required_role(), Role::Viewer);
         assert_eq!(command.audit_name(), "look.refresh");
+    }
+
+    #[test]
+    fn only_an_admin_gets_a_command_line() {
+        let close = Command::Terminal(TerminalCommand::Close(TerminalId(1)));
+        assert!(Role::Admin.allows(close.required_role()));
+        assert!(!Role::Teacher.allows(close.required_role()));
+        assert_eq!(close.channel(), Channel::Control);
     }
 }

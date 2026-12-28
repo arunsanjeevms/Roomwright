@@ -16,10 +16,11 @@ mod role;
 mod run;
 mod share;
 mod talk;
+mod terminal;
 
 pub use audit::LogFilter;
 pub use help::{HelpCommand, Hold, InputEvent, KeyStep, Modifiers};
-pub use ids::{HardwareAddress, MessageId, PublicKey, RequestId, StreamId, TransferId};
+pub use ids::{HardwareAddress, MessageId, PublicKey, RequestId, StreamId, TerminalId, TransferId};
 pub use input::PointerButton;
 pub use media::{
     Codec, MediaPacket, MediaPayload, MonitorChoice, MonitorInfo, Patch, ScreenState, ViewOptions,
@@ -35,6 +36,9 @@ pub use run::{
 };
 pub use share::{ShareCommand, ShareEvent, ShareOptions};
 pub use talk::{Answer, LONGEST_TEXT, Letter, LetterKind, MOST_CHOICES, TalkCommand};
+pub use terminal::{
+    LONGEST_INPUT, PIECE_SIZE, PIECES_AHEAD, Shell, TerminalCommand, TerminalEvent, TerminalSize,
+};
 
 use serde::{Serialize, de::DeserializeOwned};
 
