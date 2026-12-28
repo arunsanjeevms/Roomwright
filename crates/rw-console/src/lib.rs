@@ -9,6 +9,7 @@ mod console;
 mod session;
 mod settings;
 mod share;
+mod wake;
 
 pub use console::{
     AddError, Console, ConsoleConfig, ConsoleError, ConsoleEvent, ConsoleHandle, LinkState,
