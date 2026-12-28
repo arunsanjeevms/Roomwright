@@ -6,18 +6,20 @@ use std::{
     io::{self, Read, Write},
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
     thread,
+    time::Duration,
 };
 
 use windows::{
     Win32::{
-        Foundation::HANDLE,
+        Foundation::{HANDLE, WAIT_TIMEOUT},
         System::{
             Console::{COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole},
             Threading::{
                 CREATE_UNICODE_ENVIRONMENT, CreateProcessW, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
-                PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW, WaitForSingleObject,
+                PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess,
+                WaitForSingleObject,
             },
         },
     },
@@ -29,6 +31,9 @@ use crate::{
     session::{Attributes, command_line, pipe},
     wide,
 };
+
+/// How long the program of a command line has to end after it was closed.
+const TO_END: Duration = Duration::from_secs(1);
 
 /// Where Windows has its Command Prompt.
 pub fn command_prompt() -> PathBuf {
@@ -48,17 +53,33 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Windows' side of the command line: it draws what programs write.
-struct Console(Mutex<Option<HPCON>>);
+struct Console {
+    open: Mutex<Option<HPCON>>,
+    /// The program that was started in it.
+    program: OnceLock<Arc<OwnedHandle>>,
+}
 
 impl Console {
     /// Every program in it ends, as if someone had closed its window. On older
     /// versions of Windows this waits until all output has been read.
     fn close(&self) {
-        let console = lock(&self.0).take();
-        if let Some(console) = console {
-            // SAFETY: it was open until now, and nobody else can get at it any more.
-            unsafe { ClosePseudoConsole(console) };
+        let Some(console) = lock(&self.open).take() else { return };
+        if let Some(program) = self.program.get().map(Arc::clone) {
+            // Windows tells them all to end, but that doesn't reach a program that is
+            // only just starting. It would stay for ever, where nobody sees it.
+            thread::spawn(move || {
+                let program = HANDLE(program.as_raw_handle());
+                // SAFETY: the handle stays open until this is over.
+                unsafe {
+                    if WaitForSingleObject(program, TO_END.as_millis() as u32) == WAIT_TIMEOUT {
+                        // If this fails, it has ended just now.
+                        let _ = TerminateProcess(program, 1);
+                    }
+                }
+            });
         }
+        // SAFETY: it was open until now, and nobody else can get at it any more.
+        unsafe { ClosePseudoConsole(console) };
     }
 }
 
@@ -97,7 +118,7 @@ impl Terminal {
             CreatePseudoConsole(coordinates(size), HANDLE(from), HANDLE(to), 0)
                 .doing("opening a command line")?
         };
-        let held = Arc::new(Console(Mutex::new(Some(console))));
+        let held = Arc::new(Console { open: Mutex::new(Some(console)), program: OnceLock::new() });
         // Otherwise reading would never come to an end.
         drop((their_input, their_output));
 
@@ -128,8 +149,9 @@ impl Terminal {
             )
             .doing("starting the command line")?;
             drop(OwnedHandle::from_raw_handle(started.hThread.0));
-            OwnedHandle::from_raw_handle(started.hProcess.0)
+            Arc::new(OwnedHandle::from_raw_handle(started.hProcess.0))
         };
+        let _ = held.program.set(Arc::clone(&process));
 
         // The output doesn't end by itself with the program.
         thread::spawn({
@@ -154,7 +176,7 @@ impl Terminal {
     }
 
     pub fn resize(&self, size: (u16, u16)) -> Result<(), WinError> {
-        match &*lock(&self.console.0) {
+        match &*lock(&self.console.open) {
             // SAFETY: it stays open while the lock is held.
             Some(console) => unsafe { ResizePseudoConsole(*console, coordinates(size)) }
                 .doing("changing the size of a command line"),
