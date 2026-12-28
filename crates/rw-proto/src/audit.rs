@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use crate::{
     Command, HelpCommand, LetterKind, LookCommand, PowerAction, RunCommand, ShareCommand,
-    TalkCommand,
+    TalkCommand, TerminalCommand,
     files::{FileCommand, first_of, summary},
 };
 
@@ -38,6 +38,10 @@ impl LogFilter {
                     | FileCommand::Take { .. }
                     | FileCommand::Delete { .. }
             ),
+            // What is typed is never logged: it may be a password.
+            Command::Terminal(terminal) => {
+                matches!(terminal, TerminalCommand::Open { .. } | TerminalCommand::Close(_))
+            }
             _ => true,
         }
     }
@@ -72,6 +76,7 @@ impl Command {
             Command::Files(
                 FileCommand::Take { from, files, .. } | FileCommand::Delete { from, files },
             ) => files.first().map(|first| format!("{} ({from})", first_of(first, files.len()))),
+            Command::Terminal(TerminalCommand::Open { shell, .. }) => Some(shell.label().into()),
             _ => None,
         };
         let words = words.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -153,6 +158,13 @@ impl Command {
                 FileCommand::Read { .. } => "files.collect.part",
                 FileCommand::Delete { .. } => "files.delete",
             },
+            Command::Terminal(terminal) => match terminal {
+                TerminalCommand::Open { .. } => "terminal.open",
+                TerminalCommand::Type { .. } => "terminal.type",
+                TerminalCommand::Resize { .. } => "terminal.resize",
+                TerminalCommand::Seen { .. } => "terminal.seen",
+                TerminalCommand::Close(_) => "terminal.close",
+            },
         }
     }
 }
@@ -161,7 +173,7 @@ impl Command {
 mod tests {
     use super::*;
     use crate::{
-        Launch, MonitorChoice, StreamId, TransferId, WallOptions,
+        Launch, MonitorChoice, Shell, StreamId, TerminalId, TerminalSize, TransferId, WallOptions,
         files::{Afterwards, Delivery, FileStamp, Folder, IfThere, Location, Search},
     };
 
@@ -200,6 +212,22 @@ mod tests {
         assert_eq!((open.audit_name(), open.audit_detail().as_str()), ("run.open", "notepad"));
         let copied = Command::Help(HelpCommand::SetClipboard("secret".into()));
         assert_eq!(copied.audit_detail(), "");
+    }
+
+    #[test]
+    fn a_command_line_is_logged_but_not_what_is_typed() {
+        let (id, size) = (TerminalId(1), TerminalSize::new(80, 25));
+        let open = TerminalCommand::Open { id, shell: Shell::PowerShell, size };
+        let open = Command::Terminal(open);
+        assert_eq!(open.audit_name(), "terminal.open");
+        assert_eq!(open.audit_detail(), "PowerShell");
+        let typed = Command::Terminal(TerminalCommand::Type { id, keys: "secret".into() });
+        assert_eq!(typed.audit_detail(), "");
+        let seen = Command::Terminal(TerminalCommand::Seen { id, pieces: 1 });
+        let close = Command::Terminal(TerminalCommand::Close(id));
+        let (now, mut filter) = (Instant::now(), LogFilter::default());
+        let logged = [&open, &typed, &seen, &close].map(|command| filter.wants(command, now));
+        assert_eq!(logged, [true, false, false, true]);
     }
 
     #[test]
