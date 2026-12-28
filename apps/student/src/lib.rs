@@ -5,6 +5,7 @@
 //! which looks at the screen and shows the student what is going on.
 
 pub mod agent;
+mod disk;
 mod platform;
 mod screen;
 pub mod service;

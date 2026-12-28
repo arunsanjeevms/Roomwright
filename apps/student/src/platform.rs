@@ -2,7 +2,7 @@
 
 use std::{
     fmt::Display,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use rw_media::{CaptureError, DesktopSource, ScreenSource, TestPattern, monitors};
@@ -10,7 +10,7 @@ use rw_proto::{
     HardwareAddress, InputEvent, KeyStep, MediaPacket, MonitorChoice, Power, PowerAction, Reply,
     RunCommand, ScreenState, StudentStatus,
 };
-use rw_student::{AskAgain, Machine, News, Platform, Player, Scene, SimulatedPc};
+use rw_student::{AskAgain, Disk, Machine, News, Platform, Player, Scene, SimulatedPc};
 use rw_win::{
     clipboard, desktop,
     input::{self, Injector, InputLock},
@@ -19,14 +19,14 @@ use rw_win::{
     system::{self, AppWatcher},
 };
 
-use crate::SceneInbox;
+use crate::{SceneInbox, disk::RealDisk};
 
 /// How much of this PC is real.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Practice {
     /// Whatever would disturb the person at this PC is only logged: locking,
     /// remote input, changes to the clipboard and the sound, closing programs,
-    /// switching off and the like.
+    /// switching off and the like. Files go to a folder that is only for practising.
     pub careful: bool,
     /// Shows a made-up screen, program and user instead of the real ones.
     pub test_picture: bool,
@@ -194,6 +194,13 @@ impl Platform for RealPc {
     fn tell(&self, news: &News) {
         self.windows.tell(news.clone());
     }
+
+    fn disk(&self) -> Arc<dyn Disk> {
+        match &self.stand_in {
+            Some(stand_in) => stand_in.disk(),
+            None => Arc::new(RealDisk),
+        }
+    }
 }
 
 /// Does something once in the session of whoever is signed in.
@@ -271,6 +278,8 @@ impl Machine for RealMachine {
 
 #[cfg(test)]
 mod tests {
+    use rw_proto::files::Folder;
+
     use super::*;
 
     /// Everything here is also what an agent does on the PC where it's developed,
@@ -298,6 +307,10 @@ mod tests {
         pc.limit_volume(Some(10));
         assert_eq!(pc.status().user.as_deref(), Some("student1"));
         let stand_in = pc.stand_in.as_ref().unwrap();
+        for folder in [Folder::Documents, Folder::Other(r"C:\Windows".into())] {
+            let practice = std::env::temp_dir().join("Roomwright practice");
+            assert!(pc.disk().folder(&folder).unwrap().starts_with(practice));
+        }
         assert!(stand_in.is_locked());
         assert_eq!(stand_in.pressed().len(), 2);
         assert_eq!((stand_in.ran().len(), stand_in.loudest()), (5, Some(10)));
