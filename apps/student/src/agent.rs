@@ -71,6 +71,7 @@ pub fn run(practice: Practice) -> anyhow::Result<()> {
     let _tray = tray(&windows)?;
     let keeper = Timer::default();
     keeper.start(TimerMode::Repeated, NOW_AND_THEN, || {
+        with_windows(StudentWindows::tick);
         with_windows(StudentWindows::keep_in_place);
     });
     // Whatever came in before there were windows.
