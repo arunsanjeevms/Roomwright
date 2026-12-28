@@ -1,29 +1,39 @@
 //! Puts the student's windows on the real monitors.
 
+use jiff::{Timestamp, tz::TimeZone};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use rw_media::monitors;
-use rw_win::place::{Area, on_top};
-use slint::{ComponentHandle, Window};
-
-use crate::{
-    Placement,
-    ui::{BannerWindow, EyesUpWindow},
+use rw_media::{Frame, jpeg, monitors};
+use rw_proto::MonitorInfo;
+use rw_store::{file_name, save_new};
+use rw_win::{
+    folders,
+    place::{Area, in_front, on_top, opening},
+};
+use slint::{
+    ComponentHandle, PhysicalPosition, PhysicalSize, Rgba8Pixel, SharedPixelBuffer, Window,
 };
 
+use crate::{
+    Surroundings,
+    ui::{BannerWindow, EyesUpWindow, LetterWindow, ShareWindow},
+};
+
+/// How large a shared screen opens beside the student's work, in logical pixels.
+const SHARED_SIZE: (f32, f32) = (960.0, 640.0);
+const PICTURE_QUALITY: u8 = 92;
+
 pub struct RealScreen {
-    /// During practice the covers stay small, so that the PC can still be used.
+    /// During practice nothing covers a monitor, so that the PC can still be used.
     pub careful: bool,
 }
 
-impl Placement for RealScreen {
+impl Surroundings for RealScreen {
     fn monitors(&self) -> usize {
         if self.careful { 1 } else { monitors().map_or(1, |monitors| monitors.len()) }
     }
 
     fn banner(&self, window: &BannerWindow) {
-        let Ok(monitors) = monitors() else { return };
-        // The main one comes first.
-        let Some(main) = monitors.first() else { return };
+        let Some(main) = main_monitor() else { return };
         let size = window.window().size();
         let area = Area {
             left: main.left + (main.width as i32 - size.width as i32) / 2,
@@ -36,30 +46,100 @@ impl Placement for RealScreen {
 
     fn cover(&self, window: &EyesUpWindow, monitor: usize) {
         let Ok(monitors) = monitors() else { return };
-        let Some(monitor) = monitors.get(monitor) else {
-            return;
-        };
-        let area = Area {
-            left: monitor.left,
-            top: monitor.top,
-            width: monitor.width as i32,
-            height: monitor.height as i32,
-        };
+        let Some(area) = monitors.get(monitor).map(whole) else { return };
         let small = Area { left: area.left + 60, top: area.top + 120, width: 640, height: 360 };
         place(window.window(), if self.careful { small } else { area });
+    }
+
+    fn place_shared(&self, window: &ShareWindow) {
+        let area = match window.get_covering() && !self.careful {
+            true => main_monitor().as_ref().map(whole),
+            false => match opening(SHARED_SIZE, None) {
+                Ok(opening) => Some(opening.area),
+                Err(error) => {
+                    tracing::warn!(%error, "no place was found for a shared screen");
+                    None
+                }
+            },
+        };
+        let Some(area) = area else { return };
+        let (corner, size) = (
+            PhysicalPosition::new(area.left, area.top),
+            PhysicalSize::new(area.width as u32, area.height as u32),
+        );
+        // Windows draws all of it anew even if nothing changes.
+        let window = window.window();
+        if window.position() != corner || window.size() != size {
+            window.set_position(corner);
+            window.set_size(size);
+        }
+    }
+
+    fn raise_shared(&self, window: &ShareWindow) -> bool {
+        let stays = !window.get_can_close();
+        handle_of(window.window()).is_some_and(|handle| {
+            raise(handle, stays);
+            true
+        })
+    }
+
+    fn raise_letter(&self, window: &LetterWindow) {
+        if let Some(handle) = handle_of(window.window()) {
+            raise(handle, true);
+        }
+    }
+
+    fn save_picture(
+        &self,
+        name: &str,
+        picture: &SharedPixelBuffer<Rgba8Pixel>,
+    ) -> Result<String, String> {
+        let folder = folders::pictures().map_err(|error| error.to_string())?.join("Roomwright");
+        let now = Timestamp::now().to_zoned_datetime(TimeZone::system());
+        let time = now.strftime("%Y-%m-%d %H.%M.%S").to_string();
+        let path = folder.join(format!("{} {time}.jpg", file_name(name)));
+        let frame = Frame::from_rgba(picture.width(), picture.height(), picture.as_bytes());
+        let jpeg = frame.and_then(|frame| jpeg::encode(&frame, PICTURE_QUALITY));
+        save_new(&path, &jpeg.map_err(|error| error.to_string())?)
+            .map_err(|error| error.to_string())?;
+        Ok(folder.display().to_string())
+    }
+}
+
+/// The main one comes first.
+fn main_monitor() -> Option<MonitorInfo> {
+    monitors().ok()?.into_iter().next()
+}
+
+fn whole(monitor: &MonitorInfo) -> Area {
+    Area {
+        left: monitor.left,
+        top: monitor.top,
+        width: monitor.width as i32,
+        height: monitor.height as i32,
+    }
+}
+
+/// A window that has only just been opened doesn't have one yet. It is placed the
+/// next time.
+fn handle_of(window: &Window) -> Option<isize> {
+    let handle = window.window_handle();
+    match handle.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
+        _ => None,
     }
 }
 
 fn place(window: &Window, area: Area) {
-    // A window that has only just been opened doesn't have a handle yet. It is
-    // placed the next time.
-    let handle = window.window_handle();
-    let Ok(handle) = handle.window_handle() else {
-        return;
-    };
-    if let RawWindowHandle::Win32(handle) = handle.as_raw()
-        && let Err(error) = on_top(handle.hwnd.get(), area)
+    if let Some(handle) = handle_of(window)
+        && let Err(error) = on_top(handle, area)
     {
         tracing::warn!(%error, "a window is not where it should be");
+    }
+}
+
+fn raise(handle: isize, stay: bool) {
+    if let Err(error) = in_front(handle, stay) {
+        tracing::warn!(%error, "a window may be hidden behind others");
     }
 }
