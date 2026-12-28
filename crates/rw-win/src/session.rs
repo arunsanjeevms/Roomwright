@@ -34,10 +34,17 @@ use windows::{
     core::{PCWSTR, PWSTR},
 };
 
-use crate::{Doing, WinError, wide};
+use crate::{Doing, WinError, accounts::account_of, wide};
 
 /// The rights of a signed-in user. Only the service may ask for them.
 pub struct UserToken(OwnedHandle);
+
+impl UserToken {
+    /// The number of their account, under which their settings are in the registry.
+    pub fn account(&self) -> Result<String, WinError> {
+        account_of(&self.0).doing("looking up who is signed in")
+    }
+}
 
 /// The session that someone is using right now: the one at the PC itself if
 /// there is one, or else one over Remote Desktop. `None` at the sign-in screen.
