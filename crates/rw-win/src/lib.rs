@@ -7,6 +7,7 @@ pub mod clipboard;
 pub mod closing;
 pub mod desktop;
 pub mod dialogs;
+pub mod files;
 pub mod folders;
 pub mod input;
 pub mod launch;
