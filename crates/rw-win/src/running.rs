@@ -2,16 +2,17 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
+    ffi::OsStr,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
-    path::{Path, PathBuf},
+    path::Path,
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use rw_proto::RunningProgram;
 use windows::{
     Win32::{
-        Foundation::{E_ACCESSDENIED, HANDLE, HWND, LPARAM, WPARAM},
+        Foundation::{E_ACCESSDENIED, FILETIME, HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WPARAM},
         Graphics::Dwm::{DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DwmGetWindowAttribute},
         System::{
             Diagnostics::ToolHelp::{
@@ -22,10 +23,10 @@ use windows::{
                 GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2,
             },
             RemoteDesktop::ProcessIdToSessionId,
-            SystemInformation::GetSystemWindowsDirectoryW,
             Threading::{
-                GetCurrentProcessId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-                PROCESS_TERMINATE, TerminateProcess,
+                GetCurrentProcessId, GetProcessTimes, OpenProcess,
+                PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+                TerminateProcess, WaitForSingleObject,
             },
         },
         UI::WindowsAndMessaging::{
@@ -38,8 +39,8 @@ use windows::{
 };
 
 use crate::{
-    Doing, WinError,
-    system::{description, inner_process, process_of, process_path},
+    Doing, WinError, folders,
+    system::{description, inner_process, names_in, process_of, process_path},
 };
 
 /// How long programs get to close before the answer goes out. One that asks whether
@@ -89,6 +90,82 @@ pub fn programs() -> Result<Vec<RunningProgram>, WinError> {
         (program.windows.is_empty(), program.name.to_lowercase(), program.file.clone())
     });
     Ok(programs)
+}
+
+/// One copy of a program that has a window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InWindow {
+    pub process: u32,
+    pub started: SystemTime,
+    /// What people call it.
+    pub name: String,
+    /// Its file, such as "notepad.exe".
+    pub file: String,
+    pub path: String,
+    /// The name of the product, as written in the file.
+    pub product: Option<String>,
+}
+
+/// Finds out who has a window. It remembers names, because reading them takes a while.
+#[derive(Default)]
+pub struct WindowWatcher {
+    names: HashMap<String, (Option<String>, Option<String>)>,
+}
+
+impl WindowWatcher {
+    /// Everything with a window in this session that can be looked at.
+    pub fn programs(&mut self) -> Result<Vec<InWindow>, WinError> {
+        let mut seen = BTreeSet::new();
+        let mut found = Vec::new();
+        for Window { process, .. } in windows()? {
+            if !seen.insert(process) {
+                continue;
+            }
+            // One that has just ended is of no interest any more.
+            let Some((path, started)) = process_path(process).zip(start_of(process)) else {
+                continue;
+            };
+            let names = self.names.entry(path.clone()).or_insert_with_key(|path| names_in(path));
+            let (description, product) = names.clone();
+            let part = |part: Option<&OsStr>| part.unwrap_or_default().to_string_lossy().into();
+            let file: String = part(Path::new(&path).file_name());
+            let name = description.unwrap_or_else(|| part(Path::new(&path).file_stem()));
+            found.push(InWindow { process, started, name, file, path, product });
+        }
+        Ok(found)
+    }
+}
+
+/// Asks one copy of a program to end by closing its windows, or ends it at once.
+pub fn end_copy(process: u32, force: bool) -> Result<(), CloseError> {
+    let ended = if force {
+        end(process)
+    } else {
+        let windows = windows()?.into_iter().filter(|window| window.process == process);
+        let asked: Vec<_> = windows.map(|window| window.ask_to_close()).collect();
+        asked.into_iter().collect()
+    };
+    match ended {
+        Err(error) if error.code() == E_ACCESSDENIED => Err(CloseError::Shielded("it".into())),
+        ended => Ok(ended.doing("closing a program")?),
+    }
+}
+
+/// When a program was started.
+fn start_of(process: u32) -> Option<SystemTime> {
+    /// From the start of the year 1601, where Windows begins to count, to that of 1970.
+    const BEFORE_1970: Duration = Duration::from_secs(11_644_473_600);
+    let [mut started, mut ended, mut inside, mut own] = [FILETIME::default(); 4];
+    // SAFETY: the handle is owned right away, and every pointer outlives the call.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).ok()?;
+        let handle = OwnedHandle::from_raw_handle(handle.0);
+        let handle = HANDLE(handle.as_raw_handle());
+        GetProcessTimes(handle, &mut started, &mut ended, &mut inside, &mut own).ok()?;
+    }
+    let steps = u64::from(started.dwHighDateTime) << 32 | u64::from(started.dwLowDateTime);
+    let since_1601 = Duration::from_micros(steps / 10);
+    since_1601.checked_sub(BEFORE_1970).map(|since_1970| SystemTime::UNIX_EPOCH + since_1970)
 }
 
 /// Closes every copy of a program in this session, such as "notepad.exe", and waits
@@ -147,7 +224,7 @@ impl Group {
     fn is_essential(&self) -> bool {
         let own = std::env::current_exe().ok().and_then(|own| Some(own.parent()?.to_owned()));
         own.is_some_and(|folder| is_inside(&self.path, &folder))
-            || self.windows.is_empty() && is_inside(&self.path, &windows_folder())
+            || self.windows.is_empty() && is_inside(&self.path, &folders::windows())
     }
 
     /// How many copies are still there. A program may close its window and go on
@@ -230,20 +307,26 @@ pub(crate) fn processes() -> Result<Vec<(u32, String)>, WinError> {
 pub(crate) fn end(process: u32) -> windows::core::Result<()> {
     // SAFETY: the handle is owned right away.
     unsafe {
-        let handle = match OpenProcess(PROCESS_TERMINATE, false, process) {
+        let handle = match OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, process) {
             Err(error) if error.code() != E_ACCESSDENIED => return Ok(()),
             opened => OwnedHandle::from_raw_handle(opened?.0),
         };
-        TerminateProcess(HANDLE(handle.as_raw_handle()), 1)
+        let handle = HANDLE(handle.as_raw_handle());
+        // As long as others still ask about one that has gone, Windows refuses to end
+        // it again.
+        if WaitForSingleObject(handle, 0) == WAIT_OBJECT_0 {
+            return Ok(());
+        }
+        TerminateProcess(handle, 1)
     }
 }
 
 /// A window that people would call one: Alt+Tab offers it.
-struct Window {
-    handle: HWND,
+pub(crate) struct Window {
+    pub(crate) handle: HWND,
     /// Whose window it is. For a Store app that isn't the one that Windows says.
-    process: u32,
-    title: String,
+    pub(crate) process: u32,
+    pub(crate) title: String,
 }
 
 impl Window {
@@ -274,7 +357,7 @@ impl Window {
 }
 
 /// All windows of this desktop, the front one first.
-fn windows() -> Result<Vec<Window>, WinError> {
+pub(crate) fn windows() -> Result<Vec<Window>, WinError> {
     unsafe extern "system" fn visit(window: HWND, found: LPARAM) -> BOOL {
         // SAFETY: `found` is the pointer passed to EnumWindows below, which returns
         // before the list goes away.
@@ -337,13 +420,6 @@ fn memory_kb(process: u32) -> u64 {
         }
     };
     bytes as u64 / 1024
-}
-
-fn windows_folder() -> PathBuf {
-    let mut buffer = [0; 260];
-    // SAFETY: Windows knows the length of the buffer.
-    let length = unsafe { GetSystemWindowsDirectoryW(Some(&mut buffer)) } as usize;
-    String::from_utf16_lossy(buffer.get(..length).unwrap_or_default()).into()
 }
 
 /// Windows doesn't tell capital letters apart, so paths can't be compared directly.
@@ -511,6 +587,35 @@ mod tests {
     }
 
     #[test]
+    fn each_copy_is_known_with_its_start_and_can_be_ended() {
+        let before = SystemTime::now() - Duration::from_secs(2);
+        let mut player = Player::start("stubborn");
+        player.running(true);
+        let mut watcher = WindowWatcher::default();
+        let mut find = || {
+            let mut programs = watcher.programs().unwrap().into_iter();
+            programs.find(|program| program.file == player.file)
+        };
+        let program = find().unwrap();
+        assert_eq!(program.process, player.process.id());
+        assert!(program.started > before && program.started <= SystemTime::now());
+        assert!(program.path.ends_with(&program.file) && program.product.is_none());
+        // Without a name of its own, it goes by that of its file.
+        assert_eq!(format!("{}.exe", program.name), program.file);
+        assert_eq!(find().unwrap(), program);
+
+        end_copy(program.process, false).unwrap();
+        thread::sleep(Duration::from_millis(100));
+        assert!(find().is_some(), "it doesn't end when asked");
+        end_copy(program.process, true).unwrap();
+        player.process.wait().unwrap();
+        assert_eq!(find(), None);
+        // One that has gone is no mistake.
+        end_copy(program.process, true).unwrap();
+        end_copy(program.process, false).unwrap();
+    }
+
+    #[test]
     fn roomwright_and_windows_are_left_alone() {
         let own = std::env::current_exe().unwrap();
         let own = own.file_name().unwrap().to_string_lossy();
@@ -531,6 +636,5 @@ mod tests {
         assert!(is_inside(r"c:\WINDOWS\system32\svchost.exe", windows));
         assert!(!is_inside(r"C:\Windows.old\notepad.exe", windows));
         assert!(!is_inside(r"C:\Games\hopper.exe", Path::new("")));
-        assert!(windows_folder().is_dir());
     }
 }
