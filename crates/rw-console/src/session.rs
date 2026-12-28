@@ -352,6 +352,9 @@ pub(crate) async fn serve(
             Ok(ToConsole::Event(StudentEvent::Power(state))) => {
                 shared.emit(ConsoleEvent::Power { pc: key, state });
             }
+            Ok(ToConsole::Event(StudentEvent::Terminal(event))) => {
+                shared.emit(ConsoleEvent::Terminal { pc: key, event });
+            }
             Ok(ToConsole::Hello(_) | ToConsole::Pong(_)) => {}
             Err(error) => tracing::warn!(%error, "ignored a message that could not be read"),
         }

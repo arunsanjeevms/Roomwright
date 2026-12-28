@@ -15,7 +15,7 @@ use rw_link::{Backoff, EnrolmentFile, Identity, LinkError};
 use rw_proto::{
     Answer, Capabilities, Command, HardwareAddress, HelpCommand, Hold, InputEvent, Letter,
     LookCommand, MediaPacket, MessageId, PowerState, PublicKey, Refusal, Reply, Role, RunCommand,
-    ShareCommand, ShareEvent, StreamId, StudentStatus, TalkCommand, WallOptions,
+    ShareCommand, ShareEvent, StreamId, StudentStatus, TalkCommand, TerminalEvent, WallOptions,
 };
 use rw_store::{ActionRecord, ActionWriter, LoggedAction, Outcome, SettingsFile, StoreError};
 use tokio::{
@@ -125,6 +125,12 @@ pub enum ConsoleEvent {
         pc: PublicKey,
         action: &'static str,
         reason: String,
+    },
+    /// A command line that this console has open there wrote something, or ended.
+    /// Whoever takes in what it wrote has to say so with `TerminalCommand::Seen`.
+    Terminal {
+        pc: PublicKey,
+        event: TerminalEvent,
     },
     /// A countdown started on this PC, was called off, or came to nothing.
     Power {
