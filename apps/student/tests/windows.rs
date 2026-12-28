@@ -8,13 +8,16 @@ use std::{
 
 use i_slint_backend_testing::ElementHandle;
 use roomwright_student::{
-    Placement, SceneInbox, StudentWindows,
-    ui::{BannerKind, BannerWindow, EyesUpWindow},
+    SceneInbox, StudentWindows, Surroundings, View,
+    ui::{BannerKind, BannerWindow, EyesUpWindow, LetterWindow, ShareWindow},
 };
-use rw_proto::{Answer, Letter, LetterKind, MessageId};
-use rw_student::{EyesUp, Received, Scene, StudentAction};
+use rw_proto::{
+    Answer, InputEvent, Letter, LetterKind, MessageId, PointerButton, ScreenState, ShareOptions,
+    StreamId,
+};
+use rw_student::{EyesUp, Received, Scene, SharedScreen, StudentAction};
 use rw_ui::offscreen::Stage;
-use slint::{ComponentHandle, Model};
+use slint::{ComponentHandle, Model, Rgba8Pixel, SharedPixelBuffer, platform::Key};
 
 /// Monitors that nobody can see, and what was placed on them.
 struct NoScreen {
@@ -22,7 +25,7 @@ struct NoScreen {
     placed: Rc<RefCell<Vec<String>>>,
 }
 
-impl Placement for NoScreen {
+impl Surroundings for NoScreen {
     fn monitors(&self) -> usize {
         self.monitors.get()
     }
@@ -33,6 +36,29 @@ impl Placement for NoScreen {
 
     fn cover(&self, _window: &EyesUpWindow, monitor: usize) {
         self.placed.borrow_mut().push(format!("cover {monitor}"));
+    }
+
+    fn place_shared(&self, window: &ShareWindow) {
+        let place = if window.get_covering() { "covers" } else { "beside" };
+        self.placed.borrow_mut().push(format!("shared {place}"));
+    }
+
+    fn raise_shared(&self, _window: &ShareWindow) -> bool {
+        self.placed.borrow_mut().push("shared raised".into());
+        true
+    }
+
+    fn raise_letter(&self, _window: &LetterWindow) {
+        self.placed.borrow_mut().push("letter raised".into());
+    }
+
+    fn save_picture(
+        &self,
+        name: &str,
+        picture: &SharedPixelBuffer<Rgba8Pixel>,
+    ) -> Result<String, String> {
+        self.placed.borrow_mut().push(format!("saved {name} {}", picture.width()));
+        Ok("Pictures".into())
     }
 }
 
@@ -51,7 +77,7 @@ impl Pupil {
         let inbox = SceneInbox::new(|| ());
         let done = Rc::<RefCell<Vec<StudentAction>>>::default();
         let act = Rc::clone(&done);
-        let act = Box::new(move |action| act.borrow_mut().push(action));
+        let act = Rc::new(move |action| act.borrow_mut().push(action));
         let monitors = Rc::new(Cell::new(2));
         let placed = Rc::<RefCell<Vec<String>>>::default();
         let screen =
@@ -68,6 +94,18 @@ impl Pupil {
         self.stage.wait(Duration::from_millis(50));
     }
 
+    /// A picture of a shared screen arrives.
+    fn gets(&self, stream: u32, width: u32) {
+        let picture = View::Picture(SharedPixelBuffer::new(width, width / 2));
+        self.inbox.put_view(StreamId(stream), picture);
+        self.windows.update();
+    }
+
+    /// What was placed since the last time.
+    fn placed(&self) -> Vec<String> {
+        self.placed.take()
+    }
+
     fn click<W: ComponentHandle>(&self, window: &W, name: &str) {
         window.window().take_snapshot().unwrap();
         let found = ElementHandle::find_by_accessible_label(window, name).last();
@@ -81,6 +119,20 @@ fn letter(id: u64, kind: LetterKind) -> Received {
     let can_close = !matches!(kind, LetterKind::Message { keep_open: true, .. });
     let letter = Letter { id: MessageId(id), text: "What makes clouds?".into(), kind };
     Received { from: "Ms Okonkwo".into(), letter, can_close }
+}
+
+/// A teacher's screen in a window that the student can close.
+fn shared() -> SharedScreen {
+    let options = ShareOptions {
+        stream: StreamId(1000),
+        whose: None,
+        full_screen: false,
+        can_close: true,
+        can_save: true,
+        lock_input: false,
+        can_control: false,
+    };
+    SharedScreen { from: "Ms Okonkwo".into(), options }
 }
 
 fn question(several: bool, own_words: bool) -> LetterKind {
@@ -245,12 +297,174 @@ fn the_banner_stays_above_the_covers() {
         scene.eyes_up = Some(EyesUp { from: "Ms Okonkwo".into(), text: String::new() });
         scene.watching.control = Some("Ms Okonkwo".into());
     });
-    assert_eq!(*pupil.placed.borrow(), ["cover 0", "cover 1", "banner"]);
-    pupil.placed.borrow_mut().clear();
+    assert_eq!(pupil.placed(), ["cover 0", "cover 1", "banner"]);
     pupil.windows.keep_in_place();
-    assert_eq!(*pupil.placed.borrow(), ["cover 0", "cover 1", "banner"]);
+    assert_eq!(pupil.placed(), ["cover 0", "cover 1", "banner"]);
     pupil.sees(|_| ());
-    pupil.placed.borrow_mut().clear();
+    pupil.placed();
     pupil.windows.keep_in_place();
-    assert!(pupil.placed.borrow().is_empty());
+    assert!(pupil.placed().is_empty());
+}
+
+#[test]
+fn a_shared_screen_shows_whose_it_is_and_the_newest_picture() {
+    let pupil = Pupil::new();
+    let window = pupil.windows.shared();
+    let width = || window.get_picture().size().width;
+    pupil.sees(|scene| scene.shared = Some(shared()));
+    assert!(window.window().is_visible());
+    assert_eq!(window.get_caption(), "Ms Okonkwo is showing their screen");
+    pupil.gets(1000, 640);
+    assert_eq!(width(), 640);
+    pupil.gets(999, 320);
+    assert_eq!(width(), 640, "this one belongs to a share that is over");
+
+    pupil.inbox.put_view(StreamId(1000), View::Paused(ScreenState::NoUser));
+    pupil.windows.update();
+    assert_eq!(window.get_pause(), "Nobody is signed in on that PC right now.");
+    pupil.gets(1000, 800);
+    assert!(window.get_pause().is_empty());
+
+    // Another screen doesn't begin with the last one's picture.
+    pupil.sees(|scene| {
+        let mut other = shared();
+        other.options.stream = StreamId(1001);
+        other.options.whose = Some("Amira Khan".into());
+        scene.shared = Some(other);
+    });
+    assert_eq!(window.get_caption(), "Ms Okonkwo is showing Amira Khan's screen");
+    assert_eq!(width(), 0);
+    pupil.sees(|_| ());
+    assert!(!window.window().is_visible());
+}
+
+#[test]
+fn a_shared_screen_is_closed_only_with_permission() {
+    let pupil = Pupil::new();
+    let window = pupil.windows.shared();
+    let close = || window.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+    pupil.sees(|scene| scene.shared = Some(shared()));
+    pupil.stage.show(window, 960.0, 640.0, 1.0).unwrap();
+    pupil.gets(1000, 640);
+    // The button, the one in the title bar and the Escape key.
+    pupil.click(window, "Close");
+    close();
+    pupil.click(window, "Actual size");
+    pupil.stage.on(window).key(Key::Escape);
+    assert_eq!(pupil.done.take(), [const { StudentAction::CloseShared }; 3]);
+
+    pupil.sees(|scene| {
+        let mut stays = shared();
+        stays.options.can_close = false;
+        scene.shared = Some(stays);
+    });
+    window.window().take_snapshot().unwrap();
+    assert!(ElementHandle::find_by_accessible_label(window, "Close").next().is_none());
+    close();
+    pupil.stage.on(window).key(Key::Escape);
+    assert!(pupil.done.borrow().is_empty() && window.window().is_visible());
+}
+
+#[test]
+fn whoever_has_the_turn_works_on_the_shared_screen() {
+    let pupil = Pupil::new();
+    let window = pupil.windows.shared();
+    let turn = |can_control| {
+        pupil.sees(|scene| {
+            let mut screen = shared();
+            screen.options.can_control = can_control;
+            scene.shared = Some(screen);
+        });
+    };
+    turn(false);
+    pupil.stage.show(window, 960.0, 640.0, 1.0).unwrap();
+    pupil.gets(1000, 640);
+    pupil.click(window, "The shared screen");
+    pupil.stage.on(window).type_text("no");
+    assert!(pupil.done.borrow().is_empty());
+
+    turn(true);
+    pupil.click(window, "The shared screen");
+    pupil.stage.on(window).type_text("y");
+    pupil.stage.on(window).key(Key::Escape);
+    let done = pupil.done.take();
+    let used: Vec<&InputEvent> = done
+        .iter()
+        .map(|action| match action {
+            StudentAction::UseShared(event) => event,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    let middle = |place: u16| (32_000..33_600).contains(&place);
+    assert!(
+        matches!(
+            used[..],
+            [
+                InputEvent::Move { .. },
+                InputEvent::Button { button: PointerButton::Left, down: true, x, y },
+                InputEvent::Button { button: PointerButton::Left, down: false, .. },
+                InputEvent::Text('y'),
+                InputEvent::Key { key: 0x1B, down: true },
+                InputEvent::Key { key: 0x1B, down: false },
+            ] if middle(*x) && middle(*y)
+        ),
+        "{used:?}"
+    );
+}
+
+#[test]
+fn a_picture_of_the_shared_screen_can_be_kept() {
+    let pupil = Pupil::new();
+    let window = pupil.windows.shared();
+    pupil.sees(|scene| scene.shared = Some(shared()));
+    pupil.stage.show(window, 960.0, 640.0, 1.0).unwrap();
+    pupil.click(window, "Save a picture");
+    pupil.placed();
+    pupil.gets(1000, 640);
+    pupil.click(window, "Save a picture");
+    assert_eq!(pupil.placed(), ["saved Ms Okonkwo's screen 640"]);
+    assert_eq!(window.get_toast(), "Saved in Pictures");
+    pupil.stage.wait(Duration::from_secs(6));
+    assert!(window.get_toast().is_empty());
+
+    pupil.sees(|scene| {
+        let mut private = shared();
+        private.options.can_save = false;
+        scene.shared = Some(private);
+    });
+    window.window().take_snapshot().unwrap();
+    assert!(ElementHandle::find_by_accessible_label(window, "Save a picture").next().is_none());
+}
+
+#[test]
+fn a_shared_screen_stays_behind_messages_and_covers() {
+    let pupil = Pupil::new();
+    let whole = |can_close| {
+        let mut screen = shared();
+        screen.options.full_screen = true;
+        screen.options.can_close = can_close;
+        Some(screen)
+    };
+    let message = LetterKind::Message { keep_open: false, lock_input: false };
+    let interrupted = |scene: &mut Scene, can_close| {
+        scene.shared = whole(can_close);
+        scene.letters = vec![letter(4, message.clone())];
+        scene.eyes_up = Some(EyesUp { from: "Ms Okonkwo".into(), text: String::new() });
+        scene.watching.close_up = vec!["Ms Okonkwo".into()];
+    };
+    pupil.monitors.set(1);
+    pupil.sees(|scene| interrupted(scene, false));
+    let order = ["shared covers", "shared raised", "letter raised", "cover 0", "banner"];
+    // Once before it opens, so that it does so in the right place.
+    assert_eq!(pupil.placed(), [&["shared covers"], &order[..]].concat());
+    pupil.windows.keep_in_place();
+    assert_eq!(pupil.placed(), order);
+
+    // One that can be closed may be covered by whatever the student clicks on.
+    pupil.sees(|scene| interrupted(scene, true));
+    pupil.placed();
+    pupil.windows.keep_in_place();
+    assert_eq!(pupil.placed(), ["cover 0", "banner"]);
+    pupil.sees(|scene| scene.shared = Some(shared()));
+    assert_eq!(pupil.placed(), ["shared beside", "shared raised"]);
 }
