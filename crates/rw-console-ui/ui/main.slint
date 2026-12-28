@@ -55,6 +55,8 @@ export component MainWindow inherits Window {
     in property <string> pace;
     in property <string> connected;
     in property <bool> practice;
+    // The chosen PC lets this console type commands.
+    in property <bool> can-command;
 
     // What the teacher is doing
     in-out property <bool> grid;
@@ -200,6 +202,7 @@ export component MainWindow inherits Window {
     callback quit-anyway;
     callback look;
     callback take-control;
+    callback command-line;
     callback save-picture;
     callback refresh;
     callback pause-changed(paused: bool);
@@ -307,6 +310,7 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Open a website or program…"); enabled: root.anyone; shortcut: @keys(Control + O); activated => { root.open(SheetKind.open); } }
             MenuItem { title: @tr("Programs…"); enabled: root.anyone; shortcut: @keys(Control + T); activated => { root.open(SheetKind.programs); } }
             MenuItem { title: @tr("Show the desktop"); enabled: root.anyone; activated => { root.show-desktop(); } }
+            MenuItem { title: @tr("Command line"); enabled: root.free && root.can-command; shortcut: @keys(Control + Shift + T); activated => { root.command-line(); } }
             MenuSeparator { }
             MenuItem { title: @tr("Hand out files…"); enabled: root.anyone; shortcut: @keys(Control + Shift + O); activated => { root.open(SheetKind.hand-out); } }
             MenuItem { title: @tr("Collect files…"); enabled: root.anyone; shortcut: @keys(Control + Shift + S); activated => { root.open(SheetKind.collect); } }
@@ -515,6 +519,7 @@ export component MainWindow inherits Window {
                             enabled: root.selection.online > 0;
                             MenuItem { title: @tr("Open a website or program…"); activated => { root.open(SheetKind.open); } }
                             MenuItem { title: @tr("Programs…"); activated => { root.open(SheetKind.programs); } }
+                            if root.can-command: MenuItem { title: @tr("Command line"); activated => { root.command-line(); } }
                             MenuSeparator { }
                             MenuItem { title: @tr("Hand out files…"); activated => { root.open(SheetKind.hand-out); } }
                             MenuItem { title: @tr("Collect files…"); activated => { root.open(SheetKind.collect); } }
@@ -614,7 +619,9 @@ export component MainWindow inherits Window {
                 lower-hands => { root.lower-hands(); board.focus(); }
                 open-sent(id) => { root.open-sent(id); }
                 look => { root.look(); }
+                can-command: root.can-command;
                 take-control => { root.take-control(); }
+                command-line => { root.command-line(); }
                 save-picture => { root.save-picture(); }
                 rename => { root.open(SheetKind.rename); }
                 regroup => { root.open(SheetKind.regroup); }
