@@ -53,9 +53,10 @@ pub(crate) async fn serve(
     hello.enrolment_proof =
         console.token.as_ref().map(|t| t.prove(secured.binding(), &shared.identity.public()));
     hello.cards = shared.caretaker.cards().await;
+    hello.role = Some(console.role);
 
     let (sender, mut receiver) = rw_link::start(secured, LinkOptions::default());
-    if send(&sender, &ToConsole::Hello(hello)).await.is_err() {
+    if send(&sender, Channel::Control, &ToConsole::Hello(hello)).await.is_err() {
         return sender.closed().await;
     }
     let first = timeout(HELLO_LIMIT, receiver.recv()).await.ok().flatten();
@@ -88,18 +89,19 @@ pub(crate) async fn serve(
     loop {
         tokio::select! {
             message = receiver.recv() => match message {
-                Some((_, bytes)) => {
-                    receive(&shared, session, &viewer, &sender, &bytes, &mut filter).await;
+                Some((channel, bytes)) => {
+                    let message = (channel, &*bytes);
+                    receive(&shared, session, &viewer, &sender, message, &mut filter).await;
                 }
                 None => break,
             },
             Ok(()) = status.changed() => {
                 let event = StudentEvent::Status(status.borrow_and_update().clone());
-                let _ = send(&sender, &ToConsole::Event(event)).await;
+                let _ = send(&sender, Channel::Control, &ToConsole::Event(event)).await;
             }
             Ok(()) = departure.changed() => {
                 let event = StudentEvent::Power(departure.borrow_and_update().state());
-                let _ = send(&sender, &ToConsole::Event(event)).await;
+                let _ = send(&sender, Channel::Control, &ToConsole::Event(event)).await;
             }
         }
     }
@@ -115,12 +117,12 @@ async fn receive(
     session: SessionId,
     viewer: &Viewer,
     sender: &LinkSender,
-    bytes: &[u8],
+    (channel, bytes): (Channel, &[u8]),
     filter: &mut LogFilter,
 ) {
     match decode(bytes) {
         Ok(ToStudent::Ping(number)) => {
-            let _ = send(sender, &ToConsole::Pong(number)).await;
+            let _ = send(sender, channel, &ToConsole::Pong(number)).await;
         }
         Ok(ToStudent::Request { id, command }) => {
             // Commands start in the order they came, or a "stop" could overtake
@@ -130,7 +132,7 @@ async fn receive(
             let (shared, viewer, sender) = (Arc::clone(shared), viewer.clone(), sender.clone());
             tokio::spawn(async move {
                 let result = started.finish(&shared, &viewer).await;
-                let _ = send(&sender, &ToConsole::Reply { id, result }).await;
+                let _ = send(&sender, channel, &ToConsole::Reply { id, result }).await;
             });
         }
         // The desk ignores this unless the console was given control.
@@ -144,8 +146,8 @@ async fn receive(
 
 /// A command the desk is working on, or that was refused right away.
 struct Started {
-    /// What to log it as, if at all.
-    action: Option<&'static str>,
+    /// What to log it as, and what it's about.
+    log: Option<(&'static str, String)>,
     result: Result<Running, Refusal>,
 }
 
@@ -157,24 +159,25 @@ async fn start(
     filter: &mut LogFilter,
 ) -> Started {
     let Ok(command) = command.open() else {
-        return Started { action: None, result: Err(Refusal::Unsupported) };
+        return Started { log: None, result: Err(Refusal::Unsupported) };
     };
-    let action = filter.wants(&command, Instant::now()).then(|| command.audit_name());
+    let wanted = filter.wants(&command, Instant::now());
+    let log = wanted.then(|| (command.audit_name(), command.audit_detail()));
     let needed = command.required_role();
     let for_all = match command {
         _ if !viewer.role.allows(needed) => {
-            return Started { action, result: Err(Refusal::NeedsRole(needed)) };
+            return Started { log, result: Err(Refusal::NeedsRole(needed)) };
         }
         // These are about the PC and not about whoever sits there.
         Command::Run(RunCommand::Power(power)) => Some(power),
         Command::Run(RunCommand::StayOn) => None,
         command => {
             let result = shared.desk.start_command(session, command).await;
-            return Started { action, result };
+            return Started { log, result };
         }
     };
     let result = shared.caretaker.start_command(session, viewer.name.clone(), for_all).await;
-    Started { action, result }
+    Started { log, result }
 }
 
 impl Started {
@@ -183,12 +186,12 @@ impl Started {
             Ok(running) => running.finish().await,
             Err(refusal) => Err(refusal),
         };
-        if let Some(action) = self.action {
+        if let Some((action, detail)) = self.log {
             shared.record(ActionRecord {
                 actor: viewer.name.clone(),
                 target: shared.name.clone(),
                 action: action.to_owned(),
-                detail: String::new(),
+                detail,
                 outcome: match &result {
                     Ok(_) => Outcome::Done,
                     Err(refusal) => Outcome::Refused(refusal.to_string()),
@@ -199,9 +202,14 @@ impl Started {
     }
 }
 
-async fn send(sender: &LinkSender, message: &ToConsole) -> Result<(), rw_link::SendError> {
+/// An answer takes the way that its question came, so files never hold up the rest.
+async fn send(
+    sender: &LinkSender,
+    channel: Channel,
+    message: &ToConsole,
+) -> Result<(), rw_link::SendError> {
     match encode(message) {
-        Ok(bytes) => sender.send(Channel::Control, bytes).await,
+        Ok(bytes) => sender.send(channel, bytes).await,
         Err(error) => {
             tracing::error!(%error, "a message could not be encoded");
             Ok(())
