@@ -6,6 +6,7 @@ import { Icons } from "@rw/icons.slint";
 import { Words, Fine, Heading, Glyph, Rule, ActionRow, IconButton, ProgressBar } from "@rw/controls.slint";
 import { AudienceView, NeedView, SelectionView, States } from "types.slint";
 import { SentView } from "talk.slint";
+import { ShareView } from "share.slint";
 
 component NeedRow {
     in property <NeedView> need;
@@ -116,6 +117,7 @@ component Divider {
 export component SidePanel inherits Rectangle {
     in property <SelectionView> selection;
     in property <AudienceView> audience;
+    in property <ShareView> share;
     in property <[NeedView]> needs;
     in property <[SentView]> sent;
     in property <string> class-title;
@@ -126,6 +128,10 @@ export component SidePanel inherits Rectangle {
     callback toggle-lock;
     callback write;
     callback ask;
+    callback show-or-stop;
+    callback share-theirs;
+    callback share-here;
+    callback let-use(on: bool);
     callback lower-hands;
     callback open-sent(id: string);
     callback look;
@@ -237,6 +243,15 @@ export component SidePanel inherits Rectangle {
                         text: @tr("Ask a question…");
                         enabled: root.reachable;
                         clicked => { root.ask(); }
+                    }
+
+                    ActionRow {
+                        icon: Icons.share;
+                        tint: root.share.on ? Theme.orange : Theme.blue;
+                        text: root.share.on ? @tr("Stop showing the screen") : @tr("Show my screen…");
+                        active: root.share.on;
+                        enabled: root.share.on || root.reachable;
+                        clicked => { root.show-or-stop(); }
                     }
 
                     if root.audience.hands > 0: ActionRow {
