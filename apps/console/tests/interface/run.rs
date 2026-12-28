@@ -153,6 +153,35 @@ fn programs_are_listed_and_closed() {
 }
 
 #[test]
+fn everyone_looks_at_the_desktop_or_the_screensaver() {
+    let (teacher, students) = Teacher::with_class(2);
+    // Menus belong to Windows, so this is what their entries call.
+    let window = teacher.app.window();
+    let last = |command: RunCommand| {
+        move |students: &[Student]| students.iter().all(|one| one.pc.ran().last() == Some(&command))
+    };
+    window.invoke_show_desktop();
+    let is_done = last(RunCommand::ShowDesktop);
+    teacher.until("the desktop shows", || is_done(&students));
+    let toast = "Minimised the windows of everyone (2)";
+    teacher.until("the teacher knows", || teacher.toast() == toast);
+    let news = News { from: "Ms Okonkwo".into(), deed: Deed::ShowedDesktop };
+    teacher
+        .until("the students know", || students.iter().all(|one| one.pc.news() == [news.clone()]));
+
+    for (on, toast) in [
+        (true, "Started the screensaver of everyone (2)"),
+        (false, "Ended the screensaver of everyone (2)"),
+    ] {
+        window.invoke_screensaver(on);
+        let is_done = last(RunCommand::Screensaver(on));
+        teacher.until("the screensaver is there or gone", || is_done(&students));
+        teacher.until("the teacher knows", || teacher.toast() == toast);
+    }
+    teacher.close();
+}
+
+#[test]
 fn the_sound_is_limited_until_the_teacher_lets_go() {
     let (teacher, students) = Teacher::with_class(2);
     let loudest = |limits: [Option<u8>; 2]| students.iter().map(|one| one.pc.loudest()).eq(limits);
