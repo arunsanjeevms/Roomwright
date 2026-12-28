@@ -372,7 +372,12 @@ impl Student {
     fn show(&mut self, scene: Scene) {
         self.inbox.put(scene.clone());
         self.windows.update();
+        let had_to_wait = self.has_to_wait();
         self.scene = scene;
+        if self.has_to_wait() && !had_to_wait {
+            // Before anyone else gets to use the keyboard.
+            self.finish_the_word();
+        }
         // Something may have appeared or gone, which no single window notices.
         self.number += 1;
         if self.scene.letters.is_empty() {
@@ -416,6 +421,16 @@ impl Student {
             let pause = self.work_a_little();
             self.next = now + pause;
         }
+    }
+
+    /// Something is in the way, or someone else is using this PC.
+    fn has_to_wait(&self) -> bool {
+        let shared = self.scene.shared.as_ref();
+        self.scene.locked_by.is_some()
+            || self.scene.eyes_up.is_some()
+            || self.scene.watching.control.is_some()
+            || shared.is_some_and(|shared| shared.options.full_screen)
+            || !self.scene.letters.is_empty()
     }
 
     /// Small steps towards where the page or the curve should be.
@@ -1041,6 +1056,32 @@ mod tests {
         send(Job::Press(0, control, u16::from(b'X')));
         eventually("the new text is", || pc.clipboard().unwrap() == "Well done! Go on.");
         assert!(screens.picture(0).unwrap() != before);
+    }
+
+    #[test]
+    fn a_student_who_is_helped_writes_nothing_more() {
+        // Some are in the middle of a word, and some between two.
+        let work = |done| Work { done, ..working(Program::Writer) };
+        let class: Vec<Work> = (0..12).map(|index| work(0.4 + 0.01 * index as f32)).collect();
+        let seats = 0..class.len();
+        let screens = Screens::start(class, 1).unwrap();
+        let send = |job| screens.jobs.send(job).unwrap();
+        let control = Modifiers { control: true, ..Modifiers::default() };
+        let cut_everything = |seat| {
+            send(Job::Press(seat, control, u16::from(b'A')));
+            send(Job::Press(seat, control, u16::from(b'X')));
+        };
+        for seat in seats.clone() {
+            send(Job::Show(seat, Box::new(helped())));
+            cut_everything(seat);
+            "Rain".chars().for_each(|letter| send(Job::Input(seat, InputEvent::Text(letter))));
+        }
+        thread::sleep(TICK * 4);
+        for seat in seats {
+            cut_everything(seat);
+            screens.picture(seat).unwrap();
+            assert_eq!(*lock(&screens.facts[seat].copied), "Rain", "{seat}");
+        }
     }
 
     #[test]
