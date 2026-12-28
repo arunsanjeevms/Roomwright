@@ -1,25 +1,10 @@
 // One student's screen, large, and helping with their mouse and keyboard.
 
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
-import { Words, Fine, Heading, Glyph, Rule, IconButton, PushButton, Tone, Segmented, Select } from "@rw/controls.slint";
+import { Words, Fine, Heading, Glyph, Rule, IconButton, PushButton, Tone, Segmented, Select, Toast } from "@rw/controls.slint";
+import { ScreenView } from "@rw/screen.slint";
 import { DeskState, States } from "types.slint";
-
-// Lies over the picture. What the pointer does here happens on the student's PC.
-component Hands inherits TouchArea {
-    in property <bool> helping;
-    callback pointer(kind: PointerEventKind, button: PointerEventButton, x: float, y: float);
-    callback wheel(dx: float, dy: float);
-    enabled: root.helping;
-    pointer-event(event) => {
-        root.pointer(event.kind, event.button, self.mouse-x / self.width, self.mouse-y / self.height);
-    }
-    scroll-event(event) => {
-        root.wheel(event.delta-x / 1px, event.delta-y / 1px);
-        return accept;
-    }
-}
 
 export component LookWindow inherits Window {
     in property <string> student;
@@ -169,50 +154,19 @@ export component LookWindow inherits Window {
                 }
             }
 
-            stage := Rectangle {
+            Rectangle {
                 vertical-stretch: 1;
                 clip: true;
 
-                // The largest size at which the whole picture fits.
-                property <float> fit: min(
-                    (self.width - 24px) / 1px / max(1, root.picture.width),
-                    (self.height - 24px) / 1px / max(1, root.picture.height));
-
-                if root.has-picture && !root.actual-size: Image {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    width: root.picture.width * stage.fit * 1px;
-                    height: root.picture.height * stage.fit * 1px;
-                    source: root.picture;
-                    image-fit: fill;
-                    accessible-role: image;
-                    accessible-label: @tr("The student's screen");
-                    Hands {
-                        helping: root.helping;
-                        pointer(kind, button, x, y) => { keys.focus(); root.pointer(kind, button, x, y); }
-                        wheel(dx, dy) => { root.wheel(dx, dy); }
-                    }
-                }
-
-                if root.has-picture && root.actual-size: ScrollView {
+                if root.has-picture: ScreenView {
                     width: 100%;
                     height: 100%;
-                    content-width: max(self.visible-width, shot.width);
-                    content-height: max(self.visible-height, shot.height);
-                    shot := Image {
-                        source: root.picture;
-                        accessible-role: image;
-                        accessible-label: @tr("The student's screen");
-                        // One picture dot per screen dot, whatever the scaling.
-                        width: self.source.width * 1phx;
-                        height: self.source.height * 1phx;
-                        image-rendering: pixelated;
-                        Hands {
-                            helping: root.helping;
-                            pointer(kind, button, x, y) => { keys.focus(); root.pointer(kind, button, x, y); }
-                            wheel(dx, dy) => { root.wheel(dx, dy); }
-                        }
-                    }
+                    picture: root.picture;
+                    label: @tr("The student's screen");
+                    actual-size: root.actual-size;
+                    helping: root.helping;
+                    pointer(kind, button, x, y) => { keys.focus(); root.pointer(kind, button, x, y); }
+                    wheel(dx, dy) => { root.wheel(dx, dy); }
                 }
 
                 if !root.has-picture: VerticalLayout {
@@ -225,17 +179,10 @@ export component LookWindow inherits Window {
                     Heading { horizontal-alignment: center; text: States.label(root.state); }
                 }
 
-                if root.toast != "": Rectangle {
+                if root.toast != "": Toast {
                     y: parent.height - self.height - 16px;
                     width: min(parent.width - 80px, self.preferred-width);
-                    height: 38px;
-                    border-radius: 19px;
-                    background: Theme.ink;
-                    HorizontalLayout {
-                        padding-left: 18px;
-                        padding-right: 18px;
-                        Words { text: root.toast; color: Theme.panel; overflow: elide; accessible-role: AccessibleRole.text; }
-                    }
+                    text: root.toast;
                 }
             }
 
