@@ -45,8 +45,7 @@ async fn a_countdown_is_seen_on_both_sides_and_can_be_called_off() {
     // Another one takes its place, and after a dropout the console learns of it.
     teacher.handle.request(&key, after(40, PowerAction::Restart)).await.unwrap();
     assert_eq!(student.pc.scene().leaving.unwrap().action, PowerAction::Restart);
-    teacher.handle.reconnect();
-    teacher.wait_for_link(key, LinkState::Offline).await;
+    teacher.reconnect(key).await;
     teacher.wait_for("the countdown again", is_power(key, is_leaving)).await;
 
     teacher.handle.request(&key, Command::Run(RunCommand::StayOn)).await.unwrap();

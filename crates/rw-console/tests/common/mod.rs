@@ -67,15 +67,18 @@ impl Teacher {
         what: &str,
         check: impl Fn(&ConsoleEvent) -> bool,
     ) -> ConsoleEvent {
+        let mut others = Vec::new();
         let search = async {
             loop {
                 let event = self.events.recv().await.expect("the console stopped");
                 if check(&event) {
                     return event;
                 }
+                others.push(event);
             }
         };
-        timeout(PATIENCE, search).await.unwrap_or_else(|_| panic!("gave up waiting for {what}"))
+        let found = timeout(PATIENCE, search).await;
+        found.unwrap_or_else(|_| panic!("gave up waiting for {what}, but there was {others:#?}"))
     }
 
     pub async fn wait_for_link(&mut self, pc: PublicKey, wanted: LinkState) {
@@ -84,6 +87,14 @@ impl Teacher {
                 if *whose == pc && *state == wanted)
         };
         self.wait_for(&format!("{wanted:?}"), is_it).await;
+    }
+
+    /// Breaks every connection, and waits until this PC has a new one. That one may be
+    /// there before the old one has ended, so there isn't always news about the end.
+    pub async fn reconnect(&mut self, pc: PublicKey) {
+        while self.events.try_recv().is_ok() {}
+        self.handle.reconnect();
+        self.wait_for_link(pc, LinkState::Online).await;
     }
 
     pub async fn next_picture(&mut self, stream: StreamId) -> (PublicKey, MediaPacket) {

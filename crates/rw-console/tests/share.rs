@@ -155,9 +155,7 @@ async fn a_student_may_close_it_only_if_the_teacher_says_so() {
     assert_eq!(student.pc.scene().shared, None);
 
     // It stays closed after a dropout, until the teacher shows it again.
-    teacher.handle.reconnect();
-    teacher.wait_for_link(pc, LinkState::Offline).await;
-    teacher.wait_for_link(pc, LinkState::Online).await;
+    teacher.reconnect(pc).await;
     student.sees("the console is back", |w| w.connected.len() == 1).await;
     assert_eq!(student.pc.scene().shared, None);
     teacher.handle.share_with(&pc);
