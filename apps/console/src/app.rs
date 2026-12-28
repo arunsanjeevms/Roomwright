@@ -1260,6 +1260,9 @@ fn action_in_words(name: &str) -> &str {
         "talk.question" => "Asked a question",
         "talk.withdraw" => "Took a message or question away",
         "talk.lower-hand" => "Took the hand down",
+        "share.show" => "Showed a screen here",
+        "share.stop" => "Stopped showing a screen",
+        "share.student-screen" => "Showed this screen to the class",
         other => other,
     }
 }
