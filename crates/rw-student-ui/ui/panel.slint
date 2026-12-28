@@ -1,4 +1,5 @@
-// Opens from the tray icon: who can see this PC, and the hand-up button.
+// Opens from the tray icon: who can see this PC, what was done here, and the
+// hand-up button.
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "@rw/theme.slint";
@@ -12,8 +13,15 @@ export struct ViewerRow {
     active: bool,
 }
 
+// Something that a teacher did here a while ago.
+export struct LatelyRow { time: string, text: string }
+
 export component PanelWindow inherits Window {
     in property <[ViewerRow]> viewers;
+    // What applies to this PC for now, such as a limit for the sound.
+    in property <[string]> limits;
+    // The newest one first.
+    in property <[LatelyRow]> lately;
     in property <string> pc-name;
     in property <bool> hand-up;
     in property <string> version;
@@ -33,21 +41,28 @@ export component PanelWindow inherits Window {
         VerticalLayout {
             vertical-stretch: 1;
             padding: 20px;
+            // The list goes up to the edge, so that its scroll bar runs in the
+            // margin and not over the cards.
+            padding-right: 0px;
             padding-bottom: 14px;
             spacing: 12px;
 
             Heading { text: @tr("Who can see this PC"); }
 
-            if root.viewers.length == 0: Words {
-                text: @tr("Nobody right now. When a teacher connects, you will see their name here.");
-                wrap: word-wrap;
-                color: Theme.soft;
+            if root.viewers.length == 0: HorizontalLayout {
+                padding-right: 20px;
+                Words {
+                    text: @tr("Nobody right now. When a teacher connects, you will see their name here.");
+                    wrap: word-wrap;
+                    color: Theme.soft;
+                }
             }
 
             ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
                     alignment: start;
+                    padding-right: 20px;
                     spacing: 8px;
 
                     for viewer in root.viewers: Rectangle {
@@ -74,14 +89,46 @@ export component PanelWindow inherits Window {
                             }
                         }
                     }
+
+                    for limit in root.limits: Rectangle {
+                        border-radius: Theme.corner;
+                        background: Theme.orange-wash;
+                        accessible-role: list-item;
+                        accessible-label: limit;
+                        HorizontalLayout {
+                            padding: 10px;
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 12px;
+                            cross-axis-alignment: center;
+                            Glyph { source: Icons.sound; colorize: Theme.orange; }
+                            Words { horizontal-stretch: 1; text: limit; wrap: word-wrap; }
+                        }
+                    }
+
+                    if root.lately.length > 0: VerticalLayout {
+                        padding-top: 8px;
+                        spacing: 6px;
+                        Heading { text: @tr("Done here lately"); }
+                        for row in root.lately: HorizontalLayout {
+                            spacing: 12px;
+                            accessible-role: list-item;
+                            accessible-label: @tr("{}, {}", row.time, row.text);
+                            Fine { text: row.time; width: 36px; vertical-alignment: top; font-size: Theme.body; }
+                            Words { horizontal-stretch: 1; text: row.text; wrap: word-wrap; vertical-alignment: top; }
+                        }
+                    }
                 }
             }
 
-            PushButton {
-                icon: Icons.hand;
-                text: root.hand-up ? @tr("Take my hand down") : @tr("Put my hand up");
-                tone: root.hand-up ? Tone.plain : Tone.primary;
-                clicked => { root.hand-changed(!root.hand-up); }
+            HorizontalLayout {
+                padding-right: 20px;
+                PushButton {
+                    icon: Icons.hand;
+                    text: root.hand-up ? @tr("Take my hand down") : @tr("Put my hand up");
+                    tone: root.hand-up ? Tone.plain : Tone.primary;
+                    clicked => { root.hand-changed(!root.hand-up); }
+                }
             }
         }
 
