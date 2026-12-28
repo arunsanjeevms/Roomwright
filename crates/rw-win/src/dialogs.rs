@@ -8,8 +8,8 @@ use windows::{
     Win32::{
         Foundation::{ERROR_CANCELLED, HWND},
         System::Com::{
-            CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
-            CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+            CLSCTX_INPROC_SERVER, COINIT, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+            COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
         },
         UI::{
             Input::KeyboardAndMouse::GetActiveWindow,
@@ -165,11 +165,19 @@ fn path_of(item: &IShellItem) -> windows::core::Result<PathBuf> {
 pub(crate) struct Com;
 
 impl Com {
+    /// For whatever has windows or talks to the desktop.
     pub(crate) fn start() -> Result<Self, WinError> {
+        Self::start_as(COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)
+    }
+
+    /// For a thread that never looks at messages for windows.
+    pub(crate) fn start_shared() -> Result<Self, WinError> {
+        Self::start_as(COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE)
+    }
+
+    fn start_as(kind: COINIT) -> Result<Self, WinError> {
         // SAFETY: balanced by CoUninitialize in `drop`, on the same thread.
-        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }
-            .ok()
-            .doing("starting COM")?;
+        unsafe { CoInitializeEx(None, kind) }.ok().doing("starting COM")?;
         Ok(Self)
     }
 }
