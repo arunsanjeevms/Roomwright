@@ -5,6 +5,7 @@
 //! they mean.
 
 mod audit;
+pub mod files;
 pub mod frame;
 mod help;
 mod ids;
@@ -18,7 +19,7 @@ mod talk;
 
 pub use audit::LogFilter;
 pub use help::{HelpCommand, Hold, InputEvent, KeyStep, Modifiers};
-pub use ids::{HardwareAddress, MessageId, PublicKey, RequestId, StreamId};
+pub use ids::{HardwareAddress, MessageId, PublicKey, RequestId, StreamId, TransferId};
 pub use input::PointerButton;
 pub use media::{
     Codec, MediaPacket, MediaPayload, MonitorChoice, MonitorInfo, Patch, ScreenState, ViewOptions,
