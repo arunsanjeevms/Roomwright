@@ -9,13 +9,11 @@ use std::{
 
 use rw_console::{LinkState, RequestError};
 use rw_proto::{
-    Codec, Command, HelpCommand, InputEvent, LookCommand, MonitorChoice, PointerButton, PublicKey,
-    Reply, ScreenState, ViewOptions,
+    Codec, Command, HelpCommand, InputEvent, LookCommand, MonitorChoice, PublicKey, Reply,
+    ScreenState, ViewOptions,
 };
-use slint::{
-    CloseRequestResponse, ComponentHandle, Global, Image, SharedString, Timer, TimerMode,
-    language::{PointerEventButton, PointerEventKind},
-};
+use rw_ui::hands::{self, Held, Pointer};
+use slint::{CloseRequestResponse, ComponentHandle, Global, Image, SharedString, Timer, TimerMode};
 
 use crate::{
     app::{App, TOAST_TIME, list, scheme},
@@ -54,8 +52,7 @@ pub struct Look {
     /// Counts requests for control, so that an answer that comes too late isn't
     /// taken for a new one.
     asked: Cell<u32>,
-    /// Where the pointer was sent last.
-    pointer: Cell<Option<(u16, u16)>>,
+    pointer: Pointer,
     /// The text both clipboards had in common last. Only something newer is sent.
     in_common: RefCell<Option<String>>,
     copy_timer: Timer,
@@ -77,7 +74,7 @@ impl Look {
             size: Cell::new((0, 0)),
             control: Cell::default(),
             asked: Cell::default(),
-            pointer: Cell::default(),
+            pointer: Pointer::default(),
             in_common: RefCell::default(),
             copy_timer: Timer::default(),
             toast_timer: Timer::default(),
@@ -340,7 +337,7 @@ impl Look {
     fn forget_control(&self) {
         self.next_number();
         self.control.set(Control::None);
-        self.pointer.set(None);
+        self.pointer.forget();
         *self.in_common.borrow_mut() = None;
         self.copy_timer.stop();
         self.window.set_helping(false);
@@ -352,53 +349,12 @@ impl Look {
         }
     }
 
-    /// The pointer moved or a button was used, at a place from 0 to 1.
-    fn pointer(
-        &self,
-        app: &App,
-        kind: PointerEventKind,
-        button: PointerEventButton,
-        (x, y): (f32, f32),
-    ) {
-        let part = |place: f32| (place.clamp(0.0, 1.0) * f32::from(u16::MAX)).round() as u16;
-        let (x, y) = (part(x), part(y));
-        let was_here = self.pointer.replace(Some((x, y))) == Some((x, y));
-        let event = match (kind, button_of(button)) {
-            (PointerEventKind::Move, _) if was_here => return,
-            (PointerEventKind::Move, _) => InputEvent::Move { x, y },
-            (PointerEventKind::Down, Some(button)) => {
-                InputEvent::Button { button, down: true, x, y }
-            }
-            (PointerEventKind::Up, Some(button)) => {
-                InputEvent::Button { button, down: false, x, y }
-            }
-            (PointerEventKind::Cancel, _) => InputEvent::ReleaseAll,
-            _ => return,
-        };
-        self.input(app, event);
-    }
-
-    /// A notch is 60 logical pixels here and 120 units in Windows, which counts
-    /// sideways the other way round.
-    fn wheel(&self, app: &App, right: f32, up: f32) {
-        let units = |amount: f32| (amount * 2.0).round() as i16;
-        let (dx, dy) = (units(-right), units(up));
-        if (dx, dy) != (0, 0) {
-            self.input(app, InputEvent::Wheel { dx, dy });
-        }
-    }
-
     fn key(&self, app: &App, text: &str, down: bool, held: Held) {
-        // AltGr arrives as Ctrl and Alt together. What it types is a letter,
-        // unless it is one that needs no AltGr.
-        let is_plain = text.chars().all(|letter| letter.is_ascii_alphanumeric());
-        let shortcut =
-            held.windows || held.control != held.alt || (held.control && held.alt && is_plain);
         let shares = self.window.get_share_clipboard() && down && held.control && !held.alt;
         if shares && text.eq_ignore_ascii_case("v") {
             self.send_what_is_new(app);
         }
-        for event in keys::typed(text, down, shortcut) {
+        for event in hands::key(text, down, held) {
             self.input(app, event);
         }
         if shares && ["c", "x"].iter().any(|key| text.eq_ignore_ascii_case(key)) {
@@ -480,25 +436,6 @@ impl Look {
     }
 }
 
-/// Which keys are down together with another one.
-#[derive(Clone, Copy)]
-struct Held {
-    control: bool,
-    alt: bool,
-    windows: bool,
-}
-
-fn button_of(button: PointerEventButton) -> Option<PointerButton> {
-    match button {
-        PointerEventButton::Left => Some(PointerButton::Left),
-        PointerEventButton::Right => Some(PointerButton::Right),
-        PointerEventButton::Middle => Some(PointerButton::Middle),
-        PointerEventButton::Back => Some(PointerButton::Back),
-        PointerEventButton::Forward => Some(PointerButton::Forward),
-        _ => None,
-    }
-}
-
 fn connect(window: &LookWindow, app: &Rc<App>) {
     /// `on!(on_name(arguments) => |look, app| what to do)`
     macro_rules! on {
@@ -528,8 +465,16 @@ fn connect(window: &LookWindow, app: &Rc<App>) {
         Control::None => look.take(&app),
         Control::Asked | Control::Held => look.give_back(&app),
     });
-    on!(on_pointer(kind, button, x, y) => |look, app| look.pointer(&app, kind, button, (x, y)));
-    on!(on_wheel(dx, dy) => |look, app| look.wheel(&app, dx, dy));
+    on!(on_pointer(kind, button, x, y) => |look, app| {
+        if let Some(event) = look.pointer.event(kind, button, (x, y)) {
+            look.input(&app, event);
+        }
+    });
+    on!(on_wheel(dx, dy) => |look, app| {
+        if let Some(event) = hands::wheel(dx, dy) {
+            look.input(&app, event);
+        }
+    });
     on!(on_key(text, down, control, alt, windows) => |look, app| {
         look.key(&app, &text, down, Held { control, alt, windows });
     });
