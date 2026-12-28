@@ -28,6 +28,7 @@ use tokio::{
 
 use crate::{
     ConsoleSettings, Enrolment, KnownPc, Seat, ShareLook, ShareSource, Sharing,
+    files::Moves,
     session::{self, Session},
     share::Show,
     wake,
@@ -133,6 +134,9 @@ pub enum ConsoleEvent {
     /// Someone joined or left the shared screen, or it ended.
     /// [`ConsoleHandle::sharing`] says how things stand.
     ShareChanged,
+    /// Files are on their way, have arrived or got stuck. [`ConsoleHandle::transfers`]
+    /// says how things stand.
+    TransferChanged,
     /// What the student who may use the teacher's screen does there.
     SharedInput {
         pc: PublicKey,
@@ -188,12 +192,13 @@ pub(crate) struct Shared {
     /// The screen that is on show. There is only one at a time.
     share: Mutex<Option<Show>>,
     next_share: AtomicU32,
+    pub(crate) moves: Moves,
     dialling: Mutex<HashMap<PublicKey, AbortHandle>>,
     listening: Mutex<Option<(SocketAddr, AbortHandle)>>,
     /// Set before the lists above are emptied, and checked while they are locked.
     /// Nothing can then slip in and keep a closed console running.
     closing: AtomicBool,
-    runtime: Handle,
+    pub(crate) runtime: Handle,
     /// Dropped after everything above, so once it is gone the action log is on
     /// disk and closed. The core's own count falls to zero before that.
     whole: Arc<()>,
@@ -499,7 +504,7 @@ impl Shared {
         Ok(())
     }
 
-    fn is_closing(&self) -> bool {
+    pub(crate) fn is_closing(&self) -> bool {
         self.closing.load(Ordering::Relaxed)
     }
 
@@ -564,6 +569,7 @@ impl Console {
             .listen
             .or(settings.listen_port.map(|port| SocketAddr::from(([0, 0, 0, 0], port))));
         let known: Vec<_> = settings.pcs.iter().map(|pc| pc.key).collect();
+        let speed_limit = settings.files.speed_limit();
         let (events, inbox) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
             identity,
@@ -579,6 +585,7 @@ impl Console {
             limits: Mutex::default(),
             share: Mutex::default(),
             next_share: AtomicU32::new(FIRST_SHARE),
+            moves: Moves::new(speed_limit),
             dialling: Mutex::default(),
             listening: Mutex::default(),
             closing: AtomicBool::new(false),
@@ -632,6 +639,7 @@ impl Drop for Console {
         if let Some((_, task)) = lock(&self.shared.listening).take() {
             task.abort();
         }
+        self.shared.moves.close();
         for (_, task) in lock(&self.shared.dialling).drain() {
             task.abort();
         }
@@ -644,7 +652,7 @@ impl Drop for Console {
 /// Acts on PCs. Cheap to clone, and safe to use from the interface thread.
 #[derive(Clone)]
 pub struct ConsoleHandle {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
 }
 
 impl ConsoleHandle {
@@ -773,6 +781,7 @@ impl ConsoleHandle {
         lock(&self.shared.holds).remove(pc);
         lock(&self.shared.letters).remove(pc);
         lock(&self.shared.limits).remove(pc);
+        self.shared.moves.forget(pc);
         if let Some(show) = &*lock(&self.shared.share) {
             show.audience.remove(pc);
         }
@@ -987,6 +996,11 @@ impl ConsoleHandle {
     /// What a PC can do, while it is connected.
     pub fn capabilities(&self, pc: &PublicKey) -> Option<Capabilities> {
         self.shared.sessions().get(pc).map(Session::capabilities)
+    }
+
+    /// What this console may do on a PC, while it is connected.
+    pub fn role(&self, pc: &PublicKey) -> Option<Role> {
+        self.shared.sessions().get(pc).and_then(Session::role)
     }
 
     /// Passes on the teacher's mouse and keyboard. The PC ignores it unless it
