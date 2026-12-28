@@ -190,7 +190,6 @@ impl App {
             self.window.set_problem(problem.into());
             return;
         }
-        self.remember(&letter);
         self.talk.borrow_mut().add(letter.clone(), &audience);
         for pc in audience.iter().copied() {
             let answer = self.console.send_letter(&pc, letter.clone());
@@ -210,6 +209,8 @@ impl App {
         self.close_sheet();
         self.redraw();
         self.show_sent();
+        // Last, because it may have to say that something is wrong.
+        self.remember(&letter);
     }
 
     /// Numbers follow the clock, so a restarted console never uses one again that
@@ -346,6 +347,7 @@ impl App {
                 return;
             }
         };
+        self.close_sheet();
         let name = name.trim();
         if !name.is_empty() {
             let new = KeySequence { name: name.into(), keys: keys.trim().into() };
@@ -363,7 +365,6 @@ impl App {
         self.ask_each(&audience, &command, move |app, failed| {
             app.toast(&if failed.is_empty() { done } else { not_done(&failed) });
         });
-        self.close_sheet();
     }
 
     fn forget_sequence(&self, index: i32) {
