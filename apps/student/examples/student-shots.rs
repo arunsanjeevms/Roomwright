@@ -1,5 +1,7 @@
 //! Draws the student's windows with made-up teachers, for the guide and for
-//! spotting visual changes. Usage: `shots <folder> [scale]`.
+//! spotting visual changes.
+//!
+//! Usage: `cargo run --example student-shots -- <folder> [scale]`
 
 use std::{error::Error, path::PathBuf, rc::Rc};
 
@@ -45,6 +47,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         stage.show(windows.banner(), 344.0, 38.0, scale)?.save(&file("banner-looking"))?;
         show(&|scene| scene.locked_by = Some("Ms Okonkwo".into()));
         stage.show(windows.banner(), 400.0, 38.0, scale)?.save(&file("banner-locked"))?;
+        show(&|scene| {
+            scene.watching.command_line = vec!["Ms Okonkwo".into()];
+            scene.watching.on_wall = vec!["Mr Lind".into()];
+        });
+        stage.show(windows.panel(), 400.0, 440.0, scale)?.save(&file("panel-command-line"))?;
+        stage.show(windows.banner(), 460.0, 38.0, scale)?.save(&file("banner-command-line"))?;
 
         let leaving = |action, seconds| {
             let at = Timestamp::now() + SignedDuration::from_secs(seconds);
