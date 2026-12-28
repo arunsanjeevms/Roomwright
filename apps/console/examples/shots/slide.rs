@@ -1,6 +1,6 @@
 //! What is on the made-up teacher's own screen: a slide about the lesson.
 
-use std::{error::Error, sync::Arc, time::Duration};
+use std::{error::Error, path::Path, sync::Arc, time::Duration};
 
 use roomwright_console::{own_screen::OwnScreen, ui::ShareStrip};
 use rw_console::OpenScreen;
@@ -138,6 +138,12 @@ fn monitors() -> Vec<MonitorInfo> {
         primary: number == 0,
     };
     (0..2).map(monitor).collect()
+}
+
+/// The slide as a picture that can be handed out.
+pub fn save(stage: &Stage, file: &Path) -> Result<(), Box<dyn Error>> {
+    let slide = Slide::new()?;
+    stage.show(&slide, SIZE.0 as f32, SIZE.1 as f32, 1.0)?.save(file)
 }
 
 pub struct MadeUpScreen(Arc<Frame>);

@@ -3,6 +3,7 @@
 use std::{
     cell::RefCell,
     error::Error,
+    fs, io,
     net::SocketAddr,
     path::{Path, PathBuf},
     rc::Rc,
@@ -13,6 +14,7 @@ use i_slint_backend_testing::ElementHandle;
 use jiff::tz::TimeZone;
 use roomwright_console::{
     app::{App, Mailbox, Surroundings},
+    files::Wanted,
     pictures::Pictures,
     practice::PracticeClass,
     ui::{DeskState, DeskView, LookWindow, MainWindow, SheetKind, Theme},
@@ -28,7 +30,7 @@ use slint::{
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
-use crate::slide::MadeUpScreen;
+use crate::slide::{self, MadeUpScreen};
 
 const PATIENCE: Duration = Duration::from_secs(40);
 const SIZE: (f32, f32) = (1280.0, 800.0);
@@ -36,6 +38,9 @@ const LOOK_SIZE: (f32, f32) = (1120.0, 760.0);
 /// Pictures are this much larger than on an ordinary screen, so that they stay
 /// sharp on others.
 const SCALE: f32 = 1.5;
+
+/// A picture that the teacher can hand out.
+const PICTURE: &str = "The water cycle.png";
 
 type Done = Result<(), Box<dyn Error>>;
 
@@ -47,6 +52,7 @@ pub struct Show {
     console: Console,
     class: Option<PracticeClass>,
     runtime: Runtime,
+    documents: PathBuf,
     _folder: TempDir,
 }
 
@@ -72,12 +78,21 @@ impl Show {
         };
         let clipboard = Rc::<RefCell<String>>::default();
         let copied = Rc::clone(&clipboard);
+        let documents = folder.path().join("Documents");
+        let lesson = lesson_files(&documents)?;
+        slide::save(&stage, &documents.join(PICTURE))?;
         let around = Surroundings {
             place_window: Box::new(|_, _, _| ()),
             ask_where: Box::new(|_, done| done(None)),
+            ask_which: Box::new(move |wanted, done| {
+                let fitting = lesson.iter().filter(|(kind, _)| *kind == wanted);
+                done(fitting.map(|(_, path)| path.clone()).collect());
+            }),
             search_targets: Box::new(Vec::<SocketAddr>::new),
             own_addresses: Box::new(|| vec!["ROOM-4".into(), "10.0.4.2".into()]),
             picture_folder: folder.path().join("Pictures"),
+            documents: documents.clone(),
+            show_folder: Box::new(|_| Ok(())),
             copy: Box::new(move |text| {
                 text.clone_into(&mut copied.borrow_mut());
                 Ok(())
@@ -98,6 +113,7 @@ impl Show {
             console,
             class,
             runtime,
+            documents,
             _folder: folder,
         };
         show.colours(ColorScheme::Light);
@@ -189,6 +205,42 @@ impl Show {
         self.wait(Duration::from_millis(50));
     }
 
+    /// Opens a list and takes one of its options, counted from the top.
+    pub fn pick(&self, list: &str, option: u8) {
+        let element = find(self.app.window(), list).expect("there is such a list");
+        let (at, size) = (element.absolute_position(), element.size());
+        let (x, y) = (at.x + size.width / 2.0, at.y + size.height / 2.0);
+        self.main().click(x, y);
+        // The list opens just below. Each option is 32 pixels high.
+        self.main().click(x, y + 17.0 + 8.0 + 32.0 * (f32::from(option) + 0.5));
+        self.wait(Duration::from_millis(50));
+    }
+
+    /// Someone drags files across the window.
+    pub fn hover(&self, is_there: bool) {
+        self.app.hovering(is_there);
+        self.wait(Duration::from_millis(50));
+    }
+
+    pub fn drop_picture(&self) {
+        self.app.dropped(vec![self.documents.join(PICTURE)]);
+        self.wait(Duration::from_millis(100));
+    }
+
+    /// In bytes per second.
+    pub fn limit_speed(&self, limit: Option<u64>) {
+        self.console.handle().set_speed_limit(limit);
+    }
+
+    /// Tries to close the window.
+    pub fn close_window(&self) -> bool {
+        self.app.may_close()
+    }
+
+    pub fn window(&self) -> &MainWindow {
+        self.app.window()
+    }
+
     /// Closes a dialog, and then lets go of whoever is chosen.
     pub fn escape(&self) {
         self.main().key(Key::Escape);
@@ -232,6 +284,23 @@ impl Show {
         let strip = self.stage.show(&strip, width, 46.0, SCALE)?;
         strip.save(&self.out.join(format!("{name}.png")))
     }
+}
+
+/// What the teacher has for this lesson, and how it is picked.
+fn lesson_files(documents: &Path) -> io::Result<Vec<(Wanted, PathBuf)>> {
+    let photos = documents.join("Photos of the river");
+    fs::create_dir_all(&photos)?;
+    for (number, size) in [2_310, 1_870, 2_640, 1_490, 2_050].into_iter().enumerate() {
+        let photo = photos.join(format!("River {}.jpg", number + 1));
+        fs::write(photo, vec![0; size * 1024])?;
+    }
+    let mut files = vec![(Wanted::Folders, photos), (Wanted::Place, documents.to_owned())];
+    for (name, size) in [("Worksheet 4.docx", 38), ("Reading list.pdf", 214)] {
+        let file = documents.join(name);
+        fs::write(&file, vec![0; size * 1024])?;
+        files.push((Wanted::Files, file));
+    }
+    Ok(files)
 }
 
 pub struct Look<'a> {

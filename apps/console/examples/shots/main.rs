@@ -19,7 +19,7 @@ type Done = Result<(), Box<dyn Error>>;
 /// A name and what to photograph. Scenes leave the lesson as they found it.
 type Scene = (&'static str, fn(&Show) -> Done);
 
-const CLASS: [Scene; 18] = [
+const CLASS: [Scene; 20] = [
     ("room", room),
     ("chosen", chosen),
     ("eyes-up", eyes_up),
@@ -34,6 +34,8 @@ const CLASS: [Scene; 18] = [
     ("keys", keys),
     ("open", open),
     ("programs", programs),
+    ("hand-out", hand_out),
+    ("collect", collect),
     ("sound", sound),
     ("power", power),
     ("places", places),
@@ -274,6 +276,86 @@ fn programs(show: &Show) -> Done {
     show.click("Close");
     show.click("Done");
     show.look_at("Amira Khan", |look| look.save("programs-student"))?;
+    show.escape();
+    Ok(())
+}
+
+fn hand_out(show: &Show) -> Done {
+    show.hover(true);
+    show.save("dropping")?;
+    show.hover(false);
+    show.click("Hand out…");
+    show.save("hand-out-empty")?;
+    show.click("Add files…");
+    show.click("Add a folder…");
+    show.click("Folder inside it");
+    show.type_text("Water cycle");
+    show.pick("When everything is there", 2);
+    show.wait(Duration::from_millis(200));
+    show.save("hand-out")?;
+    show.limit_speed(Some(40 << 20));
+    show.click("Hand out");
+    show.wait(Duration::from_millis(3_200));
+    show.save("hand-out-moving")?;
+    show.colours(ColorScheme::Dark);
+    show.save("hand-out-moving-dark")?;
+    show.colours(ColorScheme::Light);
+    assert!(!show.close_window());
+    show.save("still-going")?;
+    show.click("Keep it open");
+    show.save("hand-out-board")?;
+    show.limit_speed(None);
+    // Someone tripped over a cable. That PC gets its files when it's back.
+    show.until("the others have them", || show.desks().iter().all(|desk| desk.moving < 0.0));
+    show.look_at("Ben Otieno", |look| look.save("hand-out-folder"))?;
+    show.escape();
+
+    // One picture, which opens on every screen.
+    let picture_to_all = || {
+        show.drop_picture();
+        show.pick("When everything is there", 1);
+        show.click("Hand out");
+        show.wait(A_MOMENT);
+    };
+    picture_to_all();
+    show.save("handed-out")?;
+    show.escape();
+    show.wait(A_MOMENT);
+    show.save("handed-out-board")?;
+    show.look_at("Kira Tanaka", |look| {
+        picture_to_all();
+        look.save("hand-out-student")
+    })?;
+    show.escape();
+    show.escape();
+    Ok(())
+}
+
+fn collect(show: &Show) -> Done {
+    show.click("Collect…");
+    show.save("collect-empty")?;
+    show.type_text("*.txt; *.csv");
+    show.click("Look");
+    show.wait(A_MOMENT);
+    show.click("Show the files of Ben Otieno");
+    show.save("collect")?;
+    show.click("Delete…");
+    show.save("collect-delete")?;
+    show.click("Keep them");
+    let files = show.window().get_found_chosen();
+    show.click(&format!("Collect {files} files"));
+    show.wait(A_MOMENT);
+    show.save("collected")?;
+    show.escape();
+    show.look_at("Ben Otieno", |look| {
+        show.click("Collect…");
+        show.click("Look");
+        show.wait(A_MOMENT);
+        show.click("Collect 2 files");
+        show.wait(A_MOMENT);
+        look.save("collect-student")
+    })?;
+    show.escape();
     show.escape();
     Ok(())
 }
