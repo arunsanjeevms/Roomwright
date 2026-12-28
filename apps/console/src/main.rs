@@ -19,6 +19,7 @@ use roomwright_console::{
 };
 use rw_console::{Console, ConsoleConfig, WindowPlace};
 use rw_link::Identity;
+use rw_media::h264;
 use rw_student::DEFAULT_PORT;
 use rw_win::{
     clipboard, closing,
@@ -62,6 +63,9 @@ fn run() -> anyhow::Result<()> {
     fs::create_dir_all(&folder).with_context(|| format!("creating {}", folder.display()))?;
     start_log(&folder);
     let identity = identity(&folder)?;
+
+    // It takes a moment, and nobody should have to wait for it.
+    std::thread::spawn(h264::probe);
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
