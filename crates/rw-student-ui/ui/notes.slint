@@ -1,9 +1,9 @@
-// In the corner of the screen: how long it is until this PC is switched off, and
-// what a teacher has just done here. There is nothing to click in it.
+// In the corner of the screen: how long it is until this PC is switched off, how much
+// is left of today's time, and what a teacher or the rules have just done here.
 
 import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
-import { Words, Fine, Glyph } from "@rw/controls.slint";
+import { Words, Glyph, PushButton, IconButton } from "@rw/controls.slint";
 
 export enum NoteKind {
     opened,
@@ -15,6 +15,9 @@ export enum NoteKind {
     collected,
     deleted,
     command-line,
+    rules,
+    time,
+    blocked,
 }
 
 export struct NoteRow { kind: NoteKind, text: string }
@@ -30,7 +33,13 @@ export component NotesWindow inherits Window {
     in property <float> share;
     // Only a few seconds are left.
     in property <bool> urgent;
+    // What is left of today's time, while it is running out. Empty before.
+    in property <string> time-left;
+    // A teacher who is here can give more of it.
+    in property <bool> can-extend;
     in property <[NoteRow]> notes;
+    callback more-time;
+    callback hide-time;
     out property <length> wanted-height: all.preferred-height;
 
     title: @tr("Roomwright");
@@ -75,6 +84,11 @@ export component NotesWindow inherits Window {
                         spacing: 3px;
                         Words { text: root.leaving; color: Theme.on-marker; font-size: Theme.lead; font-weight: 700; wrap: word-wrap; }
                         Words { text: root.advice; color: Theme.on-marker; wrap: word-wrap; }
+                        if root.can-extend: HorizontalLayout {
+                            padding-top: 7px;
+                            alignment: start;
+                            PushButton { text: @tr("More time…"); clicked => { root.more-time(); } }
+                        }
                     }
 
                     if root.remaining != "": Words {
@@ -95,6 +109,26 @@ export component NotesWindow inherits Window {
                         background: Theme.on-marker;
                     }
                 }
+            }
+        }
+
+        if root.leaving == "" && root.time-left != "": Rectangle {
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.orange;
+            background: Theme.panel;
+            accessible-role: AccessibleRole.text;
+            accessible-label: root.time-left;
+
+            HorizontalLayout {
+                padding: 8px;
+                padding-left: 16px;
+                spacing: 12px;
+                cross-axis-alignment: center;
+                Glyph { source: Icons.clock; colorize: Theme.orange; }
+                Words { horizontal-stretch: 1; text: root.time-left; font-weight: 600; wrap: word-wrap; }
+                if root.can-extend: PushButton { text: @tr("More time…"); clicked => { root.more-time(); } }
+                IconButton { icon: Icons.close; label: @tr("Hide the time"); clicked => { root.hide-time(); } }
             }
         }
 
@@ -120,8 +154,11 @@ export component NotesWindow inherits Window {
                         : note.kind == NoteKind.search ? Icons.search
                         : note.kind == NoteKind.collected ? Icons.collect
                         : note.kind == NoteKind.deleted ? Icons.remove
-                        : note.kind == NoteKind.command-line ? Icons.terminal : Icons.desktop;
-                    colorize: Theme.blue;
+                        : note.kind == NoteKind.command-line ? Icons.terminal
+                        : note.kind == NoteKind.rules ? Icons.rules
+                        : note.kind == NoteKind.time ? Icons.clock
+                        : note.kind == NoteKind.blocked ? Icons.off-list : Icons.desktop;
+                    colorize: note.kind == NoteKind.blocked ? Theme.orange : Theme.blue;
                 }
                 Words { horizontal-stretch: 1; text: note.text; wrap: word-wrap; }
             }
