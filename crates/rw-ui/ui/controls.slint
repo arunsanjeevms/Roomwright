@@ -311,7 +311,8 @@ export component TextField {
     height: 34px;
     accessible-role: text-input;
     accessible-label: root.label;
-    accessible-value <=> root.text;
+    // Every program on this PC can ask for this, so a secret isn't told.
+    accessible-value: root.secret ? "" : root.text;
     accessible-placeholder-text: root.placeholder;
     accessible-enabled: root.enabled;
     accessible-action-set-value(value) => { root.text = value; root.edited(value); }
