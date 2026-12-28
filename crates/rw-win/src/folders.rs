@@ -22,8 +22,8 @@ use windows::{
         System::{Com::CoTaskMemFree, Environment::ExpandEnvironmentStringsW},
         UI::Shell::{
             FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData,
-            FOLDERID_Music, FOLDERID_Pictures, FOLDERID_ProgramData, FOLDERID_Programs,
-            FOLDERID_Videos, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+            FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Profile, FOLDERID_ProgramData,
+            FOLDERID_Programs, FOLDERID_Videos, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
         },
     },
     core::{GUID, PCWSTR, w},
@@ -44,6 +44,11 @@ pub fn local_app_data() -> Result<PathBuf, WinError> {
 /// Where this user's own programs belong.
 pub fn programs() -> Result<PathBuf, WinError> {
     Ok(local_app_data()?.join("Programs"))
+}
+
+/// The folder that has all the others of this user in it.
+pub fn profile() -> Result<PathBuf, WinError> {
+    known(&FOLDERID_Profile).doing("finding the user's folder")
 }
 
 /// Holds this user's shortcuts in the Start menu.
