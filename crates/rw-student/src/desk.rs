@@ -8,8 +8,8 @@ use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
 use rw_media::{CaptureError, Grab, ScreenSource, jpeg};
 use rw_proto::{
     Command, HelpCommand, Hold, InputEvent, KeyStep, LONGEST_TEXT, Letter, LetterKind, LookCommand,
-    MediaPacket, MessageId, MonitorChoice, PublicKey, Refusal, Reply, ScreenState, ShareCommand,
-    ShareEvent, ShareOptions, StreamId, StudentEvent, StudentStatus, TalkCommand,
+    MediaPacket, MessageId, MonitorChoice, PublicKey, Refusal, Reply, RunCommand, ScreenState,
+    ShareCommand, ShareEvent, ShareOptions, StreamId, StudentEvent, StudentStatus, TalkCommand,
 };
 use tokio::{
     sync::{Notify, mpsc, oneshot, watch},
@@ -18,7 +18,8 @@ use tokio::{
 };
 
 use crate::{
-    AskAgain, EyesUp, Received, Scene, SessionId, SharedScreen, StudentAction, Viewer, Watching,
+    AskAgain, Deed, EyesUp, Leaving, News, Received, Scene, SessionId, SharedScreen, SoundLimit,
+    StudentAction, Viewer, Watching,
     streams::{self, Hub},
 };
 
@@ -47,6 +48,12 @@ pub trait Platform: Send + Sync + 'static {
     fn press_keys(&self, steps: &[KeyStep]) -> Result<(), String>;
     fn clipboard(&self) -> Result<String, String>;
     fn set_clipboard(&self, text: &str) -> Result<(), String>;
+    /// Does something once, with the rights of the student. It may take a while.
+    fn run(&self, command: &RunCommand) -> Result<Reply, String>;
+    /// Keeps the sound at or below this many percent. `None` lets go of it.
+    fn limit_volume(&self, loudest: Option<u8>);
+    /// Tells the student what has just been done here.
+    fn tell(&self, news: &News);
 }
 
 /// The way to one console.
@@ -82,6 +89,8 @@ pub(crate) enum Order {
     Student(StudentAction),
     /// The shared screen can't be shown without a complete picture.
     RefreshShare,
+    /// The caretaker has started a countdown, or called it off.
+    Announce(Option<Leaving>),
 }
 
 /// Sends work to a [`Desk`].
@@ -140,13 +149,17 @@ impl DeskHandle {
         }
     }
 
+    pub(crate) async fn announce(&self, leaving: Option<Leaving>) {
+        let _ = self.orders.send(Order::Announce(leaving)).await;
+    }
+
     pub fn status(&self) -> watch::Receiver<StudentStatus> {
         self.status.clone()
     }
 }
 
 /// A command the desk has taken on.
-pub struct Running(oneshot::Receiver<Result<Reply, Refusal>>);
+pub struct Running(pub(crate) oneshot::Receiver<Result<Reply, Refusal>>);
 
 impl Running {
     pub async fn finish(self) -> Result<Reply, Refusal> {
@@ -187,6 +200,7 @@ struct Attached {
     streams: HashMap<StreamId, Stream>,
     hold: Hold,
     share: Option<ShareOptions>,
+    loudest: Option<u8>,
 }
 
 impl Attached {
@@ -217,7 +231,9 @@ pub struct Desk {
     /// What a console that is away has yet to hear.
     unheard: Vec<(PublicKey, StudentEvent)>,
     hand_up: bool,
+    leaving: Option<Leaving>,
     locked: bool,
+    loudest: Option<u8>,
     shown: Scene,
     status: watch::Sender<StudentStatus>,
     again: AskAgain,
@@ -236,7 +252,9 @@ impl Desk {
             letters: Vec::new(),
             unheard: Vec::new(),
             hand_up: false,
+            leaving: None,
             locked: false,
+            loudest: None,
             shown: Scene::default(),
             status: publish,
             // Weak, so that the desk itself doesn't keep the desk going.
@@ -260,6 +278,7 @@ impl Desk {
         }
         self.attached.clear();
         self.letters.clear();
+        self.leaving = None;
         let _ = self.settle();
     }
 
@@ -277,7 +296,7 @@ impl Desk {
                     !is_theirs
                 });
                 let (streams, hold) = (HashMap::new(), Hold::default());
-                let console = Attached { viewer, port, streams, hold, share: None };
+                let console = Attached { viewer, port, streams, hold, share: None, loudest: None };
                 self.attached.insert(session, console);
             }
             Order::Detach(session) => {
@@ -313,6 +332,7 @@ impl Desk {
                 return;
             }
             Order::Student(action) => self.student(action),
+            Order::Announce(leaving) => self.leaving = leaving,
         }
         if let Err(problem) = self.settle() {
             tracing::warn!(problem, "the keyboard and mouse could not be switched");
@@ -361,10 +381,35 @@ impl Desk {
             Command::Help(HelpCommand::Hold(hold)) => self.hold(session, hold),
             Command::Talk(talk) => self.talk(session, talk),
             Command::Share(share) => self.share(session, share),
+            Command::Run(run) if !run.is_valid() => Err(Refusal::Unsupported),
+            Command::Run(RunCommand::LimitVolume(loudest)) => {
+                self.attached(session).map(|console| {
+                    console.loudest = loudest;
+                    Reply::Done
+                })
+            }
+            Command::Run(run) => {
+                self.do_once(session, run, reply);
+                return;
+            }
         };
         // The answer says how it went, so what follows from the command comes first.
         let settled = self.settle().map_err(Refusal::Failed);
         let _ = reply.send(result.and_then(|done| settled.map(|()| done)));
+    }
+
+    /// Does something and tells the student who did it.
+    fn do_once(&self, session: SessionId, command: RunCommand, reply: Answering) {
+        // The caretaker may be acting for a console that has gone in the meantime.
+        let from = self.attached.get(&session).map(|console| console.viewer.name.clone());
+        let platform = Arc::clone(&self.platform);
+        aside(reply, move || {
+            let done = platform.run(&command).map_err(Refusal::Failed)?;
+            if let Some((from, deed)) = from.zip(Deed::of(&command, &done)) {
+                platform.tell(&News { from, deed });
+            }
+            Ok(done)
+        });
     }
 
     fn take_control(
@@ -621,6 +666,11 @@ impl Desk {
         if !locked && scene != self.shown {
             self.platform.show(&scene);
         }
+        let loudest = scene.sound.as_ref().map(|limit| limit.loudest);
+        if loudest != self.loudest {
+            self.platform.limit_volume(loudest);
+            self.loudest = loudest;
+        }
         self.shown = scene;
         self.publish_status();
         result
@@ -657,7 +707,12 @@ impl Desk {
                 && self.attached.contains_key(&kept.session)
         });
         let locking_console = consoles.iter().find(|(_, console)| console.locks_input());
+        let limits = consoles.iter().filter_map(|(_, console)| {
+            let from = console.viewer.name.clone();
+            console.loudest.map(|loudest| SoundLimit { from, loudest })
+        });
         Scene {
+            leaving: self.leaving.clone(),
             watching,
             locked_by: locking_console
                 .map(|(_, console)| console.viewer.name.clone())
@@ -672,6 +727,7 @@ impl Desk {
             }),
             letters: self.received(),
             hand_up: self.hand_up,
+            sound: limits.min_by_key(|limit| limit.loudest),
         }
     }
 
