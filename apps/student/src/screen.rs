@@ -7,7 +7,7 @@ use rw_store::{file_name, save_new};
 use rw_ui::handle_of;
 use rw_win::{
     folders,
-    place::{Area, in_front, on_top, opening},
+    place::{Area, corner, in_front, on_top, opening},
 };
 use slint::{
     ComponentHandle, PhysicalPosition, PhysicalSize, Rgba8Pixel, SharedPixelBuffer, Window,
@@ -15,7 +15,7 @@ use slint::{
 
 use crate::{
     Surroundings,
-    ui::{BannerWindow, EyesUpWindow, LetterWindow, ShareWindow},
+    ui::{BannerWindow, EyesUpWindow, LetterWindow, NotesWindow, ShareWindow},
 };
 
 /// How large a shared screen opens beside the student's work, in logical pixels.
@@ -42,6 +42,14 @@ impl Surroundings for RealScreen {
             height: size.height as i32,
         };
         place(window.window(), area);
+    }
+
+    fn notes(&self, window: &NotesWindow) {
+        let size = window.window().size();
+        match corner((size.width as i32, size.height as i32)) {
+            Ok(area) => place(window.window(), area),
+            Err(error) => tracing::warn!(%error, "no place was found for a note"),
+        }
     }
 
     fn cover(&self, window: &EyesUpWindow, monitor: usize) {
