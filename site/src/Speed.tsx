@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useState } from "react";
 
 import { Icon } from "./Icon";
 import { useCalm, useSeen } from "./hooks";
+import { about, lines } from "./lines";
 import { REPOSITORY } from "./links";
 import { measured, release } from "./measured";
 
@@ -19,8 +20,8 @@ const events = [
 
 const facts: [title: string, text: string][] = [
   [
-    "Rust from end to end",
-    "The console, the student service, the agent and the installer are all Rust. So are the windows: there is no browser hidden inside, and nothing else to install.",
+    "No waiting for a clean-up",
+    "Programs in many languages stop now and then to tidy up their memory. Rust frees memory as it goes, so nothing has to wait for that while 30 screens come in.",
   ],
   [
     "Light on old lab PCs",
@@ -35,6 +36,44 @@ const facts: [title: string, text: string][] = [
     "You need Rust and Git to build it. No C compiler, no Visual Studio, no build server.",
   ],
 ];
+
+/** What the program is made of, by lines. */
+function Ingredients() {
+  const [ref, seen] = useSeen<HTMLDivElement>();
+  return (
+    <div className="ingredients" ref={ref} data-seen={seen}>
+      <div className="mix" aria-hidden="true">
+        <i className="rust" style={{ flexGrow: lines.rust }} />
+        <i className="slint" style={{ flexGrow: lines.slint }} />
+      </div>
+      <dl>
+        <div className="rust">
+          <dt>
+            <Icon name="crab" size={26} />
+            Rust
+          </dt>
+          <dd>
+            <b>{about(lines.rust)} lines</b> for everything it does: the teacher console, the
+            student service, the encrypted connection and the installer.
+          </dd>
+        </div>
+        <div className="slint">
+          <dt>Slint</dt>
+          <dd>
+            <b>{about(lines.slint)} lines</b> for how its windows look. They are turned into Rust
+            when it is built.
+          </dd>
+        </div>
+        <div>
+          <dt>C, C++, C# and JavaScript</dt>
+          <dd>
+            <b>None.</b> There is no browser inside, no .NET and no other runtime to install.
+          </dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
 
 export function Speed() {
   const calm = useCalm();
@@ -52,12 +91,21 @@ export function Speed() {
   }, [run, seen, calm]);
 
   return (
-    <section className="speed" aria-labelledby="speed-title">
+    <section className="speed" id="rust" aria-labelledby="rust-title">
       <div className="heading">
-        <h2 id="speed-title">Thirty PCs locked in {measured.lock} milliseconds</h2>
+        <h2 id="rust-title">Built completely in Rust</h2>
         <p>
-          Roomwright is written completely in Rust, and it is quick. Press a button to replay what
-          we measured, slowed down {SLOWER} times so that you can see it happen.
+          Programs in Rust run about as fast as those in C and C++, and its compiler rejects the
+          memory mistakes behind many of the worst security holes. Software that reaches every PC
+          in a school should have both, so everything Roomwright does is written in Rust.
+        </p>
+      </div>
+      <Ingredients />
+      <div className="heading">
+        <h3 id="speed-title">Thirty PCs locked in {measured.lock} milliseconds</h3>
+        <p>
+          Press a button to replay what we measured, slowed down {SLOWER} times so that you can see
+          it happen.
         </p>
       </div>
       <div className="replay" ref={ref}>
