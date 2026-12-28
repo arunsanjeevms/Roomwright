@@ -14,9 +14,10 @@ use jiff::{Timestamp, tz::TimeZone};
 use roomwright_student::{OnlyDrawn, SceneInbox, StudentWindows, View};
 use rw_media::Frame;
 use rw_proto::{
-    InputEvent, LetterKind, MessageId, Modifiers, PointerButton, StreamId, StudentStatus,
+    InputEvent, LetterKind, MessageId, Modifiers, PointerButton, Power, PowerAction, Reply,
+    RunCommand, ScreenState, StreamId, StudentStatus,
 };
-use rw_student::{DeskHandle, Scene};
+use rw_student::{DeskHandle, News, Scene};
 use rw_ui::{
     hands,
     offscreen::{Canvas, Stage},
@@ -27,10 +28,12 @@ use slint::{
 };
 
 use super::{
+    pc::monitor,
+    programs::{PAGES, Programs},
     share::ClassShare,
     texts::{CODE, ESSAYS, REMARKS},
 };
-use crate::ui::{Dot, PracticeCaption, PracticeScreen, Program};
+use crate::ui::{Dot, PracticeCaption, PracticeScreen, Program, Unsaved};
 
 /// Made-up monitors have the shape of a desk on the board.
 pub const SIZE: (u32, u32) = (1280, 800);
@@ -41,8 +44,9 @@ const LETTER_WIDTH: f32 = 480.0;
 const SHARED_SIZE: (f32, f32) = (960.0, 640.0);
 const CAPTION: f32 = 32.0;
 const CLOSE_BUTTON: f32 = 46.0;
-/// Where the pages in the browser are. The windows know them in the same order.
-const ADDRESSES: [&str; 3] = ["atlas.example/rivers", "sky.example/clouds", "power.example/dam"];
+const NOTES_WIDTH: f32 = 380.0;
+/// Between the notes and the edge of the screen.
+const NOTES_MARGIN: f32 = 12.0;
 const MONTHS: i32 = 12;
 const MOST_DOTS: usize = 400;
 
@@ -66,6 +70,15 @@ pub enum Job {
     View,
     Input(usize, InputEvent),
     Press(usize, Modifiers, u16),
+    Run {
+        seat: usize,
+        command: RunCommand,
+        reply: mpsc::SyncSender<Result<Reply, String>>,
+    },
+    /// How loud it may be at most.
+    Limit(usize, Option<u8>),
+    Tell(usize, News),
+    Switch(usize, Switched),
     /// A picture, unless it is still the one with this number.
     Picture {
         seat: usize,
@@ -73,6 +86,15 @@ pub enum Job {
         reply: mpsc::SyncSender<Option<(u64, Frame)>>,
     },
     Stop,
+}
+
+/// What has just happened to a PC's power.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Switched {
+    Off,
+    /// Everything is still open when it wakes up.
+    Asleep,
+    On,
 }
 
 /// What a made-up PC tells about itself from any thread.
@@ -206,6 +228,21 @@ impl Class {
             Job::Press(seat, modifiers, key) => {
                 self.at_keyboard(seat, |student| student.press(modifiers, key));
             }
+            Job::Run { seat, command, reply } => {
+                let run = |student: &mut Student| student.run(&command);
+                let nobody = || Err("this PC doesn't exist".into());
+                let result = self.students.get_mut(seat).map_or_else(nobody, run);
+                let _ = reply.send(result);
+            }
+            Job::Limit(seat, loudest) => self.with(seat, |student| {
+                student.sound.limit(loudest);
+                student.screen.set_volume(i32::from(student.sound.volume));
+            }),
+            Job::Tell(seat, news) => self.with(seat, |student| {
+                student.inbox.tell(news);
+                student.update_notes(StudentWindows::update);
+            }),
+            Job::Switch(seat, how) => self.with(seat, |student| student.switched(how)),
             Job::Picture { seat, seen, reply } => drop(reply.send(self.picture(seat, seen))),
             Job::Stop => {}
         }
@@ -259,6 +296,31 @@ impl Class {
         }
         let frame = Frame::new(SIZE.0, SIZE.1, self.canvas.to_bgra()).ok()?;
         Some((student.number, frame))
+    }
+}
+
+/// How loud a made-up PC is.
+struct Sound {
+    volume: u8,
+    /// How loud it may be, and how loud the student had it before.
+    limit: Option<(u8, u8)>,
+}
+
+impl Sound {
+    fn set(&mut self, volume: u8) {
+        self.volume = match &mut self.limit {
+            Some((loudest, before)) => {
+                *before = volume;
+                volume.min(*loudest)
+            }
+            None => volume,
+        };
+    }
+
+    fn limit(&mut self, loudest: Option<u8>) {
+        let before = self.limit.map_or(self.volume, |(_, before)| before);
+        self.limit = loudest.map(|loudest| (loudest, before));
+        self.volume = before.min(loudest.unwrap_or(before));
     }
 }
 
@@ -321,8 +383,10 @@ struct Student {
     screen: PracticeScreen,
     inbox: SceneInbox,
     windows: Rc<StudentWindows>,
+    programs: Rc<Programs>,
     desk: Rc<RefCell<Option<DeskHandle>>>,
     facts: Arc<Facts>,
+    sound: Sound,
     scene: Scene,
     dots: Rc<VecModel<Dot>>,
     began: Instant,
@@ -337,6 +401,13 @@ struct Student {
     reading: Option<Reading>,
     /// The shared screen that this student has had enough of, and since when.
     bored: Option<(StreamId, Instant)>,
+    /// When they get around to Writer's question.
+    asked: Option<Instant>,
+    /// When they move the mouse, so that the screensaver ends.
+    resting: Option<Instant>,
+    /// When they are back, after the PC was locked or they were signed out.
+    back: Option<Instant>,
+    is_on: bool,
     random: Random,
 
     pointer: Option<(f32, f32)>,
@@ -360,6 +431,10 @@ impl Student {
         let inbox = SceneInbox::new(|| ());
         let name = format!("LAB-{:02}", seat + 1);
         let windows = StudentWindows::new(&name, inbox.clone(), Box::new(OnlyDrawn), act)?;
+        let programs = Rc::new(Programs::new(&screen, Arc::clone(&facts)));
+        lock(&facts.status).monitors = vec![monitor()];
+        // Everyone likes it at a different volume, and the player likes it loud.
+        let volume = if work.program == Program::Game { 90 } else { 20 + (seat * 13 % 50) as u8 };
         let now = Instant::now();
         let mut student = Self {
             seat,
@@ -368,8 +443,10 @@ impl Student {
             screen,
             inbox,
             windows,
+            programs,
             desk,
             facts,
+            sound: Sound { volume, limit: None },
             scene: Scene::default(),
             dots: Rc::default(),
             began: now,
@@ -379,6 +456,10 @@ impl Student {
             target: 0.0,
             reading: None,
             bored: None,
+            asked: None,
+            resting: None,
+            back: None,
+            is_on: true,
             random: Random(seat as u64 + 1),
             pointer: None,
             over: Spot::Program,
@@ -393,8 +474,9 @@ impl Student {
     /// Gets the desk to where this student is when the lesson begins.
     fn set_up(&mut self) {
         self.screen.set_dots(ModelRc::from(Rc::clone(&self.dots)));
-        let page = self.work.number % ADDRESSES.len();
+        let page = self.work.number % PAGES.len();
         self.screen.set_page(page as i32);
+        self.screen.set_volume(i32::from(self.sound.volume));
         self.screen.set_essay_title("New document".into());
         self.screen.set_filled_rows((self.work.done * MONTHS as f32) as i32);
         self.screen.set_beat(self.seat as i32 * 37);
@@ -410,19 +492,14 @@ impl Student {
             }
             _ => {}
         }
-        let screen = self.screen.as_weak();
-        let facts = Arc::clone(&self.facts);
-        self.screen.on_open(move |program| {
-            if let Some(screen) = screen.upgrade() {
-                open(&screen, &facts, program);
-            }
-        });
-        let screen = self.screen.as_weak();
-        self.screen.on_visit(move |address| {
-            if let Some(screen) = screen.upgrade() {
-                visit(&screen, &address);
-            }
-        });
+        let programs = Rc::clone(&self.programs);
+        self.screen.on_open(move |program| programs.show(program));
+        let programs = Rc::clone(&self.programs);
+        self.screen.on_leave(move |program| programs.leave(program));
+        let programs = Rc::clone(&self.programs);
+        self.screen.on_decided(move |what| programs.decide(what));
+        let programs = Rc::clone(&self.programs);
+        self.screen.on_visit(move |address| programs.visit(&address));
         let dots = Rc::downgrade(&self.dots);
         let screen = self.screen.as_weak();
         self.screen.on_paint(move |x, y| {
@@ -430,13 +507,40 @@ impl Student {
                 dots.push(Dot { x, y, tint: screen.get_tint() });
             }
         });
-        open(&self.screen, &self.facts, self.work.program);
+        self.sign_in();
         // Not everyone does something in the same moment.
         self.next = self.began + self.takes(500, 5_000);
     }
 
+    fn sign_in(&mut self) {
+        lock(&self.facts.status).user = Some(format!("student{}", self.seat + 1));
+        self.programs.show(self.work.program);
+        // Hardly anyone has only one program open.
+        match self.work.program {
+            Program::Game | Program::Desktop => self.programs.show_behind(Program::Writer),
+            Program::Browser => {}
+            _ if self.seat.is_multiple_of(3) => self.programs.show_behind(Program::Browser),
+            _ => {}
+        }
+    }
+
     fn meet(&mut self, desk: DeskHandle) {
         *self.desk.borrow_mut() = Some(desk);
+    }
+
+    /// Shows or takes away notes. Nothing else notices when their window goes.
+    fn update_notes(&mut self, update: impl FnOnce(&StudentWindows)) {
+        let before = self.notes_height();
+        update(&self.windows);
+        if self.notes_height() != before {
+            self.number += 1;
+        }
+    }
+
+    /// How much room the notes take up, if there are any.
+    fn notes_height(&self) -> Option<f32> {
+        let notes = self.windows.notes();
+        notes.window().is_visible().then(|| notes.get_wanted_height().round())
     }
 
     fn show(&mut self, scene: Scene) {
@@ -482,21 +586,34 @@ impl Student {
     }
 
     fn go_on(&mut self, now: Instant) {
+        if !self.is_on {
+            return;
+        }
+        self.update_notes(StudentWindows::tick);
+        let is_moving = self.screen.get_program() == Program::Game && !self.has_to_wait();
+        if is_moving || self.screen.get_screensaver() {
+            self.screen.set_beat(self.screen.get_beat() + 1);
+        }
         if self.work.idle {
             let idle = now - self.began + Duration::from_secs(6 * 60);
             lock(&self.facts.status).idle_seconds = idle.as_secs() as u32;
             return;
         }
+        if self.back.is_some_and(|back| now >= back) {
+            self.come_back();
+        }
+        if self.resting.is_some_and(|until| now >= until) && self.is_free() {
+            self.rest(false);
+        }
         self.read(now);
         self.watch(now);
+        self.decide(now);
         if self.has_to_wait() {
             // They pick up where they left off, but not at once.
             self.next = now + Duration::from_millis(800);
             return;
         }
-        if self.screen.get_program() == Program::Game {
-            self.screen.set_beat(self.screen.get_beat() + 1);
-        }
+        self.take_up_what_is_there();
         self.move_along();
         if now >= self.next {
             let pause = self.work_a_little();
@@ -507,11 +624,50 @@ impl Student {
     /// Something is in the way, or someone else is using this PC.
     fn has_to_wait(&self) -> bool {
         let shared = self.scene.shared.as_ref();
-        self.scene.locked_by.is_some()
-            || self.scene.eyes_up.is_some()
-            || self.scene.watching.control.is_some()
+        !self.is_free()
             || shared.is_some_and(|shared| shared.options.full_screen)
             || !self.scene.letters.is_empty()
+            || self.screen.get_screensaver()
+            || self.screen.get_asks_to_save()
+            || self.back.is_some()
+    }
+
+    /// Nobody can do anything with a teacher's hand on the mouse, or behind a cover.
+    fn is_free(&self) -> bool {
+        self.scene.locked_by.is_none()
+            && self.scene.eyes_up.is_none()
+            && self.scene.watching.control.is_none()
+    }
+
+    /// Someone may have closed what this student was working with.
+    fn take_up_what_is_there(&mut self) {
+        if self.programs.has_lost_work() && writes(self.work.program) {
+            self.begin_text(self.work.number, 0.0);
+        }
+        let in_front = self.screen.get_program();
+        if in_front == Program::Desktop || self.programs.is_open(self.work.program) {
+            return;
+        }
+        self.work.program = in_front;
+        if writes(in_front) {
+            self.begin_text(self.work.number + self.seat, 0.25);
+        }
+    }
+
+    /// Answers Writer's question. Everyone wants to keep their essay.
+    fn decide(&mut self, now: Instant) {
+        if !self.screen.get_asks_to_save() {
+            self.asked = None;
+            return;
+        }
+        let due = match self.asked {
+            Some(due) => due,
+            None => now + self.takes(2_500, 6_000),
+        };
+        self.asked = Some(due);
+        if now >= due && self.is_free() {
+            self.screen.invoke_decided(Unsaved::Save);
+        }
     }
 
     /// Small steps towards where the page or the curve should be.
@@ -539,7 +695,7 @@ impl Student {
             // Nobody leaves the PC alone for long.
             Program::Desktop => {
                 if self.random.next().is_multiple_of(4) {
-                    open(&self.screen, &self.facts, self.work.program);
+                    self.programs.show(self.work.program);
                 }
                 self.takes(1_500, 3_000)
             }
@@ -628,7 +784,9 @@ impl Student {
     fn finish_the_word(&mut self) {
         let left = self.rest.as_str();
         let end = left.find(|letter: char| !letter.is_alphanumeric()).unwrap_or(left.len());
-        if end > 0 && self.screen.get_program() == self.work.program && !self.is_at_word_start() {
+        let is_writing =
+            self.screen.get_program() == self.work.program && writes(self.work.program);
+        if end > 0 && is_writing && !self.is_at_word_start() {
             self.write(&left[..end], false);
             self.rest = left[end..].chars();
         }
@@ -671,10 +829,7 @@ impl Student {
             let due = now + self.takes(1_800 + slowness * 700, 2_800 + slowness * 900);
             self.reading = Some(Reading { id, due, has_answer: false });
         }
-        // Nobody can answer with a teacher's hand on the mouse, or behind a cover.
-        let is_free = self.scene.eyes_up.is_none()
-            && self.scene.locked_by.is_none()
-            && self.scene.watching.control.is_none();
+        let is_free = self.is_free() && !self.screen.get_screensaver();
         let Some(reading) = &mut self.reading else { return };
         if now < reading.due || !is_free {
             return;
@@ -738,6 +893,73 @@ impl Student {
         }
     }
 
+    // ---- What a teacher does from the console
+
+    fn run(&mut self, command: &RunCommand) -> Result<Reply, String> {
+        match command {
+            RunCommand::Open(launch) => {
+                self.rest(false);
+                self.programs.launch(launch)?;
+            }
+            RunCommand::Programs => return Ok(Reply::Programs(self.programs.list())),
+            RunCommand::Close { file, force } => return self.programs.close(file, *force),
+            RunCommand::Volume(percent) => {
+                self.sound.set(*percent);
+                self.screen.set_volume(i32::from(self.sound.volume));
+            }
+            RunCommand::ShowDesktop => self.programs.show(Program::Desktop),
+            RunCommand::Screensaver(on) => self.rest(*on),
+            RunCommand::Power(Power { action: PowerAction::Lock, .. }) => {
+                self.leave(ScreenState::Protected);
+            }
+            RunCommand::Power(Power { action: PowerAction::SignOut, .. }) => self.sign_out(),
+            // The caretaker sees to these, and the desk to the limit.
+            RunCommand::Power(_) | RunCommand::StayOn | RunCommand::LimitVolume(_) => {
+                return Err("this can't be done for one user".into());
+            }
+        }
+        Ok(Reply::Done)
+    }
+
+    /// Starts or ends the screensaver.
+    fn rest(&mut self, on: bool) {
+        self.screen.set_screensaver(on);
+        self.resting = on.then(|| Instant::now() + self.takes(12_000, 25_000));
+    }
+
+    /// Nobody can see or use the PC for a while.
+    fn leave(&mut self, why: ScreenState) {
+        lock(&self.facts.status).screen = why;
+        self.back = Some(Instant::now() + self.takes(9_000, 16_000));
+    }
+
+    fn sign_out(&mut self) {
+        self.rest(false);
+        self.programs.end_all();
+        lock(&self.facts.status).user = None;
+        self.leave(ScreenState::NoUser);
+    }
+
+    fn come_back(&mut self) {
+        self.back = None;
+        if lock(&self.facts.status).user.is_none() {
+            self.sign_in();
+        }
+        lock(&self.facts.status).screen = ScreenState::Live;
+        self.number += 1;
+    }
+
+    fn switched(&mut self, how: Switched) {
+        self.is_on = how == Switched::On;
+        match how {
+            Switched::Off => self.sign_out(),
+            Switched::Asleep => {}
+            Switched::On => {
+                self.back = self.back.map(|_| Instant::now() + self.takes(1_000, 4_000));
+            }
+        }
+    }
+
     // ---- What a teacher does with their mouse and keyboard
 
     /// Where a window is, unless it is closed.
@@ -762,6 +984,9 @@ impl Student {
             let part = |value: u16, size: f32| f32::from(value) / f32::from(u16::MAX) * size;
             (part(x, FULL.0), part(y, FULL.1))
         };
+        if self.screen.get_screensaver() && event != InputEvent::ReleaseAll {
+            return self.rest(false);
+        }
         match event {
             InputEvent::Move { x, y } => self.move_to(place(x, y)),
             InputEvent::Button { button, down, x, y } => {
@@ -814,11 +1039,11 @@ impl Student {
                 self.held.iter().any(|held| hands::heard(*held) == Some(char::from(wanted)))
             };
             // What Windows itself does with keys.
-            let closes = key == 0x73 && has(Key::Alt);
-            let clears = key == u16::from(b'D') && has(Key::Meta);
-            if closes || clears {
-                open(&self.screen, &self.facts, Program::Desktop);
-                return;
+            if key == 0x73 && has(Key::Alt) {
+                return self.programs.leave(self.screen.get_program());
+            }
+            if key == u16::from(b'D') && has(Key::Meta) {
+                return self.programs.show(Program::Desktop);
             }
             self.held.push(key);
         }
@@ -904,6 +1129,7 @@ impl Student {
             stage.has_changed(self.windows.shared()),
             stage.has_changed(self.windows.letter()),
             stage.has_changed(self.windows.banner()),
+            stage.has_changed(self.windows.notes()),
             covers.iter().any(|cover| stage.has_changed(cover)),
         ];
         changed.contains(&true)
@@ -939,11 +1165,22 @@ impl Student {
             let width = banner.get_wanted_width().ceil();
             canvas.draw(stage, banner, (((FULL.0 - width) / 2.0) as u32, 0), (width, 38.0))?;
         }
+        if let Some(height) = self.notes_height() {
+            let left = FULL.0 - NOTES_WIDTH - NOTES_MARGIN;
+            let top = FULL.1 - TASKBAR - NOTES_MARGIN - height;
+            let corner = (left as u32, top.max(0.0) as u32);
+            canvas.draw(stage, self.windows.notes(), corner, (NOTES_WIDTH, height))?;
+        }
         if let Some((x, y)) = self.pointer {
             draw_pointer(canvas, x as u32, y as u32);
         }
         Ok(())
     }
+}
+
+/// Whether a student types in it.
+fn writes(program: Program) -> bool {
+    matches!(program, Program::Writer | Program::Code)
 }
 
 /// A title bar and a shadow, as Windows gives them to a window.
@@ -975,37 +1212,6 @@ fn draw_in(
 ) -> Result<(), PlatformError> {
     let corner = (place.left as u32, place.top as u32);
     canvas.draw(stage, window, corner, (place.width, place.height))
-}
-
-fn open(screen: &PracticeScreen, facts: &Facts, program: Program) {
-    screen.set_program(program);
-    screen.set_typed(screen.get_typed() + 1);
-    lock(&facts.status).active_app = name_of(program).map(str::to_owned);
-}
-
-pub fn name_of(program: Program) -> Option<&'static str> {
-    match program {
-        Program::Desktop => None,
-        Program::Writer => Some("Writer"),
-        Program::Browser => Some("Browser"),
-        Program::Tables => Some("Tables"),
-        Program::Graphs => Some("Graphs"),
-        Program::Draw => Some("Draw"),
-        Program::Code => Some("Code"),
-        Program::Game => Some("Star Hopper"),
-    }
-}
-
-fn visit(screen: &PracticeScreen, address: &str) {
-    let address = address.trim();
-    screen.set_scroll(0.0);
-    match ADDRESSES.iter().position(|own| *own == address) {
-        Some(page) => {
-            screen.set_page(page as i32);
-            screen.set_visited(SharedString::new());
-        }
-        None => screen.set_visited(address.into()),
-    }
 }
 
 /// An arrow with a white edge. `#` is dark, `.` is white.
@@ -1058,19 +1264,20 @@ impl Random {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
+    use jiff::SignedDuration;
     use rw_proto::{Letter, MonitorChoice};
-    use rw_student::{EyesUp, Received, Watching};
+    use rw_student::{Deed, EyesUp, Leaving, Platform, Received, Watching};
 
-    use super::*;
+    use super::{super::pc::PracticePc, *};
 
     const PATIENCE: Duration = Duration::from_secs(10);
 
-    fn working(program: Program) -> Work {
+    pub fn working(program: Program) -> Work {
         Work { program, number: 0, done: 0.5, idle: false }
     }
 
-    fn eventually(what: &str, mut check: impl FnMut() -> bool) {
+    pub fn eventually(what: &str, mut check: impl FnMut() -> bool) {
         let end = Instant::now() + PATIENCE;
         while !check() {
             assert!(Instant::now() < end, "gave up waiting until {what}");
@@ -1078,7 +1285,7 @@ mod tests {
         }
     }
 
-    fn helped() -> Scene {
+    pub fn helped() -> Scene {
         let watching = Watching { control: Some("Ms Okonkwo".into()), ..Watching::default() };
         Scene { watching, ..Scene::default() }
     }
@@ -1169,14 +1376,13 @@ mod tests {
     #[test]
     fn a_helping_teacher_types_and_pastes_into_an_essay() {
         let screens = Screens::start(vec![working(Program::Writer)], 1).unwrap();
-        let pc = super::super::pc::PracticePc::new(&screens, 0);
+        let (pc, _) = PracticePc::new(&screens, 0);
         let send = |job| screens.jobs.send(job).unwrap();
         send(Job::Show(0, Box::new(helped())));
         let before = screens.picture(0).unwrap();
         let control = Modifiers { control: true, ..Modifiers::default() };
         send(Job::Press(0, control, u16::from(b'A')));
         send(Job::Press(0, control, u16::from(b'C')));
-        use rw_student::Platform;
         eventually("the essay is on the clipboard", || {
             pc.clipboard().unwrap().starts_with("Water never stops moving.")
         });
@@ -1219,22 +1425,138 @@ mod tests {
 
     #[test]
     fn programs_open_and_close_like_real_ones() {
-        let screens = Screens::start(vec![working(Program::Writer)], 1).unwrap();
-        let pc = super::super::pc::PracticePc::new(&screens, 0);
-        use rw_student::Platform;
+        let screens = Screens::start(vec![working(Program::Tables)], 1).unwrap();
+        let (pc, _) = PracticePc::new(&screens, 0);
         let program = || pc.status().active_app;
-        assert_eq!(program().as_deref(), Some("Writer"));
-        screens.jobs.send(Job::Show(0, Box::new(helped()))).unwrap();
+        assert_eq!(program().as_deref(), Some("Tables"));
+        // Behind it is what this student looked at before.
         let alt = Modifiers { alt: true, ..Modifiers::default() };
+        screens.jobs.send(Job::Show(0, Box::new(helped()))).unwrap();
         screens.jobs.send(Job::Press(0, alt, 0x73)).unwrap();
-        eventually("the program is closed", || program().is_none());
+        eventually("the program is closed", || program().as_deref() == Some("Browser"));
+        screens.jobs.send(Job::Press(0, alt, 0x73)).unwrap();
+        eventually("the desktop is all there is", || program().is_none());
         screens.picture(0).unwrap();
         // The second button along the bottom.
-        let (x, y) = (65_535 / 1280 * 87, 65_535 / 800 * 776);
+        click(&pc, 87, 776);
+        eventually("the browser is open", || program().as_deref() == Some("Browser"));
+    }
+
+    /// Where the button is on the made-up monitor.
+    fn click(pc: &PracticePc, x: u32, y: u32) {
+        let (x, y) = ((65_535 * x / SIZE.0) as u16, (65_535 * y / SIZE.1) as u16);
         for down in [true, false] {
             let click = InputEvent::Button { button: PointerButton::Left, down, x, y };
             pc.input(click, MonitorChoice::Primary);
         }
-        eventually("the browser is open", || program().as_deref() == Some("Browser"));
+    }
+
+    #[test]
+    fn writer_asks_the_helping_teacher_before_it_closes() {
+        let screens = Screens::start(vec![working(Program::Writer)], 40).unwrap();
+        let (pc, _) = PracticePc::new(&screens, 0);
+        let browser = || pc.status().active_app.as_deref() == Some("Browser");
+        let ask = || {
+            let alt = Modifiers { alt: true, ..Modifiers::default() };
+            screens.jobs.send(Job::Press(0, alt, 0x73)).unwrap();
+            // The question has to be drawn before anyone can click on it.
+            screens.picture(0).unwrap();
+        };
+        screens.jobs.send(Job::Show(0, Box::new(helped()))).unwrap();
+        ask();
+        // "Go on writing" is the last of the three, and nobody else decides.
+        thread::sleep(TICK * 3);
+        assert!(!browser());
+        click(&pc, 769, 422);
+        screens.picture(0).unwrap();
+        click(&pc, 635, 422);
+        thread::sleep(TICK);
+        assert!(!browser(), "the question had gone");
+        ask();
+        click(&pc, 635, 422);
+        eventually("it is closed", browser);
+    }
+
+    #[test]
+    fn a_limit_keeps_the_volume_the_student_had() {
+        let mut sound = Sound { volume: 90, limit: None };
+        sound.limit(Some(30));
+        assert_eq!(sound.volume, 30);
+        sound.set(20);
+        assert_eq!(sound.volume, 20, "quieter is fine");
+        sound.set(70);
+        assert_eq!(sound.volume, 30);
+        sound.limit(Some(0));
+        assert_eq!(sound.volume, 0);
+        sound.limit(None);
+        assert_eq!(sound.volume, 70);
+        sound.limit(None);
+        assert_eq!(sound.volume, 70);
+    }
+
+    #[test]
+    fn a_locked_pc_and_a_signed_out_one_show_nothing_for_a_while() {
+        let screens = Screens::start(vec![working(Program::Browser)], 20).unwrap();
+        let (pc, _) = PracticePc::new(&screens, 0);
+        let screen = || pc.status().screen;
+        let go = |action| {
+            let power = Power { action, seconds: 0, force: false };
+            assert_eq!(pc.run(&RunCommand::Power(power)), Ok(Reply::Done));
+        };
+        go(PowerAction::Lock);
+        assert_eq!(screen(), ScreenState::Protected);
+        assert_eq!(pc.status().active_app.as_deref(), Some("Browser"));
+        eventually("the student unlocks it", || screen() == ScreenState::Live);
+
+        go(PowerAction::SignOut);
+        assert_eq!(screen(), ScreenState::NoUser);
+        assert_eq!((pc.status().user, pc.status().active_app), (None, None));
+        eventually("the student signs in", || screen() == ScreenState::Live);
+        assert_eq!(pc.status().user.as_deref(), Some("student1"));
+        assert_eq!(pc.status().active_app.as_deref(), Some("Browser"));
+    }
+
+    #[test]
+    fn a_screensaver_ends_when_the_student_is_back() {
+        let screens = Screens::start(vec![working(Program::Browser)], 20).unwrap();
+        let (pc, _) = PracticePc::new(&screens, 0);
+        let before = screens.picture(0).unwrap();
+        pc.run(&RunCommand::Screensaver(true)).unwrap();
+        let resting = screens.picture(0).unwrap();
+        // Nearly all of it is dark.
+        let dark = |frame: &Frame| {
+            let dark = frame.pixels.chunks_exact(4).filter(|dot| dot[..3].iter().all(|c| *c < 60));
+            dark.count() as f32 / (SIZE.0 * SIZE.1) as f32
+        };
+        assert!(dark(&resting) > 0.9 && dark(&before) < 0.5);
+        eventually("it ends", || dark(&screens.picture(0).unwrap()) < 0.5);
+    }
+
+    #[test]
+    fn students_see_the_countdown_and_what_was_done() {
+        let screens = Screens::start(vec![working(Program::Tables)], 1).unwrap();
+        let (pc, _) = PracticePc::new(&screens, 0);
+        // The clock along the bottom may change at any time.
+        let corner = || {
+            let frame = screens.picture(0).unwrap();
+            let line = |y: usize| {
+                let start = (y * SIZE.0 as usize + 900) * 4;
+                frame.pixels[start..start + 380 * 4].to_vec()
+            };
+            (500..750).flat_map(line).collect::<Vec<u8>>()
+        };
+        screens.jobs.send(Job::Show(0, Box::new(helped()))).unwrap();
+        let before = corner();
+        let from = "Ms Okonkwo".to_owned();
+        let end = Timestamp::now() + SignedDuration::from_secs(90);
+        let leaving = Leaving { from: from.clone(), action: PowerAction::ShutDown, at: end };
+        let scene = Scene { leaving: Some(leaving), ..helped() };
+        screens.jobs.send(Job::Show(0, Box::new(scene))).unwrap();
+        let counting = corner();
+        assert!(counting != before);
+        screens.jobs.send(Job::Show(0, Box::new(helped()))).unwrap();
+        assert!(corner() == before, "it goes away when it is called off");
+        pc.tell(&News { from, deed: Deed::Opened("example.org".into()) });
+        eventually("the note is there", || corner() != before);
     }
 }
