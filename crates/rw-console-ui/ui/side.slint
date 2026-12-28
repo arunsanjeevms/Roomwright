@@ -97,6 +97,11 @@ component SentRow {
     }
 }
 
+// Two actions share a line. They reach the same people as the rows above.
+component Pair inherits HorizontalLayout {
+    spacing: 2px;
+}
+
 component Title {
     in property <string> text;
     HorizontalLayout {
@@ -129,6 +134,11 @@ export component SidePanel inherits Rectangle {
     callback write;
     callback ask;
     callback show-or-stop;
+    callback open-things;
+    callback programs;
+    callback sound;
+    callback power;
+    callback wake;
     callback share-theirs;
     callback share-here;
     callback let-use(on: bool);
@@ -254,6 +264,49 @@ export component SidePanel inherits Rectangle {
                         clicked => { root.show-or-stop(); }
                     }
 
+                    Pair {
+                        ActionRow {
+                            preferred-width: 0px;
+                            horizontal-stretch: 1;
+                            icon: Icons.open;
+                            text: @tr("Open…");
+                            enabled: root.reachable;
+                            clicked => { root.open-things(); }
+                        }
+
+                        ActionRow {
+                            preferred-width: 0px;
+                            horizontal-stretch: 1;
+                            icon: Icons.programs;
+                            text: @tr("Programs…");
+                            enabled: root.reachable;
+                            clicked => { root.programs(); }
+                        }
+                    }
+
+                    Pair {
+                        ActionRow {
+                            preferred-width: 0px;
+                            horizontal-stretch: 1;
+                            icon: root.audience.loudest == 0 ? Icons.sound-off : Icons.sound;
+                            tint: root.audience.loudest >= 0 ? Theme.orange : Theme.blue;
+                            text: root.audience.loudest == 0 ? @tr("Silent")
+                                : root.audience.loudest > 0 ? @tr("Up to {}%", root.audience.loudest) : @tr("Sound…");
+                            active: root.audience.loudest >= 0;
+                            enabled: root.reachable;
+                            clicked => { root.sound(); }
+                        }
+
+                        ActionRow {
+                            preferred-width: 0px;
+                            horizontal-stretch: 1;
+                            icon: Icons.power;
+                            text: @tr("Power…");
+                            enabled: root.reachable;
+                            clicked => { root.power(); }
+                        }
+                    }
+
                     if root.audience.hands > 0: ActionRow {
                         icon: Icons.hand;
                         tint: Theme.orange;
@@ -296,6 +349,12 @@ export component SidePanel inherits Rectangle {
 
                     if root.selection.count > 0: VerticalLayout {
                         spacing: 2px;
+
+                        if root.selection.asleep > 0: ActionRow {
+                            icon: Icons.sun;
+                            text: root.selection.asleep == 1 ? @tr("Wake this PC") : @tr("Wake {} PCs", root.selection.asleep);
+                            clicked => { root.wake(); }
+                        }
 
                         ActionRow {
                             icon: Icons.look;
