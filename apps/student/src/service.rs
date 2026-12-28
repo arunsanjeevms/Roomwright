@@ -24,7 +24,10 @@ use rw_win::{
 use tokio::{fs::File, sync::watch, task::spawn_blocking, time::timeout};
 use zeroize::Zeroizing;
 
-use crate::{Practice, platform::RealMachine};
+use crate::{
+    Practice,
+    machine::{RealMachine, Whose},
+};
 
 pub const SERVICE_NAME: &str = "RoomwrightStudent";
 pub const AGENT_PROGRAM: &str = "roomwright-agent.exe";
@@ -98,10 +101,11 @@ impl Service {
                 let board = Switchboard::start();
                 let desk = board.desk();
                 let as_user = matches!(seat, Seat::SignedInUser(_));
+                let whose = if as_user { Whose::SignedInUser } else { Whose::ThisUser };
                 let keeper = keep_agent(board, agent, practice, as_user, changes.subscribe());
                 let machine: Arc<dyn Machine> = match practice.careful {
                     true => Arc::new(SimulatedPc::new(1)),
-                    false => Arc::new(RealMachine),
+                    false => Arc::new(RealMachine::new(&folder, whose)),
                 };
                 (desk, machine, Some(tokio::spawn(keeper)))
             }

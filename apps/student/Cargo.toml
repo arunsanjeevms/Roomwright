@@ -19,12 +19,14 @@ clap.workspace = true
 jiff.workspace = true
 rw-link.workspace = true
 rw-media.workspace = true
+rw-policy.workspace = true
 rw-proto.workspace = true
 rw-student.workspace = true
 rw-store.workspace = true
 rw-student-ui.workspace = true
 rw-ui.workspace = true
 rw-win.workspace = true
+serde.workspace = true
 slint = { workspace = true, features = ["unstable-winit-030"] }
 tokio = { workspace = true, features = ["fs"] }
 tracing.workspace = true
