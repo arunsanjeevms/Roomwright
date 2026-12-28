@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    pin::Pin,
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicU32, AtomicU64, Ordering},
@@ -12,8 +13,9 @@ use std::{
 use jiff::Timestamp;
 use rw_link::{CloseReason, LinkOptions, LinkSender, Secured};
 use rw_proto::{
-    Capabilities, Command, Hello, InputEvent, LogFilter, Refusal, Reply, RequestId, SealedCommand,
-    StudentEvent, ToConsole, ToStudent, agree_version, decode, encode, frame::Channel,
+    Capabilities, Command, Hello, InputEvent, LogFilter, Refusal, Reply, RequestId, Role,
+    ScreenState, SealedCommand, StudentEvent, ToConsole, ToStudent, agree_version, decode, encode,
+    frame::Channel,
 };
 use rw_store::{ActionRecord, Outcome};
 use tokio::{
@@ -26,6 +28,8 @@ use crate::{ConsoleEvent, LinkState, RequestError, console::Shared};
 
 const HELLO_LIMIT: Duration = Duration::from_secs(5);
 const REPLY_LIMIT: Duration = Duration::from_secs(15);
+/// Files can be large, and drives slow. A PC that is gone is noticed much sooner.
+const FILE_LIMIT: Duration = Duration::from_secs(120);
 
 fn next_number() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -33,6 +37,9 @@ fn next_number() -> u64 {
 }
 
 type Pending = HashMap<RequestId, oneshot::Sender<Result<Reply, Refusal>>>;
+
+/// What will come back for a command that is on its way.
+pub(crate) type Answer = Pin<Box<dyn Future<Output = Result<Reply, RequestError>> + Send>>;
 
 /// A live connection to one PC. Clones share it.
 #[derive(Clone)]
@@ -43,10 +50,15 @@ pub(crate) struct Session {
     /// Commands on their way to the link. It has no limit, because dropping one
     /// would be worse than sending it late.
     outbox: mpsc::UnboundedSender<Vec<u8>>,
+    /// The same for files, which give way to everything else.
+    bulk: mpsc::UnboundedSender<Vec<u8>>,
     pending: Arc<Mutex<Pending>>,
     next_request: Arc<AtomicU32>,
     filter: Arc<Mutex<LogFilter>>,
     capabilities: Capabilities,
+    role: Option<Role>,
+    /// Who is signed in, as far as the PC has told.
+    user: Arc<Mutex<Option<String>>>,
 }
 
 /// A command that is on its way, in the order it was submitted.
@@ -55,29 +67,37 @@ pub(crate) struct Submitted {
     detail: String,
     logged: bool,
     id: RequestId,
+    limit: Duration,
     answer: Result<oneshot::Receiver<Result<Reply, Refusal>>, RequestError>,
 }
 
-impl Session {
-    fn new(name: String, sender: LinkSender, capabilities: Capabilities) -> Self {
-        let (outbox, mut waiting) = mpsc::unbounded_channel::<Vec<u8>>();
-        let link = sender.clone();
-        tokio::spawn(async move {
-            while let Some(bytes) = waiting.recv().await {
-                if link.send(Channel::Control, bytes).await.is_err() {
-                    return;
-                }
+/// Passes messages on to the link in their order.
+fn outbox(link: LinkSender, channel: Channel) -> mpsc::UnboundedSender<Vec<u8>> {
+    let (outbox, mut waiting) = mpsc::unbounded_channel::<Vec<u8>>();
+    tokio::spawn(async move {
+        while let Some(bytes) = waiting.recv().await {
+            if link.send(channel, bytes).await.is_err() {
+                return;
             }
-        });
+        }
+    });
+    outbox
+}
+
+impl Session {
+    fn new(hello: &Hello, sender: LinkSender) -> Self {
         Self {
             id: next_number(),
-            name,
+            name: hello.name.clone(),
+            outbox: outbox(sender.clone(), Channel::Control),
+            bulk: outbox(sender.clone(), Channel::Bulk),
             sender,
-            outbox,
             pending: Arc::default(),
             next_request: Arc::default(),
             filter: Arc::default(),
-            capabilities,
+            capabilities: hello.capabilities,
+            role: hello.role,
+            user: Arc::default(),
         }
     }
 
@@ -92,6 +112,16 @@ impl Session {
 
     pub(crate) fn capabilities(&self) -> Capabilities {
         self.capabilities
+    }
+
+    /// What this console may do there.
+    pub(crate) fn role(&self) -> Option<Role> {
+        self.role
+    }
+
+    /// Who is signed in there, if anyone.
+    pub(crate) fn user(&self) -> Option<String> {
+        self.user.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     pub(crate) fn close(&self) {
@@ -111,7 +141,14 @@ impl Session {
         let id = RequestId(self.next_request.fetch_add(1, Ordering::Relaxed));
         let answer = self.dispatch(id, command);
         let (action, detail) = (command.audit_name(), command.audit_detail());
-        Submitted { action, detail, logged, id, answer }
+        Submitted { action, detail, logged, id, limit: limit(command), answer }
+    }
+
+    /// Sends a command whose effect somebody else puts into the log.
+    pub(crate) fn ask(&self, command: &Command) -> Answer {
+        let id = RequestId(self.next_request.fetch_add(1, Ordering::Relaxed));
+        let (session, limit, answer) = (self.clone(), limit(command), self.dispatch(id, command));
+        Box::pin(async move { session.wait(id, limit, answer?).await })
     }
 
     /// Sent in order with everything else, and never answered.
@@ -128,11 +165,13 @@ impl Session {
     ) -> Result<oneshot::Receiver<Result<Reply, Refusal>>, RequestError> {
         let failed =
             |e: &dyn std::fmt::Display| RequestError::Refused(Refusal::Failed(e.to_string()));
+        let channel = command.channel();
         let command = SealedCommand::new(command).map_err(|e| failed(&e))?;
         let bytes = encode(&ToStudent::Request { id, command }).map_err(|e| failed(&e))?;
         let (reply, answer) = oneshot::channel();
         self.pending().insert(id, reply);
-        if self.outbox.send(bytes).is_err() {
+        let outbox = if channel == Channel::Bulk { &self.bulk } else { &self.outbox };
+        if outbox.send(bytes).is_err() {
             self.pending().remove(&id);
             return Err(RequestError::Offline);
         }
@@ -145,9 +184,9 @@ impl Session {
         shared: &Shared,
         submitted: Submitted,
     ) -> Result<Reply, RequestError> {
-        let Submitted { action, detail, logged, id, answer } = submitted;
+        let Submitted { action, detail, logged, id, limit, answer } = submitted;
         let result = match answer {
-            Ok(answer) => self.wait(id, answer).await,
+            Ok(answer) => self.wait(id, limit, answer).await,
             Err(error) => Err(error),
         };
         if logged {
@@ -159,10 +198,11 @@ impl Session {
     async fn wait(
         &self,
         id: RequestId,
+        limit: Duration,
         answer: oneshot::Receiver<Result<Reply, Refusal>>,
     ) -> Result<Reply, RequestError> {
         let outcome = tokio::select! {
-            outcome = timeout(REPLY_LIMIT, answer) => outcome,
+            outcome = timeout(limit, answer) => outcome,
             _ = self.sender.closed() => return Err(RequestError::Offline),
         };
         self.pending().remove(&id);
@@ -196,6 +236,10 @@ impl Session {
         };
         shared.log.write(Timestamp::now(), record);
     }
+}
+
+fn limit(command: &Command) -> Duration {
+    if matches!(command, Command::Files(_)) { FILE_LIMIT } else { REPLY_LIMIT }
 }
 
 /// Checks who connected and serves them until the connection ends. Returns
@@ -254,7 +298,7 @@ pub(crate) async fn serve(
         return false;
     }
 
-    let session = Session::new(hello.name, sender, hello.capabilities);
+    let session = Session::new(&hello, sender);
     if !shared.register(key, &session) {
         session.close();
         return false;
@@ -282,6 +326,15 @@ pub(crate) async fn serve(
                 }
             }
             Ok(ToConsole::Event(StudentEvent::Status(status))) => {
+                let has_user = status.screen != ScreenState::NoUser;
+                let user = has_user.then(|| status.user.clone().unwrap_or_default());
+                let mut known = session.user.lock().unwrap_or_else(PoisonError::into_inner);
+                let has_arrived = known.is_none() && user.is_some();
+                *known = user;
+                drop(known);
+                if has_arrived {
+                    shared.moves.someone_arrived();
+                }
                 shared.emit(ConsoleEvent::Status { pc: key, status });
             }
             Ok(ToConsole::Event(StudentEvent::HandRaised(raised))) => {
