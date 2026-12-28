@@ -5,16 +5,21 @@
 
 pub mod clipboard;
 pub mod closing;
+pub mod desktop;
 pub mod dialogs;
 pub mod folders;
 pub mod input;
+pub mod launch;
 pub mod network;
 pub mod place;
+pub mod power;
 pub mod programs;
 pub mod resources;
+pub mod running;
 pub mod secrets;
 pub mod service;
 pub mod session;
+pub mod sound;
 pub mod system;
 pub mod usage;
 
