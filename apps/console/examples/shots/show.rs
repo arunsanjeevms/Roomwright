@@ -217,6 +217,8 @@ impl Show {
     }
 
     pub fn save(&self, name: &str) -> Done {
+        // Whatever moves begins to do so when it is drawn for the first time.
+        self.main().picture()?;
         self.wait(Duration::from_millis(250));
         self.main().save(&self.out.join(format!("{name}.png")))
     }
@@ -259,6 +261,7 @@ impl Look<'_> {
     }
 
     pub fn save(&self, name: &str) -> Done {
+        self.actor().picture()?;
         self.show.wait(Duration::from_millis(250));
         self.actor().save(&self.show.out.join(format!("{name}.png")))
     }

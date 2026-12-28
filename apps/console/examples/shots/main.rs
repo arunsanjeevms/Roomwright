@@ -19,7 +19,7 @@ type Done = Result<(), Box<dyn Error>>;
 /// A name and what to photograph. Scenes leave the lesson as they found it.
 type Scene = (&'static str, fn(&Show) -> Done);
 
-const CLASS: [Scene; 14] = [
+const CLASS: [Scene; 18] = [
     ("room", room),
     ("chosen", chosen),
     ("eyes-up", eyes_up),
@@ -32,6 +32,10 @@ const CLASS: [Scene; 14] = [
     ("share", share),
     ("their-screen", their_screen),
     ("keys", keys),
+    ("open", open),
+    ("programs", programs),
+    ("sound", sound),
+    ("power", power),
     ("places", places),
     ("settings", settings),
 ];
@@ -230,6 +234,108 @@ fn keys(show: &Show) -> Done {
     show.click("Name");
     show.type_text("Open Notepad");
     show.save("keys")?;
+    show.escape();
+    Ok(())
+}
+
+fn open(show: &Show) -> Done {
+    show.click("Open…");
+    show.type_text("sky.example/clouds");
+    show.save("open")?;
+    show.click("Open");
+    show.wait(A_MOMENT);
+    show.save("opened")?;
+    show.look_at("Amira Khan", |look| look.save("open-student"))?;
+    show.escape();
+    Ok(())
+}
+
+fn programs(show: &Show) -> Done {
+    show.click("Programs…");
+    show.wait(A_MOMENT);
+    show.save("programs")?;
+    show.escape();
+    // One who plays, with an essay behind the game.
+    show.click("Hugo Silva");
+    show.click("Programs…");
+    show.wait(A_MOMENT);
+    show.click("Also what works in the background");
+    show.save("programs-one")?;
+    show.click("Also what works in the background");
+    show.click("Close");
+    show.wait(Duration::from_millis(400));
+    show.save("programs-asking")?;
+    show.click("Done");
+    show.escape();
+    // One who is writing sees the question at once.
+    show.click("Amira Khan");
+    show.click("Programs…");
+    show.wait(Duration::from_millis(400));
+    show.click("Close");
+    show.click("Done");
+    show.look_at("Amira Khan", |look| look.save("programs-student"))?;
+    show.escape();
+    Ok(())
+}
+
+fn sound(show: &Show) -> Done {
+    show.click("Sound…");
+    show.save("sound")?;
+    show.click("Limit it");
+    show.save("sound-limit")?;
+    show.click("Limit");
+    show.wait(A_MOMENT);
+    show.save("sound-limited")?;
+    show.click("Up to 30%");
+    show.click("Silence");
+    show.save("sound-silence")?;
+    show.click("End the limit");
+    Ok(())
+}
+
+fn power(show: &Show) -> Done {
+    show.click("Power…");
+    show.save("power")?;
+    show.click("How long students see a countdown first");
+    show.save("power-wait")?;
+    show.escape();
+    show.click("Shut down");
+    show.wait(A_MOMENT);
+    show.save("leaving")?;
+    show.colours(ColorScheme::Dark);
+    show.save("leaving-dark")?;
+    show.colours(ColorScheme::Light);
+    show.look_at("Amira Khan", |look| look.save("leaving-student"))?;
+    show.click("Call it off");
+    show.escape();
+
+    show.main().holding(Key::Control, |_| {
+        ["Amira Khan", "Ben Otieno"].iter().for_each(|name| show.click(name));
+    });
+    show.click("Power…");
+    show.main().key(Key::Tab);
+    show.save("power-two")?;
+    // The first in the list is "No countdown".
+    show.click("How long students see a countdown first");
+    show.main().key(Key::Escape);
+    (0..2).for_each(|_| show.main().key(Key::UpArrow));
+    show.click("Shut down");
+    show.until("both are off", || show.sees("Wake 2 PCs"));
+    show.save("asleep")?;
+    show.click("Wake 2 PCs");
+    show.wait(A_MOMENT);
+    show.save("waking")?;
+    show.escape();
+
+    show.click("Grace Lin");
+    show.click("Power…");
+    show.click("Lock Windows");
+    show.click("How long students see a countdown first");
+    show.main().key(Key::Escape);
+    (0..2).for_each(|_| show.main().key(Key::UpArrow));
+    show.click("Lock Windows");
+    show.until("nobody can look", || show.sees("Sign-in screen"));
+    show.save("locked-windows")?;
     show.escape();
     Ok(())
 }
