@@ -1,7 +1,9 @@
 //! Puts what is going on into words for the student.
 
-use rw_proto::{PowerAction, ScreenState};
-use rw_student::{Deed, News, Scene, SharedScreen, SoundLimit, Watching};
+use jiff::{Timestamp, ToSpan, tz::TimeZone};
+use rw_policy::limits::time_in_words;
+use rw_proto::{Blocked, PowerAction, ScreenState};
+use rw_student::{Deed, News, RulesShown, Scene, SharedScreen, SoundLimit, TimeLeft, Watching};
 
 use crate::ui::{BannerKind, NoteKind, ViewerRow};
 
@@ -86,6 +88,50 @@ pub fn viewers(watching: &Watching) -> Vec<ViewerRow> {
     watching.connected.iter().map(row).collect()
 }
 
+/// The rules that apply here: what they are called, and who set them for how long.
+pub fn rules(rules: &RulesShown, now: Timestamp, zone: &TimeZone) -> (String, String) {
+    let name = if rules.name.trim().is_empty() { "Rules for this PC" } else { &rules.name };
+    let set = format!("{} set these rules.", rules.from);
+    let end = rules.until.and_then(|until| Timestamp::from_second(until).ok());
+    let note = match end {
+        Some(end) => format!("{set} They end {}.", moment(end, now, zone)),
+        None => set,
+    };
+    (name.to_owned(), note)
+}
+
+/// Such as "at 15:30", "tomorrow at 08:00" or "on Friday 9 January at 15:30".
+fn moment(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
+    let (at, now) = (at.to_zoned_datetime(zone.clone()), now.to_zoned_datetime(zone.clone()));
+    let tomorrow = now.date().checked_add(1.day()).ok();
+    let day = if at.date() == now.date() {
+        String::new()
+    } else if Some(at.date()) == tomorrow {
+        "tomorrow ".to_owned()
+    } else {
+        at.strftime("on %A %-d %B ").to_string()
+    };
+    format!("{day}at {}", at.strftime("%H:%M"))
+}
+
+/// What is left of the student's time for today.
+pub fn time_left(time: &TimeLeft) -> String {
+    match time.minutes {
+        0 => "Your time for today is up".to_owned(),
+        minutes => format!("{} left today", time_in_words(minutes)),
+    }
+}
+
+/// What is about to happen because the time for today is up.
+pub fn time_is_up(action: PowerAction) -> (&'static str, String) {
+    let advice = if action.ends_programs() {
+        "Your time for today is up. Save your work now."
+    } else {
+        "Your time for today is up. Your programs stay open."
+    };
+    (leaving(action, "").0, advice.to_owned())
+}
+
 /// What is about to happen to this PC, and what to do about it.
 pub fn leaving(action: PowerAction, from: &str) -> (&'static str, String) {
     match action {
@@ -154,6 +200,55 @@ pub fn news(News { from, deed }: &News) -> (NoteKind, String) {
         Deed::OpenedCommandLine => {
             (NoteKind::CommandLine, format!("{from} opened a command line on this PC"))
         }
+        Deed::SetRules(name) if name.trim().is_empty() => {
+            (NoteKind::Rules, format!("{from} set rules for this PC"))
+        }
+        Deed::SetRules(name) => (NoteKind::Rules, format!("{from} set the rules “{name}”")),
+        // They may also have come to their end by themselves.
+        Deed::LiftedRules => (NoteKind::Rules, "No rules apply to this PC any more".into()),
+        Deed::GaveTime(minutes) => {
+            (NoteKind::Time, format!("{from} gave you {} more", time_in_words(*minutes)))
+        }
+        Deed::TimeIsShort { text, .. } => (NoteKind::Time, format!("{from}: {}", text.trim())),
+        Deed::StoppedProgram(name) => {
+            (NoteKind::Blocked, format!("{name} was closed. The rules don't allow it right now."))
+        }
+        Deed::StoppingProgram { name, seconds } => {
+            let text = format!(
+                "The rules don't allow {name}. It closes in {}, so save your work.",
+                countdown_in_words(*seconds)
+            );
+            (NoteKind::Blocked, text)
+        }
+        Deed::LeftPage { what, text } => {
+            let what = match what {
+                Blocked::Site(name) | Blocked::Program(name) => name,
+                // Naming the word would only repeat it.
+                Blocked::Word(_) => "A page",
+            };
+            let why = text.as_deref().unwrap_or("The rules don't allow it right now.");
+            (NoteKind::Blocked, format!("{what} was closed. {why}"))
+        }
+    }
+}
+
+/// Whether the student needs longer to read this, because there is something to do or
+/// to learn from it.
+pub fn takes_longer(deed: &Deed) -> bool {
+    matches!(
+        deed,
+        Deed::StoppingProgram { .. }
+            | Deed::TimeIsShort { .. }
+            | Deed::LeftPage { text: Some(_), .. }
+    )
+}
+
+/// Such as "45 seconds" or "2 minutes".
+fn countdown_in_words(seconds: u32) -> String {
+    match seconds {
+        seconds if seconds % 60 == 0 => time_in_words(seconds / 60),
+        1 => "1 second".to_owned(),
+        seconds => format!("{seconds} seconds"),
     }
 }
 
@@ -183,12 +278,17 @@ fn short(what: &str) -> &str {
 }
 
 /// What the tray icon says when the pointer rests on it.
-pub fn summary(watching: &Watching) -> String {
-    if watching.connected.is_empty() {
+pub fn summary(scene: &Scene) -> String {
+    let watching = &scene.watching;
+    let mut text = if watching.connected.is_empty() {
         "Roomwright: nobody can see this PC right now".to_owned()
     } else {
         format!("Roomwright: {} can see this PC", all_of(&watching.connected))
+    };
+    if let Some(time) = &scene.time {
+        text += &format!("\n{}", time_left(time));
     }
+    text
 }
 
 fn all_of(names: &[String]) -> String {
@@ -373,7 +473,75 @@ mod tests {
                 ("Is using a command line on this PC", true),
             ]
         );
-        assert_eq!(summary(&watching), "Roomwright: A, B, C, D and E can see this PC");
-        assert_eq!(summary(&Watching::default()), "Roomwright: nobody can see this PC right now");
+        let mut scene = Scene { watching, ..Scene::default() };
+        assert_eq!(summary(&scene), "Roomwright: A, B, C, D and E can see this PC");
+        scene.watching = Watching::default();
+        assert_eq!(summary(&scene), "Roomwright: nobody can see this PC right now");
+        scene.time = Some(TimeLeft { minutes: 35, ..TimeLeft::default() });
+        assert!(summary(&scene).ends_with("\n35 minutes left today"));
+    }
+
+    #[test]
+    fn rules_say_who_set_them_and_when_they_end() {
+        let zone = TimeZone::fixed(jiff::tz::offset(1));
+        let now: Timestamp = "2026-12-28T13:00:00Z".parse().unwrap();
+        let told = |until: Option<&str>| {
+            let until = until.map(|at| at.parse::<Timestamp>().unwrap().as_second());
+            let (from, name) = ("Ms Okonkwo".into(), "Exam".into());
+            rules(&RulesShown { from, name, lines: Vec::new(), until }, now, &zone)
+        };
+        assert_eq!(told(None), ("Exam".into(), "Ms Okonkwo set these rules.".into()));
+        for (until, end) in [
+            ("2026-12-28T14:30:00Z", "at 15:30"),
+            // It is midnight there an hour before.
+            ("2026-12-28T23:15:00Z", "tomorrow at 00:15"),
+            ("2027-01-08T07:05:00Z", "on Friday 8 January at 08:05"),
+        ] {
+            let expected = format!("Ms Okonkwo set these rules. They end {end}.");
+            assert_eq!(told(Some(until)).1, expected);
+        }
+        let nameless = RulesShown { from: "Mr Lind".into(), ..RulesShown::default() };
+        assert_eq!(rules(&nameless, now, &zone).0, "Rules for this PC");
+    }
+
+    #[test]
+    fn a_student_learns_what_the_rules_do() {
+        let told = |deed| news(&News { from: "Ms Okonkwo".into(), deed }).1;
+        assert_eq!(told(Deed::SetRules("Exam".into())), "Ms Okonkwo set the rules “Exam”");
+        assert_eq!(told(Deed::SetRules(" ".into())), "Ms Okonkwo set rules for this PC");
+        assert_eq!(told(Deed::GaveTime(90)), "Ms Okonkwo gave you 1 hour 30 minutes more");
+        let text = " Save your map now. ".to_owned();
+        let short = told(Deed::TimeIsShort { minutes: 5, text });
+        assert_eq!(short, "Ms Okonkwo: Save your map now.");
+        let stopping =
+            |seconds| told(Deed::StoppingProgram { name: "Star Hopper".into(), seconds });
+        assert_eq!(
+            stopping(60),
+            "The rules don't allow Star Hopper. It closes in 1 minute, so save your work."
+        );
+        assert!(stopping(45).contains("in 45 seconds,"));
+
+        let left =
+            |what, text: Option<&str>| told(Deed::LeftPage { what, text: text.map(str::to_owned) });
+        let site = || Blocked::Site("starhopper.example".into());
+        assert_eq!(
+            left(site(), Some("Not in class.")),
+            "starhopper.example was closed. Not in class."
+        );
+        assert!(left(site(), None).ends_with("The rules don't allow it right now."));
+        let word = left(Blocked::Word("casino".into()), None);
+        assert!(word.starts_with("A page was closed.") && !word.contains("casino"), "{word}");
+    }
+
+    #[test]
+    fn time_is_counted_in_words() {
+        let left = |minutes| time_left(&TimeLeft { minutes, ..TimeLeft::default() });
+        assert_eq!(left(80), "1 hour 20 minutes left today");
+        assert_eq!(left(1), "1 minute left today");
+        assert_eq!(left(0), "Your time for today is up");
+        let (headline, advice) = time_is_up(PowerAction::SignOut);
+        assert_eq!(headline, "You will be signed out");
+        assert!(advice.contains("Save your work"));
+        assert!(time_is_up(PowerAction::Lock).1.contains("stay open"));
     }
 }
