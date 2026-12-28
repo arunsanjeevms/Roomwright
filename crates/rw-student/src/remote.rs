@@ -8,7 +8,7 @@
 //! remembers what the consoles want, and passes it on to the next agent.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io,
     sync::{
         Arc,
@@ -20,7 +20,8 @@ use std::{
 use rw_proto::{
     Command, HelpCommand, Hold, InputEvent, Letter, LookCommand, MediaPacket, Refusal, Reply,
     RunCommand, ScreenState, SealedCommand, ShareCommand, ShareEvent, ShareOptions, StreamId,
-    StudentEvent, StudentStatus, TalkCommand, ViewOptions, WallOptions, decode, encode,
+    StudentEvent, StudentStatus, TalkCommand, TerminalCommand, TerminalEvent, TerminalId,
+    ViewOptions, WallOptions, decode, encode,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::{
@@ -244,6 +245,8 @@ struct Known {
     staying: Vec<Letter>,
     share: Option<ShareOptions>,
     loudest: Option<u8>,
+    /// Command lines that are open in the current agent. They end with it.
+    terminals: HashSet<TerminalId>,
 }
 
 impl Drop for Known {
@@ -393,6 +396,7 @@ impl Board {
                     staying: Vec::new(),
                     share: None,
                     loudest: None,
+                    terminals: HashSet::new(),
                 };
                 self.sessions.insert(session, known);
                 self.tell(ToAgent::Attach { session, viewer });
@@ -416,7 +420,7 @@ impl Board {
                 self.tell(ToAgent::Announce(leaving));
             }
             // The student's windows belong to the agent.
-            Order::Student(_) | Order::RefreshShare => {}
+            Order::Student(_) | Order::RefreshShare | Order::TerminalEnded(..) => {}
         }
     }
 
@@ -427,6 +431,17 @@ impl Board {
             // It happens as soon as someone signs in.
             let _ = reply.send(if lasting { Ok(Reply::Done) } else { Err(Refusal::NoUser) });
             return;
+        }
+        if let Some(known) = self.sessions.get_mut(&session) {
+            match command {
+                Command::Terminal(TerminalCommand::Open { id, .. }) => {
+                    known.terminals.insert(id);
+                }
+                Command::Terminal(TerminalCommand::Close(id)) => {
+                    known.terminals.remove(&id);
+                }
+                _ => {}
+            }
         }
         match SealedCommand::new(&command) {
             Ok(command) => {
@@ -562,6 +577,12 @@ impl Board {
             for (_, waiting) in self.waiting.drain() {
                 let _ = waiting.reply.send(Err(Refusal::NoUser));
             }
+            for known in self.sessions.values_mut() {
+                for id in known.terminals.drain() {
+                    let ended = StudentEvent::Terminal(TerminalEvent::Ended(id));
+                    known.port.send_event(ended);
+                }
+            }
             self.status.send_replace(nobody());
         }
     }
@@ -590,7 +611,10 @@ impl Board {
                 if event == StudentEvent::Share(ShareEvent::Closed) {
                     self.forget_share(session);
                 }
-                if let Some(known) = self.sessions.get(&session) {
+                if let Some(known) = self.sessions.get_mut(&session) {
+                    if let StudentEvent::Terminal(TerminalEvent::Ended(id)) = &event {
+                        known.terminals.remove(id);
+                    }
                     known.port.send_event(event);
                 }
             }
