@@ -18,8 +18,9 @@ use tokio::{
 };
 
 use crate::{
-    AskAgain, Deed, EyesUp, Leaving, News, Received, Scene, SessionId, SharedScreen, SoundLimit,
-    StudentAction, Viewer, Watching,
+    AskAgain, Deed, Disk, EyesUp, Leaving, News, Received, Scene, SessionId, SharedScreen,
+    SoundLimit, StudentAction, Viewer, Watching,
+    files::Files,
     streams::{self, Hub},
 };
 
@@ -54,6 +55,8 @@ pub trait Platform: Send + Sync + 'static {
     fn limit_volume(&self, loudest: Option<u8>);
     /// Tells the student what has just been done here.
     fn tell(&self, news: &News);
+    /// The student's files.
+    fn disk(&self) -> Arc<dyn Disk>;
 }
 
 /// The way to one console.
@@ -223,6 +226,7 @@ struct Kept {
 /// Owns everything that happens in one student's session.
 pub struct Desk {
     platform: Arc<dyn Platform>,
+    files: Files,
     attached: HashMap<SessionId, Attached>,
     hubs: HashMap<MonitorChoice, Hub>,
     /// Who has the mouse and keyboard, and for which monitor.
@@ -245,6 +249,7 @@ impl Desk {
         let (orders, inbox) = mpsc::channel(64);
         let (publish, status) = watch::channel(tidy(platform.status()));
         let desk = Self {
+            files: Files::new(Arc::clone(&platform)),
             platform,
             attached: HashMap::new(),
             hubs: HashMap::new(),
@@ -302,6 +307,7 @@ impl Desk {
             Order::Detach(session) => {
                 self.attached.remove(&session);
                 self.end_control(session);
+                self.files.left(session);
             }
             Order::Run { session, command, reply } => {
                 self.run(session, command, reply);
@@ -392,6 +398,14 @@ impl Desk {
                 self.do_once(session, run, reply);
                 return;
             }
+            Command::Files(files) if !files.is_valid() => Err(Refusal::Unsupported),
+            Command::Files(files) => match self.attached(session).map(|it| it.viewer.clone()) {
+                Ok(viewer) => {
+                    self.files.run(session, viewer, files, reply);
+                    return;
+                }
+                Err(refusal) => Err(refusal),
+            },
         };
         // The answer says how it went, so what follows from the command comes first.
         let settled = self.settle().map_err(Refusal::Failed);
