@@ -9,18 +9,25 @@ use crate::ui::{BannerKind, NoteKind, ViewerRow};
 /// that is happening comes first.
 pub fn banner(scene: &Scene) -> Option<(BannerKind, String)> {
     let watching = &scene.watching;
-    // That the others can see it matters whatever else is going on.
-    let also =
-        if watching.for_class.is_empty() { "" } else { ", and the class can see your screen" };
+    let is_shown = !watching.for_class.is_empty();
+    let has_command_line = !watching.command_line.is_empty();
+    // These two matter whatever else is going on.
+    let command_line = has_command_line.then_some("a command line is open");
+    let class = is_shown.then_some("the class can see your screen");
+    let also = |more: &[Option<&str>]| -> String {
+        more.iter().flatten().map(|more| format!(", and {more}")).collect()
+    };
     if let Some(name) = &watching.control {
-        let text = format!("{name} is using your mouse and keyboard{also}");
-        return Some((BannerKind::Control, text));
+        let text = format!("{name} is using your mouse and keyboard");
+        return Some((BannerKind::Control, text + &also(&[command_line, class])));
     }
     if let Some(name) = &scene.locked_by {
-        let text = format!("{name} has locked your mouse and keyboard{also}");
-        return Some((BannerKind::Locked, text));
+        let text = format!("{name} has locked your mouse and keyboard");
+        return Some((BannerKind::Locked, text + &also(&[command_line, class])));
     }
-    let (kind, names, what) = if !watching.for_class.is_empty() {
+    let (kind, names, what) = if has_command_line {
+        (BannerKind::CommandLine, &watching.command_line, "using a command line on this PC")
+    } else if is_shown {
         (BannerKind::Sharing, &watching.for_class, "showing your screen to the class")
     } else if !watching.close_up.is_empty() {
         (BannerKind::Looking, &watching.close_up, "looking at your screen")
@@ -28,7 +35,8 @@ pub fn banner(scene: &Scene) -> Option<(BannerKind, String)> {
         return None;
     };
     let verb = if names.len() == 1 { "is" } else { "are" };
-    Some((kind, format!("{} {verb} {what}", all_of(names))))
+    let class = class.filter(|_| has_command_line);
+    Some((kind, format!("{} {verb} {what}{}", all_of(names), also(&[class]))))
 }
 
 /// Who shows whose screen.
@@ -62,6 +70,8 @@ pub fn viewers(watching: &Watching) -> Vec<ViewerRow> {
     let row = |name: &String| {
         let (note, active) = if watching.control.as_ref() == Some(name) {
             ("Is using your mouse and keyboard", true)
+        } else if watching.command_line.contains(name) {
+            ("Is using a command line on this PC", true)
         } else if watching.for_class.contains(name) {
             ("Is showing your screen to the class", true)
         } else if watching.close_up.contains(name) {
@@ -140,6 +150,9 @@ pub fn news(News { from, deed }: &News) -> (NoteKind, String) {
         Deed::Deleted { name, count, folder } => {
             let what = some_files(name, *count);
             (NoteKind::Deleted, format!("{from} put {what} from {folder} into the Recycle Bin"))
+        }
+        Deed::OpenedCommandLine => {
+            (NoteKind::CommandLine, format!("{from} opened a command line on this PC"))
         }
     }
 }
@@ -230,6 +243,31 @@ mod tests {
     }
 
     #[test]
+    fn the_banner_always_tells_that_a_command_line_is_open() {
+        let mut scene = Scene::default();
+        scene.watching.close_up = names(&["Mr Lind"]);
+        scene.watching.command_line = names(&["Ms Okonkwo"]);
+        let shown = "Ms Okonkwo is using a command line on this PC";
+        assert_eq!(banner(&scene), Some((BannerKind::CommandLine, shown.into())));
+        scene.watching.for_class = names(&["Mr Lind"]);
+        let (kind, text) = banner(&scene).unwrap();
+        assert_eq!(kind, BannerKind::CommandLine);
+        assert_eq!(text, format!("{shown}, and the class can see your screen"));
+        scene.locked_by = Some("Mr Lind".into());
+        assert_eq!(
+            banner(&scene).unwrap().1,
+            "Mr Lind has locked your mouse and keyboard, and a command line is open, and the class \
+             can see your screen"
+        );
+        scene.watching.for_class.clear();
+        scene.watching.control = Some("Mr Lind".into());
+        assert_eq!(
+            banner(&scene).unwrap().1,
+            "Mr Lind is using your mouse and keyboard, and a command line is open"
+        );
+    }
+
+    #[test]
     fn a_shared_screen_says_whose_it_is() {
         let options = ShareOptions {
             stream: StreamId(1000),
@@ -316,11 +354,12 @@ mod tests {
     #[test]
     fn everyone_connected_is_listed_with_what_they_see() {
         let watching = Watching {
-            connected: names(&["A", "B", "C", "D"]),
+            connected: names(&["A", "B", "C", "D", "E"]),
             on_wall: names(&["A", "B"]),
-            close_up: names(&["B", "D"]),
+            close_up: names(&["B", "D", "E"]),
             for_class: names(&["D"]),
             control: None,
+            command_line: names(&["E"]),
         };
         let rows = viewers(&watching);
         let notes: Vec<_> = rows.iter().map(|row| (row.note.as_str(), row.active)).collect();
@@ -331,9 +370,10 @@ mod tests {
                 ("Is looking at your screen", true),
                 ("Connected, but not showing your screen", false),
                 ("Is showing your screen to the class", true),
+                ("Is using a command line on this PC", true),
             ]
         );
-        assert_eq!(summary(&watching), "Roomwright: A, B, C and D can see this PC");
+        assert_eq!(summary(&watching), "Roomwright: A, B, C, D and E can see this PC");
         assert_eq!(summary(&Watching::default()), "Roomwright: nobody can see this PC right now");
     }
 }
