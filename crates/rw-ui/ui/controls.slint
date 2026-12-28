@@ -210,6 +210,8 @@ export component IconButton {
 // One row in a list of things you can do.
 export component ActionRow {
     in property <string> text;
+    // What a screen reader says, if there is only room for a short text.
+    in property <string> label: root.text;
     in property <string> note;
     in property <image> icon;
     in property <color> tint: Theme.blue;
@@ -221,7 +223,7 @@ export component ActionRow {
     min-height: 38px;
     vertical-stretch: 0;
     accessible-role: button;
-    accessible-label: root.text;
+    accessible-label: root.label;
     accessible-description: root.note;
     accessible-enabled: root.enabled;
     accessible-checked: root.active;
@@ -522,6 +524,53 @@ export component CheckRow {
             root.checked = !root.checked;
             root.toggled(root.checked);
         }
+    }
+}
+
+// A box to tick in a row that has its own words.
+export component TickBox {
+    in property <string> label;
+    // 0: nothing of what it stands for, 1: some of it, 2: all of it
+    in property <int> state;
+    in property <bool> enabled: true;
+    callback clicked;
+    forward-focus: press;
+
+    width: 30px;
+    height: 30px;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.state == 2;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { press.clicked(); }
+
+    Rectangle {
+        width: 20px;
+        height: 20px;
+        border-radius: 4px;
+        border-width: root.state != 0 ? 0px : 1.5px;
+        border-color: root.enabled ? Theme.edge : Theme.frame;
+        background: root.state != 0 ? (root.enabled ? Theme.blue : Theme.edge) : root.enabled ? Theme.panel : Theme.sunken;
+
+        if root.state == 2: Glyph {
+            source: Icons.check;
+            size: 16px;
+            colorize: Theme.on-marker;
+        }
+
+        if root.state == 1: Rectangle {
+            width: 10px;
+            height: 2px;
+            background: Theme.on-marker;
+        }
+
+        if press.focused: FocusRing { radius: 4px; }
+    }
+
+    press := Pressable {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
     }
 }
 
