@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use crate::{
     Command, HelpCommand, LetterKind, LookCommand, PowerAction, RunCommand, ShareCommand,
     TalkCommand,
+    files::{FileCommand, first_of, summary},
 };
 
 /// How long looking at the list of programs counts as one action. The console
@@ -29,14 +30,23 @@ impl LogFilter {
                 let before = self.programs.replace(now);
                 before.is_none_or(|before| now.saturating_duration_since(before) > ONE_LOOK)
             }
+            // Each of these names the files, and the many others belong to one.
+            Command::Files(files) => matches!(
+                files,
+                FileCommand::Deliver(_)
+                    | FileCommand::Find(_)
+                    | FileCommand::Take { .. }
+                    | FileCommand::Delete { .. }
+            ),
             _ => true,
         }
     }
 }
 
 impl Command {
-    /// The words a teacher sent, for the audit log. What was on a clipboard or
-    /// typed with keys stays out of it: that may be anything, even a password.
+    /// The words a teacher sent or the files it is about, for the audit log. What was
+    /// on a clipboard or typed with keys stays out of it: that may be anything, even
+    /// a password.
     pub fn audit_detail(&self) -> String {
         const LONGEST: usize = 200;
         let words = match self {
@@ -49,6 +59,19 @@ impl Command {
             Command::Run(RunCommand::Volume(percent) | RunCommand::LimitVolume(Some(percent))) => {
                 Some(format!("{percent}%"))
             }
+            Command::Files(FileCommand::Deliver(delivery)) => {
+                let (items, files) = (delivery.items as usize, delivery.files as usize);
+                Some(format!("{} ({})", summary(&delivery.name, items, files), delivery.to))
+            }
+            Command::Files(FileCommand::Find(search)) if search.names.is_empty() => {
+                Some(format!("everything ({})", search.at))
+            }
+            Command::Files(FileCommand::Find(search)) => {
+                Some(format!("{} ({})", search.names.join("; "), search.at))
+            }
+            Command::Files(
+                FileCommand::Take { from, files, .. } | FileCommand::Delete { from, files },
+            ) => files.first().map(|first| format!("{} ({from})", first_of(first, files.len()))),
             _ => None,
         };
         let words = words.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -115,6 +138,21 @@ impl Command {
                 RunCommand::Screensaver(true) => "run.screensaver.start",
                 RunCommand::Screensaver(false) => "run.screensaver.stop",
             },
+            Command::Files(files) => match files {
+                FileCommand::Deliver(_) => "files.send",
+                FileCommand::MakeFolder { .. } => "files.send.folder",
+                FileCommand::Put { .. } => "files.send.file",
+                FileCommand::Offer { .. } => "files.send.start",
+                FileCommand::Part { .. } => "files.send.part",
+                FileCommand::Finish { .. } => "files.send.finish",
+                FileCommand::Complete(_) => "files.complete",
+                FileCommand::Abandon(_) => "files.abandon",
+                FileCommand::Find(_) => "files.find",
+                FileCommand::FindMore(_) => "files.find.more",
+                FileCommand::Take { .. } => "files.collect",
+                FileCommand::Read { .. } => "files.collect.part",
+                FileCommand::Delete { .. } => "files.delete",
+            },
         }
     }
 }
@@ -122,7 +160,10 @@ impl Command {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Launch, MonitorChoice, StreamId, WallOptions};
+    use crate::{
+        Launch, MonitorChoice, StreamId, TransferId, WallOptions,
+        files::{Afterwards, Delivery, FileStamp, Folder, IfThere, Location, Search},
+    };
 
     #[test]
     fn what_comes_again_and_again_is_logged_once() {
@@ -159,5 +200,57 @@ mod tests {
         assert_eq!((open.audit_name(), open.audit_detail().as_str()), ("run.open", "notepad"));
         let copied = Command::Help(HelpCommand::SetClipboard("secret".into()));
         assert_eq!(copied.audit_detail(), "");
+    }
+
+    #[test]
+    fn whatever_happens_to_files_is_logged_with_their_names() {
+        let id = TransferId(5);
+        let at = Location { folder: Folder::Documents, below: "Homework".into() };
+        let files = vec!["Plan.docx".to_owned(), "Notes.txt".to_owned(), "Map.png".to_owned()];
+        let search = |names: Vec<String>| {
+            FileCommand::Find(Search { id, at: at.clone(), names, deep: true })
+        };
+        let delivery = Delivery {
+            id,
+            to: at.clone(),
+            if_there: IfThere::KeepBoth,
+            then: Afterwards::Nothing,
+            name: "Project".into(),
+            items: 1,
+            files: 12,
+            bytes: 12,
+        };
+        let logged = [
+            (
+                FileCommand::Deliver(delivery),
+                "files.send",
+                r"Project, 12 files (Documents\Homework)",
+            ),
+            (
+                search(vec!["*.docx".into(), "rain".into()]),
+                "files.find",
+                r"*.docx; rain (Documents\Homework)",
+            ),
+            (search(vec![]), "files.find", r"everything (Documents\Homework)"),
+            (
+                FileCommand::Take { id, from: at.clone(), files: files.clone() },
+                "files.collect",
+                r"Plan.docx and 2 more (Documents\Homework)",
+            ),
+            (
+                FileCommand::Delete { from: at.clone(), files },
+                "files.delete",
+                r"Plan.docx and 2 more (Documents\Homework)",
+            ),
+        ];
+        let (now, mut filter) = (Instant::now(), LogFilter::default());
+        for (command, name, detail) in logged {
+            let command = Command::Files(command);
+            assert!(filter.wants(&command, now));
+            assert_eq!((command.audit_name(), command.audit_detail().as_str()), (name, detail));
+        }
+        let stamp = FileStamp { size: 3, modified: 0 };
+        let read = Command::Files(FileCommand::Read { id, file: 0, offset: 0, stamp });
+        assert!(!filter.wants(&read, now));
     }
 }
