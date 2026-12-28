@@ -7,6 +7,7 @@ import { Words, Fine, Heading, Glyph, Rule, ActionRow, IconButton, ProgressBar }
 import { AudienceView, NeedView, SelectionView, States } from "types.slint";
 import { SentView } from "talk.slint";
 import { ShareView } from "share.slint";
+import { TransferEntry, TransferView } from "files.slint";
 
 component NeedRow {
     in property <NeedView> need;
@@ -102,6 +103,11 @@ component Pair inherits HorizontalLayout {
     spacing: 2px;
 }
 
+component Half inherits ActionRow {
+    preferred-width: 0px;
+    horizontal-stretch: 1;
+}
+
 component Title {
     in property <string> text;
     HorizontalLayout {
@@ -125,6 +131,7 @@ export component SidePanel inherits Rectangle {
     in property <ShareView> share;
     in property <[NeedView]> needs;
     in property <[SentView]> sent;
+    in property <[TransferView]> transfers;
     in property <string> class-title;
     in property <string> class-subtitle;
     callback need-chosen(id: int);
@@ -136,6 +143,9 @@ export component SidePanel inherits Rectangle {
     callback show-or-stop;
     callback open-things;
     callback programs;
+    callback hand-out;
+    callback collect;
+    callback open-transfer(id: string);
     callback sound;
     callback power;
     callback wake;
@@ -242,20 +252,6 @@ export component SidePanel inherits Rectangle {
                     }
 
                     ActionRow {
-                        icon: Icons.message;
-                        text: @tr("Send a message…");
-                        enabled: root.reachable;
-                        clicked => { root.write(); }
-                    }
-
-                    ActionRow {
-                        icon: Icons.ask;
-                        text: @tr("Ask a question…");
-                        enabled: root.reachable;
-                        clicked => { root.ask(); }
-                    }
-
-                    ActionRow {
                         icon: Icons.share;
                         tint: root.share.on ? Theme.orange : Theme.blue;
                         text: root.share.on ? @tr("Stop showing the screen") : @tr("Show my screen…");
@@ -265,18 +261,32 @@ export component SidePanel inherits Rectangle {
                     }
 
                     Pair {
-                        ActionRow {
-                            preferred-width: 0px;
-                            horizontal-stretch: 1;
+                        Half {
+                            icon: Icons.message;
+                            text: @tr("Message…");
+                            label: @tr("Send a message…");
+                            enabled: root.reachable;
+                            clicked => { root.write(); }
+                        }
+
+                        Half {
+                            icon: Icons.ask;
+                            text: @tr("Question…");
+                            label: @tr("Ask a question…");
+                            enabled: root.reachable;
+                            clicked => { root.ask(); }
+                        }
+                    }
+
+                    Pair {
+                        Half {
                             icon: Icons.open;
                             text: @tr("Open…");
                             enabled: root.reachable;
                             clicked => { root.open-things(); }
                         }
 
-                        ActionRow {
-                            preferred-width: 0px;
-                            horizontal-stretch: 1;
+                        Half {
                             icon: Icons.programs;
                             text: @tr("Programs…");
                             enabled: root.reachable;
@@ -285,9 +295,23 @@ export component SidePanel inherits Rectangle {
                     }
 
                     Pair {
-                        ActionRow {
-                            preferred-width: 0px;
-                            horizontal-stretch: 1;
+                        Half {
+                            icon: Icons.files;
+                            text: @tr("Hand out…");
+                            enabled: root.reachable;
+                            clicked => { root.hand-out(); }
+                        }
+
+                        Half {
+                            icon: Icons.collect;
+                            text: @tr("Collect…");
+                            enabled: root.reachable;
+                            clicked => { root.collect(); }
+                        }
+                    }
+
+                    Pair {
+                        Half {
                             icon: root.audience.loudest == 0 ? Icons.sound-off : Icons.sound;
                             tint: root.audience.loudest >= 0 ? Theme.orange : Theme.blue;
                             text: root.audience.loudest == 0 ? @tr("Silent")
@@ -297,9 +321,7 @@ export component SidePanel inherits Rectangle {
                             clicked => { root.sound(); }
                         }
 
-                        ActionRow {
-                            preferred-width: 0px;
-                            horizontal-stretch: 1;
+                        Half {
                             icon: Icons.power;
                             text: @tr("Power…");
                             enabled: root.reachable;
@@ -334,6 +356,16 @@ export component SidePanel inherits Rectangle {
                         for need in root.needs: NeedRow {
                             need: need;
                             clicked => { root.need-chosen(need.id); }
+                        }
+
+                        if root.transfers.length > 0: VerticalLayout {
+                            spacing: 2px;
+                            padding-top: 10px;
+                            Title { text: @tr("Files"); }
+                            for transfer in root.transfers: TransferEntry {
+                                transfer: transfer;
+                                clicked => { root.open-transfer(transfer.id); }
+                            }
                         }
 
                         if root.sent.length > 0: VerticalLayout {
@@ -401,18 +433,21 @@ export component SidePanel inherits Rectangle {
 
                         Divider { }
 
-                        if root.selection.count == 1: ActionRow {
-                            icon: Icons.rename;
-                            tint: Theme.soft;
-                            text: @tr("Rename…");
-                            clicked => { root.rename(); }
-                        }
+                        Pair {
+                            if root.selection.count == 1: Half {
+                                icon: Icons.rename;
+                                tint: Theme.soft;
+                                text: @tr("Rename…");
+                                clicked => { root.rename(); }
+                            }
 
-                        ActionRow {
-                            icon: Icons.group;
-                            tint: Theme.soft;
-                            text: @tr("Move to a group…");
-                            clicked => { root.regroup(); }
+                            Half {
+                                icon: Icons.group;
+                                tint: Theme.soft;
+                                text: root.selection.count == 1 ? @tr("Group…") : @tr("Move to a group…");
+                                label: @tr("Move to a group…");
+                                clicked => { root.regroup(); }
+                            }
                         }
 
                         ActionRow {
