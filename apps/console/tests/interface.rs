@@ -11,6 +11,8 @@ mod run;
 mod share;
 #[path = "interface/teacher.rs"]
 mod teacher;
+#[path = "interface/terminal.rs"]
+mod terminal;
 
 use std::time::{Duration, Instant};
 
