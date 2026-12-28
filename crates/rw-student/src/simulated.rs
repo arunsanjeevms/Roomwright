@@ -15,7 +15,9 @@ use rw_proto::{
     Reply, RunCommand, RunningProgram, StreamId, StudentStatus,
 };
 
-use crate::{AskAgain, Machine, News, Platform, Player, Scene, Showing, Watching};
+use crate::{
+    AskAgain, Disk, Machine, News, Platform, Player, Scene, Showing, SimulatedDisk, Watching,
+};
 
 /// How many of the last scenes it remembers.
 const MEMORY: usize = 50;
@@ -49,6 +51,7 @@ pub struct SimulatedPc {
     news: Mutex<Vec<News>>,
     loudest: Mutex<Option<u8>>,
     went: Mutex<Vec<(PowerAction, bool)>>,
+    disk: Arc<SimulatedDisk>,
     /// Why this PC can't do what it is asked.
     trouble: Mutex<Option<String>>,
 }
@@ -89,6 +92,7 @@ impl SimulatedPc {
             news: Mutex::default(),
             loudest: Mutex::default(),
             went: Mutex::default(),
+            disk: Arc::new(SimulatedDisk::new()),
             trouble: Mutex::default(),
         }
     }
@@ -164,9 +168,15 @@ impl SimulatedPc {
         lock(&self.went).clone()
     }
 
+    /// The student's files.
+    pub fn files(&self) -> &SimulatedDisk {
+        &self.disk
+    }
+
     /// From now on nothing works here, for this reason. `None` ends that.
     pub fn break_down(&self, reason: Option<&str>) {
         *lock(&self.trouble) = reason.map(str::to_owned);
+        *lock(&self.disk.trouble) = reason.map(str::to_owned);
     }
 
     fn check(&self) -> Result<(), String> {
@@ -287,6 +297,10 @@ impl Platform for SimulatedPc {
 
     fn tell(&self, news: &News) {
         lock(&self.news).push(news.clone());
+    }
+
+    fn disk(&self) -> Arc<dyn Disk> {
+        Arc::clone(&self.disk) as Arc<dyn Disk>
     }
 }
 
