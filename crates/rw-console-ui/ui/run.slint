@@ -1,0 +1,366 @@
+// Looking after the PCs: opening things, programs, sound and power.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Fine, Glyph, Rule, PushButton, Tone, TextField, CheckRow, ActionRow, Segmented, Select,
+    SliderBar, Field, Notice, Sheet
+} from "@rw/controls.slint";
+
+// One program, wherever it runs.
+export struct ProgramRow {
+    name: string,
+    file: string,
+    // What its windows are called, or whose PCs it runs on.
+    note: string,
+    // How much memory it takes, or how many PCs it runs on.
+    amount: string,
+    // Belongs to Windows or to Roomwright, so it stays.
+    essential: bool,
+    // It can only be closed without asking: it has no window, or it was asked
+    // already and is still there.
+    stubborn: bool,
+}
+
+// PCs that are about to be switched off or left.
+export struct LeavingView {
+    // Empty if there are none.
+    text: string,
+    // It is too late once Windows has begun.
+    can-stop: bool,
+}
+
+export component OpenSheet inherits Sheet {
+    in property <string> audience;
+    in property <[string]> used;
+    in property <[string]> used-options;
+    in property <string> problem;
+    callback go(what: string, options: string);
+    // Says what would happen with what is typed so far.
+    pure callback describe(what: string) -> string;
+    title: @tr("Open for {}", root.audience);
+    sheet-width: 500px;
+
+    Field {
+        title: @tr("Website, program, document or folder");
+        note: root.describe(what.text);
+        what := TextField {
+            label: parent.title;
+            placeholder: @tr("example.org");
+            accepted => { root.go(self.text, extras.checked ? options.text : ""); }
+        }
+    }
+
+    if root.used.length > 0: Select {
+        label: @tr("Use something from before");
+        placeholder: self.label;
+        options: root.used;
+        current: -1;
+        chosen(index) => {
+            what.text = root.used[index];
+            options.text = root.used-options[index];
+            extras.checked = options.text != "";
+            self.current = -1;
+            what.focus();
+        }
+    }
+
+    VerticalLayout {
+        spacing: 6px;
+
+        extras := CheckRow {
+            text: @tr("Start the program with options");
+            toggled(on) => { if (on) { options.focus(); } }
+        }
+
+        options := TextField {
+            label: @tr("Options");
+            placeholder: @tr("As you would type them after its name");
+            enabled: extras.checked;
+            accepted => { root.go(what.text, self.text); }
+        }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton {
+            text: @tr("Open");
+            icon: Icons.open;
+            tone: Tone.primary;
+            clicked => { root.go(what.text, extras.checked ? options.text : ""); }
+        }
+    }
+
+    init => { what.focus(); }
+}
+
+component ProgramLine {
+    in property <ProgramRow> program;
+    callback close-it;
+
+    height: 52px;
+    accessible-role: list-item;
+    accessible-label: root.program.name;
+    accessible-description: root.program.note;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 12px;
+        cross-axis-alignment: center;
+
+        Glyph { source: Icons.programs; colorize: root.program.essential ? Theme.edge : Theme.soft; }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Words {
+                text: root.program.name;
+                font-weight: 600;
+                color: root.program.essential ? Theme.soft : Theme.ink;
+                overflow: elide;
+            }
+            Fine { text: root.program.note; overflow: elide; }
+        }
+
+        Fine { text: root.program.amount; horizontal-alignment: right; }
+
+        if !root.program.essential: PushButton {
+            text: root.program.stubborn ? @tr("Close without asking") : @tr("Close");
+            tone: root.program.stubborn ? Tone.danger : Tone.plain;
+            clicked => { root.close-it(); }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.frame;
+    }
+}
+
+export component ProgramsSheet inherits Sheet {
+    in property <string> audience;
+    in property <[ProgramRow]> programs;
+    // How far the PCs are with their answers, or what came of closing something.
+    in property <string> note;
+    in property <bool> warns;
+    // Also those without a window.
+    in-out property <bool> show-all;
+    callback filtered;
+    callback refresh;
+    callback close-program(file: string, force: bool);
+    title: @tr("Programs of {}", root.audience);
+    sheet-width: 640px;
+
+    Rectangle {
+        vertical-stretch: 1;
+        preferred-height: 420px;
+        min-height: 140px;
+        border-width: 1px;
+        border-color: Theme.frame;
+        border-radius: Theme.corner;
+        clip: true;
+
+        ListView {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            for program in root.programs: ProgramLine {
+                program: program;
+                close-it => { root.close-program(program.file, program.stubborn); }
+            }
+        }
+    }
+
+    if root.note != "": Notice {
+        text: root.note;
+        icon: root.warns ? Icons.off-list : Icons.programs;
+        marker: root.warns ? Theme.orange : Theme.blue;
+        wash: root.warns ? Theme.orange-wash : Theme.blue-wash;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        CheckRow {
+            horizontal-stretch: 1;
+            text: @tr("Also what works in the background");
+            checked <=> root.show-all;
+            toggled => { root.filtered(); }
+        }
+
+        PushButton { text: @tr("Look again"); icon: Icons.update; clicked => { root.refresh(); } }
+        done := PushButton { text: @tr("Done"); tone: Tone.primary; clicked => { root.closed(); } }
+    }
+
+    init => { done.focus(); }
+}
+
+export component SoundSheet inherits Sheet {
+    in property <string> audience;
+    // How loud these PCs may be right now, or -1 if nothing holds them back.
+    in property <int> loudest;
+    callback set-once(percent: int);
+    callback limit(percent: int);
+    callback free;
+    title: @tr("Sound for {}", root.audience);
+    sheet-width: 480px;
+
+    property <int> percent: root.loudest > 0 ? root.loudest : 30;
+
+    how := Segmented {
+        label: @tr("What to do with the sound");
+        options: [@tr("Set it once"), @tr("Limit it"), @tr("Silence")];
+        current: root.loudest == 0 ? 2 : root.loudest > 0 ? 1 : 0;
+    }
+
+    if how.current != 2: HorizontalLayout {
+        spacing: 14px;
+        cross-axis-alignment: center;
+        Glyph { source: root.percent == 0 ? Icons.sound-off : Icons.sound; colorize: Theme.soft; size: 20px; }
+        SliderBar {
+            horizontal-stretch: 1;
+            label: @tr("Volume");
+            step: 5;
+            value: root.percent;
+            changed(value) => { root.percent = value; }
+        }
+        Words { width: 46px; horizontal-alignment: right; text: root.percent + "%"; font-weight: 600; }
+    }
+
+    Words {
+        min-height: 40px;
+        vertical-alignment: top;
+        color: Theme.soft;
+        wrap: word-wrap;
+        text: how.current == 0 ? @tr("Students can make it louder or quieter again.")
+            : how.current == 1 ? @tr("Nobody can make it louder than this until you end it or close Roomwright. Then everyone has their own volume back.")
+            : @tr("Nothing can be heard until you end it or close Roomwright. Then everyone has their own volume back.");
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            if root.loudest >= 0: PushButton {
+                text: root.loudest == 0 ? @tr("End the silence") : @tr("End the limit");
+                icon: Icons.sound;
+                clicked => { root.free(); }
+            }
+        }
+
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        go := PushButton {
+            text: how.current == 0 ? @tr("Set") : how.current == 1 ? @tr("Limit") : @tr("Silence");
+            icon: how.current == 2 ? Icons.sound-off : Icons.sound;
+            tone: Tone.primary;
+            clicked => {
+                if (how.current == 0) {
+                    root.set-once(root.percent);
+                } else {
+                    root.limit(how.current == 1 ? root.percent : 0);
+                }
+            }
+        }
+    }
+
+    init => { go.focus(); }
+}
+
+export component PowerSheet inherits Sheet {
+    in property <string> audience;
+    // How long students had to save the last time, as a place in the list.
+    in property <int> wait;
+    callback go(action: int, wait: int, force: bool);
+    title: @tr("Power for {}", root.audience);
+    sheet-width: 540px;
+
+    // In the order of the rows below.
+    property <int> action;
+    property <[string]> verbs: [
+        @tr("Shut down"), @tr("Restart"), @tr("Sleep"), @tr("Hibernate"), @tr("Sign out"), @tr("Lock Windows")
+    ];
+    property <bool> ends-programs: root.action != 2 && root.action != 3 && root.action != 5;
+
+    HorizontalLayout {
+        spacing: 6px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            spacing: 2px;
+            first := ActionRow { icon: Icons.power; tint: Theme.red; text: root.verbs[0]; note: @tr("You can wake them later"); active: root.action == 0; clicked => { root.action = 0; } }
+            ActionRow { icon: Icons.update; text: root.verbs[1]; note: @tr("They connect again by themselves"); active: root.action == 1; clicked => { root.action = 1; } }
+            ActionRow { icon: Icons.sign-out; text: root.verbs[4]; note: @tr("The PC stays on"); active: root.action == 4; clicked => { root.action = 4; } }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            spacing: 2px;
+            ActionRow { icon: Icons.moon; text: root.verbs[2]; note: @tr("Everything stays open"); active: root.action == 2; clicked => { root.action = 2; } }
+            ActionRow { icon: Icons.idle; text: root.verbs[3]; note: @tr("Uses no power. Not every PC can"); active: root.action == 3; clicked => { root.action = 3; } }
+            ActionRow { icon: Icons.protected; text: root.verbs[5]; note: @tr("Students unlock it themselves"); active: root.action == 5; clicked => { root.action = 5; } }
+        }
+    }
+
+    Field {
+        title: @tr("How long students see a countdown first");
+        time := Select {
+            label: parent.title;
+            options: [@tr("No countdown"), @tr("30 seconds"), @tr("1 minute"), @tr("2 minutes"), @tr("5 minutes"), @tr("10 minutes")];
+            current: root.wait;
+        }
+    }
+
+    force := CheckRow {
+        text: @tr("Also if something isn't saved");
+        note: @tr("Unsaved work is lost. Otherwise a program may ask the student first, and the PC can stay on.");
+        enabled: root.ends-programs;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton {
+            text: root.verbs[root.action];
+            icon: Icons.power;
+            tone: root.ends-programs ? Tone.danger : Tone.primary;
+            clicked => { root.go(root.action, time.current, root.ends-programs && force.checked); }
+        }
+    }
+
+    init => { first.focus(); }
+}
+
+// Above the board while PCs count down.
+export component LeavingBar inherits Rectangle {
+    in property <LeavingView> leaving;
+    callback stop;
+
+    height: 40px;
+    background: Theme.orange-wash;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.leaving.text;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 10px;
+        spacing: 10px;
+        cross-axis-alignment: center;
+        Glyph { source: Icons.power; colorize: Theme.orange; }
+        Words { horizontal-stretch: 1; text: root.leaving.text; font-weight: 500; overflow: elide; accessible-role: none; }
+        if root.leaving.can-stop: PushButton { text: @tr("Call it off"); icon: Icons.close; clicked => { root.stop(); } }
+    }
+}
