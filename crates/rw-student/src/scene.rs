@@ -129,6 +129,7 @@ pub enum Deed {
         count: usize,
         folder: String,
     },
+    OpenedCommandLine,
 }
 
 impl Deed {
