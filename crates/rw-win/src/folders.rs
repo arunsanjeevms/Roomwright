@@ -19,10 +19,11 @@ use windows::{
             SetFileSecurityW, WinBuiltinAdministratorsSid, WinLocalSystemSid,
         },
         Storage::FileSystem::{CreateDirectoryW, FILE_ATTRIBUTE_REPARSE_POINT},
-        System::Com::CoTaskMemFree,
+        System::{Com::CoTaskMemFree, Environment::ExpandEnvironmentStringsW},
         UI::Shell::{
-            FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Pictures, FOLDERID_ProgramData,
-            FOLDERID_Programs, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+            FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData,
+            FOLDERID_Music, FOLDERID_Pictures, FOLDERID_ProgramData, FOLDERID_Programs,
+            FOLDERID_Videos, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
         },
     },
     core::{GUID, PCWSTR, w},
@@ -54,9 +55,40 @@ pub fn desktop() -> Result<PathBuf, WinError> {
     known(&FOLDERID_Desktop).doing("finding the desktop")
 }
 
+pub fn documents() -> Result<PathBuf, WinError> {
+    known(&FOLDERID_Documents).doing("finding the Documents folder")
+}
+
+pub fn downloads() -> Result<PathBuf, WinError> {
+    known(&FOLDERID_Downloads).doing("finding the Downloads folder")
+}
+
+pub fn music() -> Result<PathBuf, WinError> {
+    known(&FOLDERID_Music).doing("finding the Music folder")
+}
+
+pub fn videos() -> Result<PathBuf, WinError> {
+    known(&FOLDERID_Videos).doing("finding the Videos folder")
+}
+
 /// For data that belongs to the PC, whoever is signed in.
 pub fn program_data() -> Result<PathBuf, WinError> {
     known(&FOLDERID_ProgramData).doing("finding the folder for shared program data")
+}
+
+/// Puts folders in the place of names such as `%USERPROFILE%`. One that doesn't exist
+/// stays as it is.
+pub fn filled_in(text: &str) -> String {
+    let source = wide(text);
+    let mut buffer = vec![0; 32 * 1024];
+    // SAFETY: the text ends in a zero, and Windows knows the length of the buffer.
+    let length =
+        unsafe { ExpandEnvironmentStringsW(PCWSTR(source.as_ptr()), Some(&mut buffer)) as usize };
+    // The length includes the zero at the end, and is 0 or too long if it failed.
+    match length.checked_sub(1).and_then(|length| buffer.get(..length)) {
+        Some(filled) => String::from_utf16_lossy(filled),
+        None => text.to_owned(),
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -176,7 +208,16 @@ mod tests {
         assert!(local_app_data().unwrap().is_dir());
         assert!(program_data().unwrap().is_dir());
         assert!(start_menu().unwrap().is_dir());
-        assert!(desktop().unwrap().is_absolute());
+        for folder in [desktop(), documents(), downloads(), music(), videos()] {
+            assert!(folder.unwrap().is_absolute());
+        }
+    }
+
+    #[test]
+    fn names_of_folders_are_filled_in() {
+        let root = std::env::var("SystemRoot").unwrap();
+        assert_eq!(filled_in(r"%SystemRoot%\win.ini"), format!(r"{root}\win.ini"));
+        assert_eq!(filled_in("%no such name% 100%"), "%no such name% 100%");
     }
 
     /// Making a private folder needs an administrator, but refusing somebody
