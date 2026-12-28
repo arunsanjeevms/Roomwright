@@ -8,7 +8,6 @@ use windows::{
             ERROR_ACCESS_DENIED, ERROR_CANCELLED, ERROR_FILE_NOT_FOUND, ERROR_NO_ASSOCIATION,
             ERROR_PATH_NOT_FOUND, WIN32_ERROR,
         },
-        System::Environment::ExpandEnvironmentStringsW,
         UI::{
             Shell::{
                 ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_COMMAND, ASSOCSTR_DELEGATEEXECUTE,
@@ -21,7 +20,7 @@ use windows::{
     core::{PCWSTR, w},
 };
 
-use crate::{WinError, dialogs::Com, wide};
+use crate::{WinError, dialogs::Com, folders::filled_in, wide};
 
 /// Every message is the end of a sentence about this PC.
 #[derive(Debug, thiserror::Error)]
@@ -42,11 +41,21 @@ pub enum OpenError {
 /// mean something to programs. Apart from websites, names such as `%USERPROFILE%`
 /// are filled in.
 pub fn open(what: &str, arguments: &str) -> Result<(), OpenError> {
+    let filled = if is_address(what) { what.to_owned() } else { filled_in(what) };
+    launch(what, &filled, arguments)
+}
+
+/// Opens a file or folder that is known to be there, as a double click does.
+pub fn open_file(file: &Path) -> Result<(), OpenError> {
+    let name = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy();
+    launch(&name, &file.to_string_lossy(), "")
+}
+
+fn launch(named: &str, what: &str, arguments: &str) -> Result<(), OpenError> {
     let _com = Com::start()?;
-    let named = what.to_owned();
-    let what = if is_address(what) { named.clone() } else { filled_in(what) };
+    let named = named.to_owned();
     // Windows would ask the person at this PC to find a program for it.
-    if kind(&what).is_some_and(|kind| !has_program(&kind)) {
+    if kind(what).is_some_and(|kind| !has_program(&kind)) {
         return Err(OpenError::NoProgram(named));
     }
     let (file, parameters) = (wide(what), wide(arguments));
@@ -76,21 +85,6 @@ pub fn open(what: &str, arguments: &str) -> Result<(), OpenError> {
 
 fn is_address(what: &str) -> bool {
     what.contains("://")
-}
-
-/// Puts folders in the place of names such as `%USERPROFILE%`. One that doesn't
-/// exist stays as it is.
-fn filled_in(text: &str) -> String {
-    let source = wide(text);
-    let mut buffer = vec![0; 32 * 1024];
-    // SAFETY: the text ends in a zero, and Windows knows the length of the buffer.
-    let length =
-        unsafe { ExpandEnvironmentStringsW(PCWSTR(source.as_ptr()), Some(&mut buffer)) as usize };
-    // The length includes the zero at the end, and is 0 or too long if it failed.
-    match length.checked_sub(1).and_then(|length| buffer.get(..length)) {
-        Some(filled) => String::from_utf16_lossy(filled),
-        None => text.to_owned(),
-    }
 }
 
 /// How Windows tells which program is for this: by the end of a file's name, or the
@@ -137,6 +131,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let odd = folder.path().join("letter.rw-unknown-kind");
         std::fs::write(&odd, "hello").unwrap();
+        let refused = open_file(&odd).unwrap_err();
+        assert_eq!(refused.to_string(), "no program here can open letter.rw-unknown-kind");
         for odd in [&*odd.to_string_lossy(), "rw-unknown-kind://lesson/3"] {
             assert!(!has_program(&kind(odd).unwrap()), "{odd}");
             let refused = open(odd, "").unwrap_err();
@@ -189,8 +185,5 @@ mod tests {
     fn only_addresses_keep_their_percent_signs() {
         assert!(is_address("https://example.org/a%20b") && is_address("ms-settings://sound"));
         assert!(!is_address(r"C:\Lesson\Plan.docx") && !is_address("notepad"));
-        let root = std::env::var("SystemRoot").unwrap();
-        assert_eq!(filled_in(r"%SystemRoot%\win.ini"), format!(r"{root}\win.ini"));
-        assert_eq!(filled_in("%no such name% 100%"), "%no such name% 100%");
     }
 }
