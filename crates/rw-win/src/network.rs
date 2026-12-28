@@ -28,6 +28,12 @@ pub struct LocalAddress {
 }
 
 impl LocalAddress {
+    /// The first address of this network, and how many bits name it.
+    pub fn network(&self) -> (Ipv4Addr, u8) {
+        let hosts = u32::MAX.checked_shr(u32::from(self.prefix)).unwrap_or(0);
+        (Ipv4Addr::from(u32::from(self.address) & !hosts), self.prefix)
+    }
+
     /// Reaches every PC on this network at once.
     pub fn broadcast(&self) -> Ipv4Addr {
         let hosts = u32::MAX.checked_shr(u32::from(self.prefix)).unwrap_or(0);
@@ -111,6 +117,9 @@ mod tests {
         assert_eq!(broadcast([172, 16, 5, 9], 20), Ipv4Addr::new(172, 16, 15, 255));
         assert_eq!(broadcast([10, 0, 0, 1], 32), Ipv4Addr::new(10, 0, 0, 1));
         assert_eq!(broadcast([10, 0, 0, 1], 0), Ipv4Addr::BROADCAST);
+        let address = Ipv4Addr::new(172, 16, 21, 9);
+        let local = LocalAddress { connection: String::new(), address, prefix: 20, hardware: None };
+        assert_eq!(local.network(), (Ipv4Addr::new(172, 16, 16, 0), 20));
     }
 
     #[test]
