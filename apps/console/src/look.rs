@@ -217,6 +217,7 @@ impl Look {
         let hold = app.console.hold(&pc);
         self.window.set_locked(hold.lock_input);
         self.window.set_eyes_up(hold.eyes_up.is_some());
+        self.window.set_on_show(app.student_on_show() == Some(pc));
         if !self.has_picture.get() {
             // "Live" is about the small picture on the board.
             self.window.set_state(match room.state(&pc) {
@@ -454,6 +455,11 @@ fn connect(window: &LookWindow, app: &Rc<App>) {
     on!(on_save_picture() => |look, app| app.save_pictures(vec![look.pc()], look.monitor()));
     on!(on_toggle_eyes_up() => |look, app| app.toggle_eyes_up(&[look.pc()]));
     on!(on_toggle_lock() => |look, app| app.toggle_lock(&[look.pc()]));
+    on!(on_toggle_share() => |look, app| {
+        if let Err(problem) = app.toggle_share_of(look.pc(), look.monitor()) {
+            look.toast(&problem);
+        }
+    });
     on!(on_toggle_help() => |look, app| match look.control.get() {
         Control::None => look.take(&app),
         Control::Asked | Control::Held => look.give_back(&app),
