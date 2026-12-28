@@ -786,10 +786,12 @@ export component Select {
                         spacing: 8px;
                         cross-axis-alignment: center;
 
+                        // A transparent colour would leave the icon black.
                         Glyph {
                             source: Icons.check;
                             size: 14px;
-                            colorize: index == root.current ? Theme.blue : transparent;
+                            colorize: Theme.blue;
+                            visible: index == root.current;
                         }
 
                         Words {
