@@ -1,0 +1,182 @@
+// Showing a screen to the class: the teacher's own, or a student's.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Glyph, PushButton, IconButton, Tone, CheckRow, Segmented, Select, Field, Notice, Sheet
+} from "@rw/controls.slint";
+
+// How the screen appears on the students' PCs.
+export struct ShareLookView {
+    full-screen: bool,
+    can-close: bool,
+    can-save: bool,
+    lock-input: bool,
+}
+
+// The screen that is on show right now.
+export struct ShareView {
+    on: bool,
+    // The teacher's own.
+    own: bool,
+    // Whose screen it is and who sees it. The short one is for the strip.
+    text: string,
+    short: string,
+    // Someone uses the teacher's mouse and keyboard.
+    taken: bool,
+    // Students can't go on working until it ends.
+    holds: bool,
+    // About whoever is chosen: it is the screen of the only one, all of them see
+    // it, or the only one has the teacher's mouse and keyboard.
+    theirs: bool,
+    watching: bool,
+    helping: bool,
+}
+
+export component ShareSheet inherits Sheet {
+    // The student whose screen it is. Empty for the teacher's own.
+    in property <string> whose;
+    in property <string> audience;
+    in property <[string]> monitors;
+    in-out property <int> monitor;
+    in property <ShareLookView> initial;
+    in property <string> problem;
+    callback start(monitor: int, look: ShareLookView);
+    title: root.whose == "" ? @tr("Show my screen to {}", root.audience)
+        : @tr("Show {}'s screen to {}", root.whose, root.audience);
+    sheet-width: 520px;
+
+    if root.monitors.length > 1: Field {
+        title: @tr("What to show");
+        Select {
+            label: parent.title;
+            options: root.monitors;
+            current: root.monitor;
+            chosen(index) => { root.monitor = index; }
+        }
+    }
+
+    Field {
+        title: @tr("On the students' PCs");
+        size := Segmented {
+            label: parent.title;
+            options: [@tr("Full screen"), @tr("In a window")];
+            current: root.initial.full-screen ? 0 : 1;
+        }
+    }
+
+    VerticalLayout {
+        closing := CheckRow {
+            text: @tr("Students can close it");
+            note: @tr("You see who has, and can show it to them again.");
+            checked: root.initial.can-close;
+        }
+
+        saving := CheckRow {
+            text: @tr("Students can save pictures of it");
+            checked: root.initial.can-save;
+        }
+
+        locking := CheckRow {
+            text: @tr("Lock mouse and keyboard while they watch");
+            checked: root.initial.lock-input;
+        }
+    }
+
+    Notice {
+        icon: Icons.look;
+        marker: Theme.blue;
+        wash: Theme.blue-wash;
+        text: root.whose == "" ? @tr("The class sees everything on this monitor except Roomwright itself.")
+            : @tr("A strip on {}'s screen says that the class can see it.", root.whose);
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        go := PushButton {
+            text: @tr("Show");
+            icon: Icons.share;
+            tone: Tone.primary;
+            clicked => {
+                root.start(root.monitor, {
+                    full-screen: size.current == 0,
+                    can-close: closing.checked,
+                    can-save: saving.checked,
+                    lock-input: locking.checked,
+                });
+            }
+        }
+    }
+
+    init => { go.focus(); }
+}
+
+// Nobody should forget that others can see their screen.
+export component ShareBar inherits Rectangle {
+    in property <ShareView> share;
+    callback take-back;
+    callback stop;
+
+    height: 40px;
+    background: Theme.orange-wash;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.share.text;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 10px;
+        spacing: 10px;
+        cross-axis-alignment: center;
+        Glyph { source: Icons.share; colorize: Theme.orange; }
+        Words { horizontal-stretch: 1; text: root.share.text; font-weight: 500; overflow: elide; accessible-role: none; }
+        if root.share.taken: PushButton { text: @tr("Take my mouse back"); icon: Icons.pointer; clicked => { root.take-back(); } }
+        PushButton { text: @tr("Stop showing"); icon: Icons.close; clicked => { root.stop(); } }
+    }
+}
+
+// Lies on the monitor that the class sees, but isn't in the picture. The main
+// window may be out of sight.
+export component ShareStrip inherits Window {
+    in property <string> text;
+    in property <bool> taken;
+    out property <length> needed-width: strip.preferred-width;
+    callback take-back;
+    callback stop;
+    callback dismiss;
+
+    title: @tr("Shared screen – Roomwright");
+    icon: Icons.mark;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+    width: root.needed-width;
+    height: 46px;
+
+    strip := HorizontalLayout {
+        Rectangle {
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.orange;
+            border-bottom-left-radius: 10px;
+            border-bottom-right-radius: 10px;
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 6px;
+                spacing: 10px;
+                cross-axis-alignment: center;
+                Glyph { source: root.taken ? Icons.pointer : Icons.share; colorize: Theme.orange; }
+                Words { text: root.text; font-weight: 600; accessible-role: AccessibleRole.text; }
+                if root.taken: PushButton { text: @tr("Take my mouse back"); tone: Tone.primary; clicked => { root.take-back(); } }
+                PushButton { text: @tr("Stop showing"); clicked => { root.stop(); } }
+                IconButton { icon: Icons.minus; label: @tr("Hide this strip"); clicked => { root.dismiss(); } }
+            }
+        }
+    }
+}
