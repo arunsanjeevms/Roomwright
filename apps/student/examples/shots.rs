@@ -3,10 +3,11 @@
 
 use std::{error::Error, path::PathBuf, rc::Rc};
 
+use jiff::{SignedDuration, Timestamp};
 use roomwright_student::{OnlyDrawn, SceneInbox, StudentWindows, ui};
 use rw_media::TestPattern;
-use rw_proto::{Letter, LetterKind, MessageId, ScreenState, ShareOptions, StreamId};
-use rw_student::{EyesUp, Received, Scene, SharedScreen, Showing};
+use rw_proto::{Letter, LetterKind, MessageId, PowerAction, ScreenState, ShareOptions, StreamId};
+use rw_student::{Deed, EyesUp, Leaving, News, Received, Scene, SharedScreen, Showing, SoundLimit};
 use rw_ui::offscreen::Stage;
 use slint::{ComponentHandle, Global, language::ColorScheme};
 
@@ -36,6 +37,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ui::Theme::get(windows.banner()).invoke_choose(scheme);
         ui::Theme::get(windows.letter()).invoke_choose(scheme);
         ui::Theme::get(windows.shared()).invoke_choose(scheme);
+        ui::Theme::get(windows.notes()).invoke_choose(scheme);
         let file = |name: &str| folder.join(format!("student-{name}-{theme}.png"));
 
         show(&|scene| scene.watching.close_up = vec!["Ms Okonkwo".into()]);
@@ -43,6 +45,35 @@ fn main() -> Result<(), Box<dyn Error>> {
         stage.show(windows.banner(), 344.0, 38.0, scale)?.save(&file("banner-looking"))?;
         show(&|scene| scene.locked_by = Some("Ms Okonkwo".into()));
         stage.show(windows.banner(), 400.0, 38.0, scale)?.save(&file("banner-locked"))?;
+
+        let leaving = |action, seconds| {
+            let at = Timestamp::now() + SignedDuration::from_secs(seconds);
+            Some(Leaving { from: "Ms Okonkwo".into(), action, at })
+        };
+        let notes = |name: &str| -> Result<(), Box<dyn Error>> {
+            let height = windows.notes().get_wanted_height();
+            stage.show(windows.notes(), 380.0, height, scale)?.save(&file(name))
+        };
+        show(&|scene| scene.leaving = leaving(PowerAction::ShutDown, 45));
+        notes("countdown")?;
+        show(&|scene| scene.leaving = leaving(PowerAction::SignOut, 8));
+        notes("countdown-urgent")?;
+        show(&|_| ());
+        for deed in [
+            Deed::Opened("https://atlas.example/rivers".into()),
+            Deed::Closing("Writer".into()),
+            Deed::SetVolume(40),
+        ] {
+            inbox.tell(News { from: "Ms Okonkwo".into(), deed });
+        }
+        windows.update();
+        notes("notes")?;
+        show(&|scene| {
+            scene.watching.on_wall = vec!["Ms Okonkwo".into()];
+            scene.sound = Some(SoundLimit { from: "Ms Okonkwo".into(), loudest: 30 });
+        });
+        stage.show(windows.panel(), 400.0, 560.0, scale)?.save(&file("panel-lately"))?;
+        windows.tick_at(Timestamp::now() + SignedDuration::from_secs(60));
 
         let message = LetterKind::Message { keep_open: false, lock_input: false };
         let text = "Five more minutes. Save your map as Rivers and your name.";
