@@ -13,7 +13,7 @@ use std::{
 use jiff::Timestamp;
 use rw_link::{CloseReason, LinkOptions, LinkSender, Secured};
 use rw_proto::{
-    Capabilities, Command, Hello, InputEvent, LogFilter, Refusal, Reply, RequestId, Role,
+    Capabilities, Command, Hello, InputEvent, LogFilter, Refusal, Reply, RequestId, Role, Rules,
     ScreenState, SealedCommand, StudentEvent, ToConsole, ToStudent, agree_version, decode, encode,
     frame::Channel,
 };
@@ -59,6 +59,8 @@ pub(crate) struct Session {
     role: Option<Role>,
     /// Who is signed in, as far as the PC has told.
     user: Arc<Mutex<Option<String>>>,
+    /// The latest edition of each set of rules that this PC was told of.
+    told: Arc<Mutex<HashMap<u64, u32>>>,
 }
 
 /// A command that is on its way, in the order it was submitted.
@@ -98,7 +100,14 @@ impl Session {
             capabilities: hello.capabilities,
             role: hello.role,
             user: Arc::default(),
+            told: Arc::default(),
         }
+    }
+
+    /// Notes that this PC hears of changed rules. Returns whether that is news to it.
+    pub(crate) fn will_hear_of(&self, rules: &Rules) -> bool {
+        let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
+        told.insert(rules.set.id, rules.edition) != Some(rules.edition)
     }
 
     /// The number of this connection.
@@ -357,7 +366,7 @@ pub(crate) async fn serve(
                 shared.emit(ConsoleEvent::Terminal { pc: key, event });
             }
             Ok(ToConsole::Event(StudentEvent::Rules(state))) => {
-                shared.emit(ConsoleEvent::Rules { pc: key, state });
+                shared.heard_about_rules(key, state);
             }
             Ok(ToConsole::Event(StudentEvent::Blocked(what))) => {
                 shared.emit(ConsoleEvent::Blocked { pc: key, what });
