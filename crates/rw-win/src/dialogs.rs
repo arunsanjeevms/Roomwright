@@ -14,8 +14,9 @@ use windows::{
         UI::{
             Input::KeyboardAndMouse::GetActiveWindow,
             Shell::{
-                Common::COMDLG_FILTERSPEC, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog,
-                FileSaveDialog, IFileDialog, SIGDN_FILESYSPATH,
+                Common::COMDLG_FILTERSPEC, FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM,
+                FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog,
+                IShellItem, SIGDN_FILESYSPATH,
             },
             WindowsAndMessaging::{
                 IDYES, MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK,
@@ -23,7 +24,7 @@ use windows::{
             },
         },
     },
-    core::PCWSTR,
+    core::{Interface, PCWSTR},
 };
 
 use crate::{Doing, WinError, wide};
@@ -74,12 +75,26 @@ impl FileDialog {
     /// Opens the dialog in front of the calling thread's active window. `done`
     /// runs on the dialog's thread, with `None` if the person cancelled.
     pub fn show(self, done: impl FnOnce(Result<Option<PathBuf>, WinError>) + Send + 'static) {
-        // SAFETY: takes no arguments. The window is only passed back to Windows.
-        let owner = unsafe { GetActiveWindow() }.0 as isize;
-        thread::spawn(move || done(self.run(owner)));
+        self.open(false, move |chosen| done(chosen.map(|chosen| chosen.into_iter().next())));
     }
 
-    fn run(self, owner: isize) -> Result<Option<PathBuf>, WinError> {
+    /// The same, but the person can choose several at once. The list is empty if they
+    /// cancelled.
+    pub fn show_several(self, done: impl FnOnce(Result<Vec<PathBuf>, WinError>) + Send + 'static) {
+        self.open(true, done);
+    }
+
+    fn open(
+        self,
+        several: bool,
+        done: impl FnOnce(Result<Vec<PathBuf>, WinError>) + Send + 'static,
+    ) {
+        // SAFETY: takes no arguments. The window is only passed back to Windows.
+        let owner = unsafe { GetActiveWindow() }.0 as isize;
+        thread::spawn(move || done(self.run(owner, several)));
+    }
+
+    fn run(self, owner: isize, several: bool) -> Result<Vec<PathBuf>, WinError> {
         let _com = Com::start()?;
         let class = match self.pick {
             Pick::Save { .. } => &FileSaveDialog,
@@ -97,6 +112,9 @@ impl FileDialog {
             let set_up = || -> windows::core::Result<()> {
                 dialog.SetTitle(PCWSTR(title.as_ptr()))?;
                 let mut options = dialog.GetOptions()? | FOS_FORCEFILESYSTEM;
+                if several {
+                    options |= FOS_ALLOWMULTISELECT;
+                }
                 if matches!(self.pick, Pick::Folder) {
                     options |= FOS_PICKFOLDERS;
                 } else if let Some((label, pattern, extension)) = &kind {
@@ -116,15 +134,30 @@ impl FileDialog {
             };
             set_up().doing("preparing a file dialog")?;
             match dialog.Show(Some(HWND(owner as *mut _))) {
-                Err(error) if error.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
+                Err(error) if error.code() == ERROR_CANCELLED.to_hresult() => {
+                    return Ok(Vec::new());
+                }
                 shown => shown.doing("showing a file dialog")?,
             }
-            let item = dialog.GetResult().doing("reading the chosen file")?;
-            let name = item.GetDisplayName(SIGDN_FILESYSPATH).doing("reading the chosen file")?;
-            let path = PathBuf::from(String::from_utf16_lossy(name.as_wide()));
-            CoTaskMemFree(Some(name.as_ptr().cast()));
-            Ok(Some(path))
+            let chosen = || -> windows::core::Result<Vec<PathBuf>> {
+                if !several {
+                    return Ok(vec![path_of(&dialog.GetResult()?)?]);
+                }
+                let items = dialog.cast::<IFileOpenDialog>()?.GetResults()?;
+                (0..items.GetCount()?).map(|at| path_of(&items.GetItemAt(at)?)).collect()
+            };
+            chosen().doing("reading what was chosen")
         }
+    }
+}
+
+fn path_of(item: &IShellItem) -> windows::core::Result<PathBuf> {
+    // SAFETY: Windows returns text that ends in a zero and that we must free.
+    unsafe {
+        let name = item.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let path = PathBuf::from(String::from_utf16_lossy(name.as_wide()));
+        CoTaskMemFree(Some(name.as_ptr().cast()));
+        Ok(path)
     }
 }
 
