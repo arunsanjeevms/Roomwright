@@ -23,6 +23,7 @@ export function App() {
         </a>
         <nav aria-label="On this page">
           <a href="#today">Features</a>
+          <a href="#rust">Rust</a>
           <a href="#pricing">Pricing</a>
           <a href={REPOSITORY}>GitHub</a>
           <a className="button primary small" href={DOWNLOAD}>
@@ -65,8 +66,9 @@ export function App() {
           who use them.
         </p>
         <p>
-          The lettering is Atkinson Hyperlegible Next, made for readers with low vision. This page
-          sets no cookies and counts no visitors.
+          Roomwright is written in <a href="https://rust-lang.org">Rust</a>, and its windows are
+          made with <a href="https://slint.dev">Slint</a>. The lettering is Atkinson Hyperlegible
+          Next, made for readers with low vision. This page sets no cookies and counts no visitors.
         </p>
       </footer>
     </>
