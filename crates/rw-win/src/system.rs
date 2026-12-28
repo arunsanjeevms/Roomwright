@@ -90,14 +90,14 @@ impl AppWatcher {
     }
 }
 
-fn process_of(window: HWND) -> u32 {
+pub(crate) fn process_of(window: HWND) -> u32 {
     let mut process = 0;
     // SAFETY: `process` outlives the call. A window that is gone gives 0.
     unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
     process
 }
 
-fn inner_process(frame: HWND) -> Option<u32> {
+pub(crate) fn inner_process(frame: HWND) -> Option<u32> {
     struct Search {
         frame: u32,
         found: Option<u32>,
@@ -118,7 +118,7 @@ fn inner_process(frame: HWND) -> Option<u32> {
     search.found
 }
 
-fn process_path(process: u32) -> Option<String> {
+pub(crate) fn process_path(process: u32) -> Option<String> {
     if process == 0 {
         return None;
     }
@@ -138,7 +138,7 @@ fn process_path(process: u32) -> Option<String> {
 }
 
 /// The name a program gives itself, such as "Notepad" for notepad.exe.
-fn description(path: &str) -> Option<String> {
+pub(crate) fn description(path: &str) -> Option<String> {
     let file = wide(path);
     // SAFETY: `file` ends in a zero. The block is exactly as large as Windows
     // asked for, and every pointer into it is used while it is alive.
