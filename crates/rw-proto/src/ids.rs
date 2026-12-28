@@ -83,9 +83,69 @@ impl fmt::Debug for PublicKey {
     }
 }
 
+/// The number built into a network card. A sleeping PC still listens for it.
+///
+/// It is 6 raw bytes on the network and text such as `3C-52-82-0A-1B-FF` in
+/// settings files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct HardwareAddress(pub [u8; 6]);
+
+impl HardwareAddress {
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut parts = text.trim().split(['-', ':']);
+        let mut address = [0; 6];
+        for byte in &mut address {
+            let part = parts.next().filter(|part| part.len() == 2)?;
+            *byte = u8::from_str_radix(part, 16).ok()?;
+        }
+        parts.next().is_none().then_some(Self(address))
+    }
+}
+
+impl fmt::Display for HardwareAddress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let [a, b, c, d, e, g] = self.0;
+        write!(f, "{a:02X}-{b:02X}-{c:02X}-{d:02X}-{e:02X}-{g:02X}")
+    }
+}
+
+impl Serialize for HardwareAddress {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if serializer.is_human_readable() {
+            serializer.collect_str(self)
+        } else {
+            self.0.serialize(serializer)
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for HardwareAddress {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        if deserializer.is_human_readable() {
+            Self::parse(&String::deserialize(deserializer)?)
+                .ok_or_else(|| de::Error::custom("this hardware address is damaged"))
+        } else {
+            <[u8; 6]>::deserialize(deserializer).map(Self)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hardware_addresses_are_read_as_windows_writes_them() {
+        let address = HardwareAddress([0x3c, 0x52, 0x82, 0x0a, 0x1b, 0xff]);
+        assert_eq!(address.to_string(), "3C-52-82-0A-1B-FF");
+        assert_eq!(HardwareAddress::parse(" 3c:52:82:0a:1b:ff "), Some(address));
+        for wrong in ["", "3C-52-82-0A-1B", "3C-52-82-0A-1B-FF-00", "3C-52-82-0A-1B-F", "é-é-é"]
+        {
+            assert_eq!(HardwareAddress::parse(wrong), None, "{wrong}");
+        }
+        assert_eq!(crate::encode(&address).unwrap(), address.0);
+        assert_eq!(crate::decode::<HardwareAddress>(&address.0).unwrap(), address);
+    }
 
     #[test]
     fn hex_round_trips_and_rejects_bad_text() {
