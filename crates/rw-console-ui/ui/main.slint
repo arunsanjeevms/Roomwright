@@ -339,6 +339,13 @@ export component MainWindow inherits Window {
             }
         }
 
+        if root.share.on: ShareBar {
+            share: root.share;
+            // The buttons go away, and mustn't take the keyboard with them.
+            take-back => { root.let-use(false); board.focus(); }
+            stop => { root.stop-sharing(); board.focus(); }
+        }
+
         if root.arranging: Rectangle {
             height: 40px;
             background: Theme.blue-wash;
