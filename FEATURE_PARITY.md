@@ -6,8 +6,8 @@ products cover. The reference behaviour comes from public documentation
 described here in our own words. Roomwright's design, icons and text are its own.
 
 **Status:** `Planned` · `Built` (one part works, or nothing has tested it yet) ·
-`Tested` (works with made-up students on one PC) · `Device` (works on a real student
-PC) · `Not built`
+`Next` (like `Tested`, but newer than the version you can download) · `Tested` (works
+with made-up students on one PC) · `Device` (works on a real student PC) · `Not built`
 
 A feature moves past `Built` only with a link to its evidence. A note that starts
 with “Differs” means that Roomwright does the job in another way on purpose. The
@@ -60,11 +60,11 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 
 | ID | Feature | Milestone | Status | Evidence and notes |
 |---|---|---|---|---|
-| SHR-01 | Show the teacher's screen to all or some students | 4 | Planned | |
-| SHR-02 | Show one student's screen to the others | 4 | Planned | |
-| SHR-03 | Full screen or window, closable or not | 4 | Planned | |
-| SHR-04 | Lock input during a share | 4 | Planned | |
-| SHR-05 | Let a student save a picture of the share, or take control | 4 | Planned | |
+| SHR-01 | Show the teacher's screen to all or some students | 4 | Next | Roomwright itself is left out of the picture. [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs) |
+| SHR-02 | Show one student's screen to the others | 4 | Next | The student is told as long as the class can see it. [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs) |
+| SHR-03 | Full screen or window, closable or not | 4 | Next | [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs), [student window tests](apps/student/tests/windows.rs) |
+| SHR-04 | Lock input during a share | 4 | Next | [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs). Not tried on a real keyboard yet |
+| SHR-05 | Let a student save a picture of the share, or take control | 4 | Next | The teacher allows each. A student who may use the teacher's mouse can't click in Roomwright itself. [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs), [student window tests](apps/student/tests/windows.rs) |
 
 ## Files
 
