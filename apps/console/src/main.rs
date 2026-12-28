@@ -14,6 +14,7 @@ use anyhow::{Context, bail};
 use jiff::tz::TimeZone;
 use roomwright_console::{
     app::{App, Mailbox, OpenPractice, Surroundings},
+    files::Wanted,
     own_screen::{self, RealScreen},
     pictures::Pictures,
     practice::PracticeClass,
@@ -25,12 +26,15 @@ use rw_student::DEFAULT_PORT;
 use rw_win::{
     clipboard, closing,
     dialogs::{self, FileDialog, Pick},
-    folders, network,
+    folders, launch, network,
     place::{Area, opening},
     secrets::{Scope, SecretFile},
     system,
 };
-use slint::{CloseRequestResponse, ComponentHandle, PhysicalPosition, PhysicalSize};
+use slint::{
+    CloseRequestResponse, ComponentHandle, PhysicalPosition, PhysicalSize,
+    winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent},
+};
 use tempfile::TempDir;
 use zeroize::Zeroizing;
 
@@ -118,12 +122,16 @@ fn run() -> anyhow::Result<()> {
     let closing = Rc::downgrade(&app);
     app.window().window().on_close_requested(move || {
         if let Some(app) = closing.upgrade() {
+            if !app.may_close() {
+                return CloseRequestResponse::KeepWindowShown;
+            }
             app.remember_view();
         }
         // The close-up window may still be open, but goes with the console.
         let _ = slint::quit_event_loop();
         CloseRequestResponse::HideWindow
     });
+    app.window().window().on_winit_window_event(drag_and_drop);
     app.window().show()?;
     slint::run_event_loop_until_quit()?;
 
@@ -136,6 +144,23 @@ fn run() -> anyhow::Result<()> {
     runtime.block_on(console.stop());
     runtime.shutdown_timeout(Duration::from_secs(1));
     Ok(())
+}
+
+/// Takes in files that are dragged onto the main window. Every file comes by itself.
+fn drag_and_drop(window: &slint::Window, event: &WindowEvent) -> EventResult {
+    if let Some(app) = CURRENT.with_borrow(Weak::upgrade) {
+        match event {
+            WindowEvent::HoveredFile(_) => app.hovering(true),
+            WindowEvent::HoveredFileCancelled => app.hovering(false),
+            WindowEvent::DroppedFile(file) => {
+                app.dropped(vec![file.clone()]);
+                // The keyboard is still with the program that the file came from.
+                window.with_winit_window(|window| window.focus_window());
+            }
+            _ => {}
+        }
+    }
+    EventResult::Propagate
 }
 
 /// Ends the program at the latest after this time. Settings and the action log are
@@ -200,6 +225,24 @@ fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
                 }));
             });
         }),
+        ask_which: Box::new(|wanted, done| {
+            let (pick, title) = match wanted {
+                Wanted::Files => (Pick::Open, "Files to hand out"),
+                Wanted::Folders => (Pick::Folder, "Folders to hand out"),
+                Wanted::Place => (Pick::Folder, "Where to save collected files"),
+            };
+            let dialog = FileDialog { pick, title: title.into(), kind: None };
+            let chosen = |chosen: Result<Vec<PathBuf>, _>| {
+                done(chosen.unwrap_or_else(|error| {
+                    tracing::error!(%error, "the file dialog failed");
+                    Vec::new()
+                }));
+            };
+            match wanted {
+                Wanted::Files | Wanted::Folders => dialog.show_several(chosen),
+                Wanted::Place => dialog.show(|one| chosen(one.map(Vec::from_iter))),
+            }
+        }),
         search_targets: Box::new(|| {
             let addresses = network::local_addresses().unwrap_or_default();
             let to_all = |own: &network::LocalAddress| (own.broadcast(), DEFAULT_PORT).into();
@@ -211,6 +254,10 @@ fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
             name.into_iter().chain(addresses.iter().map(|own| own.address.to_string())).collect()
         }),
         picture_folder: folders::pictures()?.join("Roomwright"),
+        documents: folders::documents()?,
+        show_folder: Box::new(|folder| {
+            launch::open_file(folder).map_err(|error| error.to_string())
+        }),
         copy: Box::new(|text| clipboard::set_text(text).map_err(|error| error.to_string())),
         paste: Box::new(|| clipboard::text().map_err(|error| error.to_string())),
         screen: Box::new(RealScreen::new(practice)),
