@@ -8,10 +8,15 @@ use std::{
 };
 
 use rw_media::{CaptureError, Grab, ScreenSource};
-use rw_proto::{InputEvent, KeyStep, MonitorChoice, MonitorInfo, ScreenState, StudentStatus};
-use rw_student::{Platform, Scene};
+use rw_proto::{
+    InputEvent, KeyStep, MediaPacket, MonitorChoice, MonitorInfo, ScreenState, StudentStatus,
+};
+use rw_student::{AskAgain, Platform, Scene};
 
-use super::screens::{Facts, Job, SIZE, Screens, lock};
+use super::{
+    screens::{Facts, Job, SIZE, Screens, lock},
+    share::ClassShare,
+};
 
 /// Drawing never takes this long. The thread has ended, then.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -20,6 +25,7 @@ pub struct PracticePc {
     seat: usize,
     jobs: mpsc::Sender<Job>,
     facts: Arc<Facts>,
+    share: Arc<ClassShare>,
 }
 
 impl PracticePc {
@@ -30,7 +36,7 @@ impl PracticePc {
             status.user = Some(format!("student{}", seat + 1));
             status.monitors = vec![monitor()];
         }
-        Self { seat, jobs: screens.jobs.clone(), facts }
+        Self { seat, jobs: screens.jobs.clone(), facts, share: Arc::clone(&screens.share) }
     }
 
     fn send(&self, job: Job) {
@@ -64,7 +70,11 @@ impl Platform for PracticePc {
     }
 
     fn show(&self, scene: &Scene) {
-        self.send(Job::Show(self.seat, scene.clone()));
+        self.send(Job::Show(self.seat, Box::new(scene.clone())));
+    }
+
+    fn show_shared(&self, packet: MediaPacket, again: &AskAgain) {
+        self.share.play(packet, again, &self.jobs);
     }
 
     fn lock_input(&self, _locked: bool) -> Result<(), String> {
