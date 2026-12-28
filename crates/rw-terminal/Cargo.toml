@@ -1,0 +1,17 @@
+[package]
+name = "rw-terminal"
+description = "What a command line shows: output becomes rows of text, and keys become input."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+unicode-width = "0.2"
+
+[dev-dependencies]
+proptest.workspace = true
