@@ -3,8 +3,8 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rw_media::{CaptureError, DesktopSource, ScreenSource, TestPattern, monitors};
-use rw_proto::{InputEvent, KeyStep, MonitorChoice, ScreenState, StudentStatus};
-use rw_student::{Platform, Scene, SimulatedPc};
+use rw_proto::{InputEvent, KeyStep, MediaPacket, MonitorChoice, ScreenState, StudentStatus};
+use rw_student::{AskAgain, Platform, Player, Scene, SimulatedPc};
 use rw_win::{
     WinError, clipboard,
     input::{self, Injector, InputLock},
@@ -34,6 +34,8 @@ pub struct RealPc {
     facts: Mutex<Facts>,
     lock: Mutex<Option<InputLock>>,
     injector: Mutex<Injector>,
+    /// Decodes a shared screen, for as long as there is one.
+    player: Mutex<Option<Player>>,
     /// Takes whatever must not reach this PC during practice.
     stand_in: Option<SimulatedPc>,
     test_picture: bool,
@@ -56,6 +58,7 @@ impl RealPc {
             facts: Mutex::new(Facts { screen: DesktopSource::new(), apps: AppWatcher::default() }),
             lock: Mutex::default(),
             injector: Mutex::default(),
+            player: Mutex::default(),
             stand_in: (practice.careful || practice.test_picture).then(|| SimulatedPc::new(1)),
             test_picture: practice.test_picture,
         }
@@ -91,7 +94,27 @@ impl Platform for RealPc {
     }
 
     fn show(&self, scene: &Scene) {
+        if scene.shared.is_none() {
+            // It holds on to a whole picture, and perhaps a video.
+            *lock(&self.player) = None;
+        }
         self.windows.put(scene.clone());
+    }
+
+    fn show_shared(&self, packet: MediaPacket, again: &AskAgain) {
+        let mut player = lock(&self.player);
+        if player.is_none() {
+            let windows = self.windows.clone();
+            let started =
+                Player::start(move |stream, showing| windows.put_view(stream, showing.into()));
+            match started {
+                Ok(started) => *player = Some(started),
+                Err(error) => tracing::error!(%error, "a shared screen can't be shown"),
+            }
+        }
+        if let Some(player) = &*player {
+            player.play(packet, again.clone());
+        }
     }
 
     fn lock_input(&self, locked: bool) -> Result<(), String> {

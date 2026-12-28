@@ -65,7 +65,7 @@ pub fn run(practice: Practice) -> anyhow::Result<()> {
 
     let name = system::computer_name().unwrap_or_else(|_| "This PC".into());
     let screen = Box::new(RealScreen { careful: practice.careful });
-    let act = Box::new(move |action| desk.student(action));
+    let act = Rc::new(move |action| desk.student(action));
     let windows = StudentWindows::new(&name, inbox, screen, act)?;
     CURRENT.set(Rc::downgrade(&windows));
     let _tray = tray(&windows)?;
