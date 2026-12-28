@@ -4477,7 +4477,6 @@ dependencies = [
  "clap",
  "i-slint-backend-testing",
  "jiff",
- "raw-window-handle",
  "rw-link",
  "rw-media",
  "rw-proto",
@@ -4723,6 +4722,7 @@ name = "rw-ui"
 version = "0.2.0"
 dependencies = [
  "png",
+ "raw-window-handle",
  "rw-proto",
  "slint",
 ]

@@ -1,10 +1,10 @@
 //! Puts the student's windows on the real monitors.
 
 use jiff::{Timestamp, tz::TimeZone};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use rw_media::{Frame, jpeg, monitors};
 use rw_proto::MonitorInfo;
 use rw_store::{file_name, save_new};
+use rw_ui::handle_of;
 use rw_win::{
     folders,
     place::{Area, in_front, on_top, opening},
@@ -120,16 +120,7 @@ fn whole(monitor: &MonitorInfo) -> Area {
     }
 }
 
-/// A window that has only just been opened doesn't have one yet. It is placed the
-/// next time.
-fn handle_of(window: &Window) -> Option<isize> {
-    let handle = window.window_handle();
-    match handle.window_handle().ok()?.as_raw() {
-        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
-        _ => None,
-    }
-}
-
+/// A window that has only just been opened is placed the next time.
 fn place(window: &Window, area: Area) {
     if let Some(handle) = handle_of(window)
         && let Err(error) = on_top(handle, area)

@@ -17,7 +17,6 @@ name = "roomwright_student"
 anyhow.workspace = true
 clap.workspace = true
 jiff.workspace = true
-raw-window-handle.workspace = true
 rw-link.workspace = true
 rw-media.workspace = true
 rw-proto.workspace = true
@@ -26,7 +25,7 @@ rw-store.workspace = true
 rw-student-ui.workspace = true
 rw-ui.workspace = true
 rw-win.workspace = true
-slint = { workspace = true, features = ["raw-window-handle-06", "unstable-winit-030"] }
+slint = { workspace = true, features = ["unstable-winit-030"] }
 tokio = { workspace = true, features = ["fs"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
