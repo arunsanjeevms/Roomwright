@@ -99,20 +99,19 @@ async fn a_flood_of_output_waits_for_the_teacher() {
     type_in(&teacher, &pc, "count 20000\r");
     // Nothing is confirmed, so it stops soon.
     let mut seen = Vec::new();
-    let mut pieces = 0;
-    while seen.len() < 7 * PIECE_SIZE {
-        seen.extend(next_piece(&mut teacher, ID).await);
-        pieces += 1;
+    let pieces = 8;
+    for _ in 0..pieces {
+        let piece = next_piece(&mut teacher, ID).await;
+        assert!(piece.len() <= PIECE_SIZE, "{}", piece.len());
+        seen.extend(piece);
     }
-    assert!(pieces <= 8, "{pieces}");
     tokio::time::sleep(Duration::from_millis(200)).await;
+    let is_output = |event: ConsoleEvent| {
+        matches!(event, ConsoleEvent::Terminal { event: TerminalEvent::Output { .. }, .. })
+    };
     while let Ok(event) = teacher.events.try_recv() {
-        if let ConsoleEvent::Terminal { event: TerminalEvent::Output { piece, .. }, .. } = event {
-            seen.extend(piece);
-            pieces += 1;
-        }
+        assert!(!is_output(event), "there is more without a word from the teacher");
     }
-    assert_eq!(pieces, 8);
     // Everything else goes on in the meantime, and then nothing is missing.
     let programs = Command::Run(RunCommand::Programs);
     teacher.handle.request(&pc, programs).await.unwrap();
