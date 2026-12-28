@@ -1,6 +1,10 @@
 //! What the student is shown, as one value. The windows only have to draw it.
 
-use rw_proto::{Answer, InputEvent, Letter, MessageId, PublicKey, Role, ShareOptions};
+use jiff::Timestamp;
+use rw_proto::{
+    Answer, InputEvent, Letter, MessageId, PowerAction, PublicKey, Reply, Role, RunCommand,
+    ShareOptions,
+};
 use serde::{Deserialize, Serialize};
 
 /// Tells one connection apart from another, even from the same console.
@@ -53,8 +57,24 @@ pub struct SharedScreen {
     pub options: ShareOptions,
 }
 
+/// A countdown to the moment when the PC is switched off or the student signed out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Leaving {
+    pub from: String,
+    pub action: PowerAction,
+    pub at: Timestamp,
+}
+
+/// Somebody keeps the sound at or below this many percent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SoundLimit {
+    pub from: String,
+    pub loudest: u8,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Scene {
+    pub leaving: Option<Leaving>,
     pub watching: Watching,
     /// Whose wish it is that this keyboard and mouse rest.
     pub locked_by: Option<String>,
@@ -63,6 +83,43 @@ pub struct Scene {
     /// In the order to show them.
     pub letters: Vec<Received>,
     pub hand_up: bool,
+    pub sound: Option<SoundLimit>,
+}
+
+/// Something that a teacher has just done here, for the student to know.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct News {
+    pub from: String,
+    pub deed: Deed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Deed {
+    Opened(String),
+    /// By the name that people know the program by.
+    Closed(String),
+    /// It is still there, and may be asking whether to save.
+    Closing(String),
+    SetVolume(u8),
+    ShowedDesktop,
+}
+
+impl Deed {
+    /// What the student should hear about a command that has been carried out.
+    pub(crate) fn of(command: &RunCommand, done: &Reply) -> Option<Self> {
+        match (command, done) {
+            (RunCommand::Open(launch), _) => Some(Self::Opened(launch.what.clone())),
+            (RunCommand::Close { .. }, Reply::Closed { name, left: 0 }) => {
+                Some(Self::Closed(name.clone()))
+            }
+            (RunCommand::Close { .. }, Reply::Closed { name, .. }) => {
+                Some(Self::Closing(name.clone()))
+            }
+            (RunCommand::Volume(percent), _) => Some(Self::SetVolume(*percent)),
+            (RunCommand::ShowDesktop, _) => Some(Self::ShowedDesktop),
+            _ => None,
+        }
+    }
 }
 
 /// What a student does in Roomwright's own windows.
