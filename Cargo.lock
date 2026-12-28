@@ -4720,6 +4720,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rw-terminal"
+version = "0.2.0"
+dependencies = [
+ "proptest",
+ "unicode-width",
+]
+
+[[package]]
 name = "rw-ui"
 version = "0.2.0"
 dependencies = [

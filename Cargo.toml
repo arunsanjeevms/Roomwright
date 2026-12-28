@@ -15,6 +15,7 @@ rw-link = { path = "crates/rw-link" }
 rw-media = { path = "crates/rw-media" }
 rw-win = { path = "crates/rw-win" }
 rw-store = { path = "crates/rw-store" }
+rw-terminal = { path = "crates/rw-terminal" }
 rw-ui = { path = "crates/rw-ui" }
 rw-student = { path = "crates/rw-student" }
 rw-student-ui = { path = "crates/rw-student-ui" }
