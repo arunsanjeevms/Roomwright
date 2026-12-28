@@ -1,6 +1,6 @@
 //! At which times of the week a set of rules applies.
 
-use std::fmt;
+use std::{fmt, str::FromStr};
 
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +72,35 @@ impl From<MinuteOfDay> for u16 {
 impl fmt::Display for MinuteOfDay {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{:02}:{:02}", self.0 / 60, self.0 % 60)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("type a time such as 08:30")]
+pub struct BadTime;
+
+/// Reads a time as people type it: `08:30`, `8.30`, `0830` or just `8`. `24:00` is the
+/// midnight at the end of a day.
+impl FromStr for MinuteOfDay {
+    type Err = BadTime;
+
+    fn from_str(text: &str) -> Result<Self, BadTime> {
+        let text = text.trim();
+        let (hour, minute) = match text.split_once([':', '.']) {
+            Some(parts) => parts,
+            None if text.len() > 2 => text.split_at_checked(text.len() - 2).ok_or(BadTime)?,
+            None => (text, "00"),
+        };
+        let number = |text: &str, digits: std::ops::RangeInclusive<usize>| {
+            let is_number = text.bytes().all(|byte| byte.is_ascii_digit());
+            let number = text.parse::<u16>().ok();
+            number.filter(|_| is_number && digits.contains(&text.len())).ok_or(BadTime)
+        };
+        match (number(hour, 1..=2)?, number(minute, 2..=2)?) {
+            (24, 0) => Ok(Self(0)),
+            (hour @ 0..=23, minute @ 0..=59) => Ok(Self(hour * 60 + minute)),
+            _ => Err(BadTime),
+        }
     }
 }
 
@@ -230,6 +259,20 @@ mod tests {
     }
 
     #[test]
+    fn times_are_read_the_way_people_type_them() {
+        let read = |text: &str| text.parse::<MinuteOfDay>();
+        for text in ["08:30", "8:30", " 8.30 ", "0830", "830"] {
+            assert_eq!(read(text), Ok(at(8, 30)), "{text:?}");
+        }
+        assert_eq!((read("8"), read("23:59")), (Ok(at(8, 0)), Ok(at(23, 59))));
+        assert_eq!((read("24:00"), read("0")), (Ok(at(0, 0)), Ok(at(0, 0))));
+        let wrong = ["", "24:01", "25", "8:60", "8:5", "8:300", "+8:30", "8:+3", "half past", "é8"];
+        for text in wrong.iter().chain(&["12345", ":30", "8:", "-1", "8:30:00"]) {
+            assert_eq!(read(text), Err(BadTime), "{text:?}");
+        }
+    }
+
+    #[test]
     fn day_sets_add_and_remove_days() {
         let mut days: DaySet = [Friday, Monday, Friday].into_iter().collect();
         assert_eq!(days.iter().collect::<Vec<_>>(), [Monday, Friday]);
@@ -333,6 +376,13 @@ mod tests {
 
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(128))]
+
+        #[test]
+        fn every_time_is_read_back(minute in 0u16..1440, text in any::<String>()) {
+            let time = MinuteOfDay::new(minute).unwrap();
+            prop_assert_eq!(time.to_string().parse(), Ok(time));
+            let _ = text.parse::<MinuteOfDay>();
+        }
 
         #[test]
         fn the_next_change_agrees_with_stepping_minute_by_minute(
