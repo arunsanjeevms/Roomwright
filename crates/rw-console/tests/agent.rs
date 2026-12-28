@@ -11,7 +11,8 @@ use rw_link::Identity;
 use rw_media::TestPattern;
 use rw_proto::{
     Capabilities, Command, HelpCommand, Hold, Letter, LetterKind, LookCommand, MediaPayload,
-    MessageId, MonitorChoice, PublicKey, Refusal, Reply, Role, ScreenState, StreamId, WallOptions,
+    MessageId, MonitorChoice, Power, PowerAction, PublicKey, Refusal, Reply, Role, RunCommand,
+    ScreenState, StreamId, WallOptions,
 };
 use rw_store::SettingsFile;
 use rw_student::{
@@ -32,6 +33,8 @@ const WALL: WallOptions = WallOptions {
 struct Service {
     node: Node,
     board: Switchboard,
+    /// The PC as a whole. Whoever is signed in has a desk of their own.
+    machine: Arc<SimulatedPc>,
     _folder: TempDir,
 }
 
@@ -71,12 +74,13 @@ async fn start() -> (Teacher, Service, PublicKey) {
         media: Capabilities::default(),
         dry_run: true,
     };
-    let board = Switchboard::start();
-    let node = Node::start(config, Identity::generate().unwrap(), board.desk()).await.unwrap();
+    let (board, machine) = (Switchboard::start(), Arc::new(SimulatedPc::new(0)));
+    let identity = Identity::generate().unwrap();
+    let node = Node::start(config, identity, board.desk(), machine.clone()).await.unwrap();
     let key = node.public_key();
     teacher.handle.add_by_address(node.address().to_string()).await.unwrap();
     teacher.wait_for_link(key, LinkState::Online).await;
-    (teacher, Service { node, board, _folder: folder }, key)
+    (teacher, Service { node, board, machine, _folder: folder }, key)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -192,4 +196,56 @@ async fn an_agent_without_its_service_lets_go_of_everything() {
     drop(board);
     eventually("the keyboard works again", || !pc.is_locked()).await;
     eventually("nothing covers the screen", || pc.scene().eyes_up.is_none()).await;
+}
+
+fn after(seconds: u16, action: PowerAction) -> Command {
+    Command::Run(RunCommand::Power(Power { action, seconds, force: false }))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pc_is_switched_off_with_or_without_a_user() {
+    let (teacher, service, key) = start().await;
+    // Nobody is there who could be signed out.
+    for action in [PowerAction::SignOut, PowerAction::Lock] {
+        let refused = teacher.handle.request(&key, after(0, action)).await;
+        assert_eq!(refused, Err(RequestError::Refused(Refusal::NoUser)));
+    }
+    teacher.handle.request(&key, after(2, PowerAction::ShutDown)).await.unwrap();
+    // Whoever signs in meanwhile sees what is coming.
+    let (student, _served) = sign_in(&service.board, 1).await;
+    eventually("the countdown shows", || student.pc.scene().leaving.is_some()).await;
+    drop(student);
+    let went = || service.machine.went() == [(PowerAction::ShutDown, false)];
+    eventually("the PC is switched off", went).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nobody_else_is_signed_out() {
+    let (teacher, service, key) = start().await;
+    let (student, _served) = sign_in(&service.board, 1).await;
+    eventually("the first one is connected", || !student.pc.scene().watching.connected.is_empty())
+        .await;
+    teacher.handle.request(&key, after(2, PowerAction::SignOut)).await.unwrap();
+    eventually("the countdown shows", || student.pc.scene().leaving.is_some()).await;
+    // Somebody else takes over just before it ends.
+    drop(student);
+    let (next, _served) = sign_in(&service.board, 2).await;
+    eventually("the countdown is over", || next.pc.has_shown(|scene| scene.leaving.is_some()))
+        .await;
+    eventually("the notice is gone", || next.pc.scene().leaving.is_none()).await;
+    assert!(next.pc.went().is_empty() && service.machine.went().is_empty());
+
+    teacher.handle.request(&key, after(1, PowerAction::SignOut)).await.unwrap();
+    let went = || next.pc.went() == [(PowerAction::SignOut, false)];
+    eventually("this one was meant", went).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_limited_sound_stays_so_when_users_switch() {
+    let (teacher, service, key) = start().await;
+    teacher.handle.set_loudest(&key, Some(20));
+    for seed in [1, 2] {
+        let (student, _served) = sign_in(&service.board, seed).await;
+        eventually("the sound is limited", || student.pc.loudest() == Some(20)).await;
+    }
 }
