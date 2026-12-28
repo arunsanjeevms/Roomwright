@@ -318,6 +318,28 @@ export component SidePanel inherits Rectangle {
                             clicked => { root.save-picture(); }
                         }
 
+                        if root.selection.count == 1 && !root.share.theirs: ActionRow {
+                            icon: Icons.share;
+                            text: @tr("Show this screen to the class…");
+                            enabled: root.selection.online > 0;
+                            clicked => { root.share-theirs(); }
+                        }
+
+                        if root.share.on && !root.share.theirs && !root.share.watching: ActionRow {
+                            icon: Icons.share;
+                            text: @tr("Show the shared screen here too");
+                            enabled: root.selection.online > 0;
+                            clicked => { root.share-here(); }
+                        }
+
+                        if root.share.own && root.share.watching && root.selection.count == 1: ActionRow {
+                            icon: Icons.pointer;
+                            tint: root.share.helping ? Theme.orange : Theme.blue;
+                            text: root.share.helping ? @tr("Take my mouse back") : @tr("Let them use my screen");
+                            active: root.share.helping;
+                            clicked => { root.let-use(!root.share.helping); }
+                        }
+
                         Divider { }
 
                         if root.selection.count == 1: ActionRow {
