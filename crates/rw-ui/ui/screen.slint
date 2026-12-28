@@ -1,0 +1,72 @@
+// A picture of another PC's screen, on which the mouse can work.
+
+import { ScrollView } from "std-widgets.slint";
+
+// Lies over the picture. What the pointer does here happens on the other PC.
+component Hands inherits TouchArea {
+    callback pointer(kind: PointerEventKind, button: PointerEventButton, x: float, y: float);
+    callback wheel(dx: float, dy: float);
+    pointer-event(event) => {
+        root.pointer(event.kind, event.button, self.mouse-x / self.width, self.mouse-y / self.height);
+    }
+    scroll-event(event) => {
+        root.wheel(event.delta-x / 1px, event.delta-y / 1px);
+        return accept;
+    }
+}
+
+export component ScreenView inherits Rectangle {
+    in property <image> picture;
+    in property <string> label;
+    // One picture dot per screen dot, with scroll bars. Otherwise all of it fits.
+    in property <bool> actual-size;
+    in property <length> margin: 12px;
+    // The mouse works on the other PC.
+    in property <bool> helping;
+    // Where the pointer is on the picture, from 0 to 1.
+    callback pointer(kind: PointerEventKind, button: PointerEventButton, x: float, y: float);
+    callback wheel(dx: float, dy: float);
+    clip: true;
+
+    // The largest size at which the whole picture fits.
+    property <float> fit: min(
+        (self.width - 2 * root.margin) / 1px / max(1, root.picture.width),
+        (self.height - 2 * root.margin) / 1px / max(1, root.picture.height));
+
+    if !root.actual-size: Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.picture.width * root.fit * 1px;
+        height: root.picture.height * root.fit * 1px;
+        source: root.picture;
+        image-fit: fill;
+        accessible-role: image;
+        accessible-label: root.label;
+        Hands {
+            enabled: root.helping;
+            pointer(kind, button, x, y) => { root.pointer(kind, button, x, y); }
+            wheel(dx, dy) => { root.wheel(dx, dy); }
+        }
+    }
+
+    if root.actual-size: ScrollView {
+        width: 100%;
+        height: 100%;
+        content-width: max(self.visible-width, shot.width);
+        content-height: max(self.visible-height, shot.height);
+        shot := Image {
+            source: root.picture;
+            accessible-role: image;
+            accessible-label: root.label;
+            // Whatever the scaling.
+            width: self.source.width * 1phx;
+            height: self.source.height * 1phx;
+            image-rendering: pixelated;
+            Hands {
+                enabled: root.helping;
+                pointer(kind, button, x, y) => { root.pointer(kind, button, x, y); }
+                wheel(dx, dy) => { root.wheel(dx, dy); }
+            }
+        }
+    }
+}
