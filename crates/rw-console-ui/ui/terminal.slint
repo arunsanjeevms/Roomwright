@@ -1,0 +1,384 @@
+// The command line of one student's PC.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Fine, Heading, Glyph, Rule, IconButton, PushButton, Tone, Segmented, Toast } from "@rw/controls.slint";
+
+// Letters side by side that look the same.
+export struct TerminalRun {
+    column: int,
+    columns: int,
+    text: string,
+    ink: color,
+    paper: color,
+    bold: bool,
+    italic: bool,
+    underlined: bool,
+    struck: bool,
+}
+
+export struct TerminalRow {
+    runs: [TerminalRun],
+    // The part that is marked, from this column up to that one.
+    marked-from: int,
+    marked-to: int,
+}
+
+component Run {
+    in property <TerminalRun> run;
+    in property <length> cell;
+
+    x: root.run.column * root.cell;
+    width: root.run.columns * root.cell;
+    height: 100%;
+
+    Text {
+        x: 0px;
+        width: 100%;
+        height: 100%;
+        text: root.run.text;
+        font-family: "Consolas";
+        font-size: 15px;
+        color: root.run.ink;
+        font-weight: root.run.bold ? 700 : 400;
+        font-italic: root.run.italic;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+
+    if root.run.underlined: Rectangle { y: parent.height - 2px; height: 1px; background: root.run.ink; }
+    if root.run.struck: Rectangle { y: parent.height / 2; height: 1px; background: root.run.ink; }
+}
+
+// Something to know or decide about before going on.
+component Strip inherits Rectangle {
+    in property <image> icon;
+    in property <color> marker;
+    in property <string> text;
+    height: 46px;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 10px;
+        spacing: 10px;
+        cross-axis-alignment: center;
+        Glyph { source: root.icon; size: 18px; colorize: root.marker; }
+        Words { horizontal-stretch: 1; text: root.text; overflow: elide; }
+        @children
+    }
+}
+
+// Asks before text runs that somebody may have copied without looking closely.
+component PasteStrip inherits FocusScope {
+    in property <int> lines;
+    callback anyway;
+    callback cancelled;
+    height: 46px;
+
+    Strip {
+        background: Theme.orange-wash;
+        icon: Icons.warning;
+        marker: Theme.orange;
+        text: @tr("What you copied has {} lines. Each one runs as soon as it arrives.", root.lines);
+        go := PushButton { text: @tr("Paste all of it"); tone: Tone.primary; clicked => { root.anyway(); } }
+        PushButton { text: @tr("Don't paste"); clicked => { root.cancelled(); } }
+    }
+
+    key-pressed(event) => {
+        if (event.text == Key.Escape) {
+            root.cancelled();
+            return accept;
+        }
+        return reject;
+    }
+    init => { go.focus(); }
+}
+
+export component TerminalWindow inherits Window {
+    in property <string> student;
+    in property <string> note;
+    // Whose rights the commands have.
+    in property <string> user;
+    in-out property <int> shell;
+    in property <[TerminalRow]> rows;
+    // What is on the screen, for a screen reader.
+    in property <string> spoken;
+    // Below 0 while there is none in view.
+    in property <int> cursor-row: -1;
+    in property <int> cursor-column;
+    in property <bool> has-marked;
+    // How much of everything is in view, and how far down.
+    in property <float> bar-size: 1;
+    in property <float> bar-place;
+    // Why it is no longer there, or never was.
+    in property <string> over;
+    in property <bool> opening;
+    // So many lines wait for a decision, because each would run at once.
+    in property <int> pasted-lines;
+    in property <color> ground;
+    in property <color> ink;
+    in property <string> toast;
+    out property <int> columns: floor(screen.width / root.cell);
+    out property <int> lines: floor(screen.height / root.line);
+
+    callback shell-chosen;
+    callback again;
+    callback resized;
+    callback key(text: string, control: bool, alt: bool, shift: bool);
+    // Places are counted in letters and lines, from the top left corner.
+    callback mark(column: float, row: float, further: bool);
+    callback mark-to(column: float, row: float);
+    callback mark-word(column: float, row: float);
+    callback mark-all;
+    callback copy;
+    callback paste;
+    callback paste-anyway;
+    callback paste-not;
+    callback scrolled(lines: float);
+    callback scrolled-to(place: float);
+
+    title: @tr("{}: command line – Roomwright", root.student);
+    icon: Icons.mark;
+    preferred-width: 940px;
+    preferred-height: 620px;
+    min-width: 560px;
+    min-height: 320px;
+    background: root.ground;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+
+    property <length> cell: max(1px, measure.preferred-width / 100);
+    // Whole pixels, so that drawn lines join up.
+    property <length> line: max(1px, round(measure.preferred-height / 1px) * 1px);
+    property <bool> asks: root.pasted-lines > 0;
+
+    public function focus-screen() {
+        keys.focus();
+    }
+
+    changed columns => { root.resized(); }
+    changed lines => { root.resized(); }
+
+    VerticalLayout {
+        Rectangle {
+            height: 52px;
+            background: Theme.panel;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 14px;
+                spacing: 8px;
+                cross-axis-alignment: center;
+
+                Glyph { source: Icons.terminal; size: 20px; colorize: Theme.blue; }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Heading { text: root.student; font-size: 15px; overflow: elide; }
+                    Fine { text: root.note; overflow: elide; }
+                }
+
+                IconButton { icon: Icons.clipboard; label: @tr("Paste"); enabled: root.over == "" && !root.opening; clicked => { root.paste(); keys.focus(); } }
+
+                shells := Segmented {
+                    label: @tr("Kind of command line");
+                    options: [@tr("Command Prompt"), @tr("PowerShell")];
+                    current <=> root.shell;
+                    chosen => { root.shell-chosen(); keys.focus(); }
+                }
+            }
+        }
+
+        Rule { }
+
+        if root.asks: PasteStrip {
+            lines: root.pasted-lines;
+            anyway => { root.paste-anyway(); keys.focus(); }
+            cancelled => { root.paste-not(); keys.focus(); }
+        }
+
+        if root.over != "" && !root.asks: Strip {
+            background: Theme.blue-wash;
+            icon: Icons.terminal;
+            marker: Theme.blue;
+            text: root.over;
+            PushButton { text: @tr("Start a new one (Enter)"); clicked => { root.again(); keys.focus(); } }
+        }
+
+        keys := FocusScope {
+            vertical-stretch: 1;
+            accessible-role: text-input;
+            accessible-label: @tr("Command line");
+            accessible-value: root.spoken;
+            accessible-read-only: root.over != "";
+
+            key-pressed(event) => {
+                // Everything else that is typed goes to the other PC, Tab too.
+                if (event.text == Key.Tab && event.modifiers.control) {
+                    shells.focus();
+                    return accept;
+                }
+                root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                return accept;
+            }
+
+            measure := Text {
+                x: 0px;
+                y: 0px;
+                visible: false;
+                // A hundred letters, because one alone would be rounded.
+                text: "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+                font-family: "Consolas";
+                font-size: 15px;
+                accessible-role: none;
+            }
+
+            screen := Rectangle {
+                x: 12px;
+                y: 8px;
+                width: parent.width - 28px;
+                height: parent.height - 16px;
+                // While the window is made smaller, there is more than fits in.
+                clip: true;
+                opacity: root.over == "" ? 100% : 60%;
+
+                for row[index] in root.rows: Rectangle {
+                    x: 0px;
+                    y: index * root.line;
+                    width: 100%;
+                    height: root.line;
+
+                    for run in row.runs: Rectangle {
+                        x: run.column * root.cell;
+                        width: run.columns * root.cell;
+                        background: run.paper;
+                    }
+
+                    // Between the two, so that it covers no letter and no colour hides it.
+                    if row.marked-to > row.marked-from: Rectangle {
+                        x: row.marked-from * root.cell;
+                        width: (row.marked-to - row.marked-from) * root.cell;
+                        background: #24559acc;
+                    }
+
+                    for run in row.runs: Run {
+                        run: run;
+                        cell: root.cell;
+                    }
+                }
+
+                if root.cursor-row >= 0 && root.over == "": Rectangle {
+                    x: root.cursor-column * root.cell;
+                    y: root.cursor-row * root.line;
+                    width: root.cell;
+                    height: root.line;
+                    border-width: keys.has-focus ? 0px : 1px;
+                    border-color: root.ink;
+
+                    Rectangle {
+                        y: parent.height - self.height;
+                        height: 3px;
+                        background: keys.has-focus ? root.ink : transparent;
+                    }
+                }
+            }
+
+            touch := TouchArea {
+                mouse-cursor: text;
+                property <float> across: (self.mouse-x - screen.x) / root.cell;
+                property <float> down: (self.mouse-y - screen.y) / root.line;
+
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down) {
+                        keys.focus();
+                        if (event.button == PointerEventButton.left) {
+                            root.mark(self.across, self.down, event.modifiers.shift);
+                        }
+                    }
+                    if (event.kind == PointerEventKind.up && event.button == PointerEventButton.right) {
+                        menu.show({ x: self.absolute-position.x + self.mouse-x, y: self.absolute-position.y + self.mouse-y });
+                    }
+                }
+                moved => { if (self.pressed) { root.mark-to(self.across, self.down); } }
+                double-clicked => { root.mark-word(self.across, self.down); }
+                scroll-event(event) => {
+                    root.scrolled(-event.delta-y / 20px);
+                    return accept;
+                }
+            }
+
+            if root.bar-size < 1: Rectangle {
+                x: parent.width - 12px;
+                y: 8px;
+                width: 8px;
+                height: parent.height - 16px;
+
+                Rectangle {
+                    y: root.bar-place * (parent.height - self.height);
+                    height: max(24px, root.bar-size * parent.height);
+                    border-radius: 4px;
+                    background: root.ink.with-alpha(bar.has-hover || bar.pressed ? 60% : 30%);
+                }
+
+                bar := TouchArea {
+                    function go() {
+                        root.scrolled-to(clamp(self.mouse-y / self.height, 0, 1));
+                    }
+                    clicked => { self.go(); }
+                    moved => { self.go(); }
+                }
+            }
+
+            if root.opening: Text {
+                x: 12px;
+                y: 8px;
+                text: @tr("Opening…");
+                color: root.ink;
+                font-family: "Consolas";
+                font-size: 15px;
+            }
+
+            if root.toast != "": Toast {
+                y: parent.height - self.height - 16px;
+                width: min(parent.width - 80px, self.preferred-width);
+                text: root.toast;
+            }
+        }
+
+        Rule { }
+
+        Rectangle {
+            height: 34px;
+            background: Theme.panel;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Glyph { source: Icons.look; size: 16px; colorize: Theme.soft; }
+                Fine {
+                    horizontal-stretch: 1;
+                    text: root.user != "" ? @tr("Commands have the rights of {}. The student can see that you have this open.", root.user)
+                        : @tr("The student can see that you have this open.");
+                    overflow: elide;
+                }
+            }
+        }
+    }
+
+    menu := ContextMenuArea {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+
+        Menu {
+            MenuItem { title: @tr("Copy (Ctrl+C)"); enabled: root.has-marked; activated => { root.copy(); } }
+            MenuItem { title: @tr("Paste (Ctrl+V)"); enabled: root.over == "" && !root.opening; activated => { root.paste(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Mark everything"); activated => { root.mark-all(); } }
+        }
+    }
+}
