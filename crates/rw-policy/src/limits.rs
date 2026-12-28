@@ -38,8 +38,19 @@ impl DailyLimit {
         self.include_admins || !is_admin
     }
 
-    pub fn remaining(&self, used: Duration) -> Duration {
-        Duration::from_secs(u64::from(self.minutes) * 60).saturating_sub(used)
+    /// `extra` is what someone was given on top for the day.
+    pub fn remaining(&self, used: Duration, extra: Duration) -> Duration {
+        self.allowed(extra).saturating_sub(used)
+    }
+
+    /// How much more to give somebody, so that they have at least this much from now
+    /// on. It takes more if their time was up already.
+    pub fn top_up(&self, used: Duration, extra: Duration, more: Duration) -> Duration {
+        extra + used.saturating_sub(self.allowed(extra)) + more
+    }
+
+    fn allowed(&self, extra: Duration) -> Duration {
+        Duration::from_secs(u64::from(self.minutes) * 60) + extra
     }
 
     fn has_warning(&self) -> bool {
@@ -198,13 +209,20 @@ enum Phase {
 }
 
 impl LimitTimer {
-    /// Call this after each [`UsageClock::record`], with the same `now_ms`.
+    /// Call this after each [`UsageClock::record`], with the same `now_ms`. `extra` is
+    /// what this person was given on top for today.
     ///
     /// Once started, the countdown runs on even if the student stops doing
     /// anything. Only sleep and other gaps in the samples pause it.
-    pub fn step(&mut self, limit: &DailyLimit, clock: &UsageClock, now_ms: u64) -> LimitStep {
+    pub fn step(
+        &mut self,
+        limit: &DailyLimit,
+        extra: Duration,
+        clock: &UsageClock,
+        now_ms: u64,
+    ) -> LimitStep {
         let elapsed = self.last_ms.replace(now_ms).and_then(|last| time_between(last, now_ms));
-        let remaining = limit.remaining(clock.used());
+        let remaining = limit.remaining(clock.used(), extra);
         if remaining.is_zero() {
             self.step_without_time(limit, clock.is_active(), elapsed)
         } else {
@@ -260,6 +278,7 @@ mod tests {
     use super::*;
 
     const MONDAY: i32 = 20_000;
+    const NO_EXTRA: Duration = Duration::ZERO;
 
     /// A student at a PC, sampled every ten seconds.
     #[derive(Default)]
@@ -296,7 +315,7 @@ mod tests {
         fn step(&mut self, limit: &DailyLimit, secs: u64, is_active: bool) -> LimitStep {
             self.now_ms += secs * 1000;
             self.clock.record(MONDAY, self.now_ms, is_active);
-            self.timer.step(limit, &self.clock, self.now_ms)
+            self.timer.step(limit, NO_EXTRA, &self.clock, self.now_ms)
         }
 
         /// Saves everything and loads it again, as when the PC restarts.
@@ -494,9 +513,9 @@ mod tests {
     fn the_countdown_rounds_up_and_ignores_idling() {
         let limit = limit(0, 3);
         let mut student = Student::new();
-        assert_eq!(student.timer.step(&limit, &student.clock, 0), countdown(3));
-        assert_eq!(student.timer.step(&limit, &student.clock, 1), countdown(3));
-        assert_eq!(student.timer.step(&limit, &student.clock, 2_999), countdown(1));
+        assert_eq!(student.timer.step(&limit, NO_EXTRA, &student.clock, 0), countdown(3));
+        assert_eq!(student.timer.step(&limit, NO_EXTRA, &student.clock, 1), countdown(3));
+        assert_eq!(student.timer.step(&limit, NO_EXTRA, &student.clock, 2_999), countdown(1));
         assert_eq!(student.step(&limit, 3, false), ACT);
     }
 
@@ -534,6 +553,24 @@ mod tests {
     }
 
     #[test]
+    fn whoever_gets_more_time_gets_all_of_it() {
+        let (limit, minutes) = (limit(10, 30), |count: u64| Duration::from_secs(count * 60));
+        // In time, it comes on top of what is left.
+        let extra = limit.top_up(minutes(4), NO_EXTRA, minutes(5));
+        assert_eq!(limit.remaining(minutes(4), extra), minutes(11));
+        // Afterwards it begins now, however long that has been.
+        let late = Duration::from_secs(1234);
+        let extra = limit.top_up(late, extra, minutes(5));
+        assert_eq!(limit.remaining(late, extra), minutes(5));
+
+        let mut student = Student::new();
+        while student.step(&limit, 10, true) != ACT {}
+        let extra = limit.top_up(student.clock.used(), NO_EXTRA, minutes(6));
+        let step = student.timer.step(&limit, extra, &student.clock, student.now_ms);
+        assert_eq!(step, LimitStep::Fine { remaining: minutes(6) });
+    }
+
+    #[test]
     fn more_time_starts_everything_afresh() {
         let mut student = Student::new();
         while student.step(&limit(1, 10), 10, true) != ACT {}
@@ -541,7 +578,7 @@ mod tests {
         while student.step(&limit(4, 10), 10, true) != ACT {}
 
         student.clock.record(MONDAY + 1, student.now_ms, true);
-        let step = student.timer.step(&limit(3, 10), &student.clock, student.now_ms);
+        let step = student.timer.step(&limit(3, 10), NO_EXTRA, &student.clock, student.now_ms);
         assert_eq!(step, LimitStep::Warn);
     }
 

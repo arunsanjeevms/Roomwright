@@ -1,7 +1,7 @@
 //! Rules are sent to student PCs with postcard and saved there as TOML. Both
 //! must bring back exactly what went in, and refuse what could never be made.
 
-use std::fmt::Debug;
+use std::{fmt::Debug, time::Duration};
 
 use proptest::{option, prelude::*};
 use rw_policy::{
@@ -163,7 +163,7 @@ proptest! {
         for (index, (day, is_active)) in samples.into_iter().enumerate() {
             let now_ms = index as u64 * 45_000;
             clock.record(day, now_ms, is_active);
-            timer.step(&limit, &clock, now_ms);
+            timer.step(&limit, Duration::ZERO, &clock, now_ms);
         }
         let saved = toml::to_string(&Holder { value: (&clock, &timer) }).unwrap();
         let loaded: Holder<(UsageClock, LimitTimer)> = toml::from_str(&saved).unwrap();
