@@ -6,6 +6,8 @@ use crate::{
     MediaPacket, MessageId, MonitorChoice, MonitorInfo, PROTOCOL_VERSION, PowerState, RequestId,
     Role, RunCommand, RunningProgram, ScreenState, ShareCommand, ShareEvent, StreamId, TalkCommand,
     ViewOptions, WallOptions,
+    files::{FileCommand, FileReply},
+    frame::Channel,
 };
 
 /// What this device can do, so the other side only offers what will work.
@@ -32,6 +34,9 @@ pub struct Hello {
     pub enrolment_proof: Option<[u8; 32]>,
     /// The student PC's network cards, so that it can be woken when it is off.
     pub cards: Vec<HardwareAddress>,
+    /// What the console may do on this student PC, so that it only offers what will
+    /// be allowed.
+    pub role: Option<Role>,
 }
 
 impl Hello {
@@ -44,6 +49,7 @@ impl Hello {
             capabilities,
             enrolment_proof: None,
             cards: Vec::new(),
+            role: None,
         }
     }
 }
@@ -70,6 +76,7 @@ pub enum Command {
     Talk(TalkCommand),
     Share(ShareCommand),
     Run(RunCommand),
+    Files(FileCommand),
 }
 
 impl Command {
@@ -81,6 +88,16 @@ impl Command {
             Command::Help(_) | Command::Talk(_) | Command::Share(_) | Command::Run(_) => {
                 Role::Teacher
             }
+            Command::Files(files) => files.required_role(),
+        }
+    }
+
+    /// The way it takes. Files give way to everything else, so that nobody notices
+    /// them. The answer comes back the same way.
+    pub fn channel(&self) -> Channel {
+        match self {
+            Command::Files(_) => Channel::Bulk,
+            _ => Channel::Control,
         }
     }
 }
@@ -117,6 +134,7 @@ pub enum Reply {
         /// Copies that are still there, perhaps asking whether to save.
         left: u32,
     },
+    Files(FileReply),
 }
 
 /// Why a student PC did not carry out a command.
