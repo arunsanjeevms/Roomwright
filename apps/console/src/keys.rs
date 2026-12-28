@@ -1,7 +1,4 @@
-//! Keys on their way to a student's PC: what the teacher types while helping, and
-//! key sequences written down as text.
-//!
-//! A sequence has one step per line:
+//! Key sequences written down as text, one step per line:
 //!
 //! ```text
 //! Win+R
@@ -10,8 +7,7 @@
 //! Enter
 //! ```
 
-use rw_proto::{InputEvent, KeyStep, Modifiers};
-use slint::platform::Key;
+use rw_proto::{KeyStep, Modifiers};
 
 const MOST_STEPS: usize = 200;
 const LONGEST_WAIT: u16 = 10_000;
@@ -126,105 +122,6 @@ fn named(name: &str) -> Option<u16> {
     }
 }
 
-/// Turns one key the teacher pressed or let go into what the student's PC should
-/// see. `shortcut` says whether Ctrl, Alt or the Windows key is down.
-///
-/// Letters travel as letters, so they arrive right whatever keyboard either side
-/// has. Together with Ctrl or Alt it is the key that counts.
-pub fn typed(text: &str, down: bool, shortcut: bool) -> Vec<InputEvent> {
-    let mut letters = text.chars();
-    let (Some(first), rest) = (letters.next(), letters.as_str()) else {
-        return Vec::new();
-    };
-    if rest.is_empty() {
-        if let Some(key) = special(first) {
-            return vec![InputEvent::Key { key, down }];
-        }
-        if shortcut {
-            let key = named(text).or(match first {
-                '+' | '=' => Some(0xBB),
-                '-' => Some(0xBD),
-                ',' => Some(0xBC),
-                '.' => Some(0xBE),
-                _ => None,
-            });
-            return key.map(|key| InputEvent::Key { key, down }).into_iter().collect();
-        }
-    }
-    // A letter is typed once, when its key goes down.
-    if down {
-        text.chars().filter(|letter| !letter.is_control()).map(InputEvent::Text).collect()
-    } else {
-        Vec::new()
-    }
-}
-
-/// Slint sends keys that type nothing as characters of its own. Each is here with
-/// the number Windows gives it.
-const SPECIAL: [(Key, u16); 39] = [
-    (Key::Backspace, 0x08),
-    (Key::Tab, 0x09),
-    // Shift is on its way already.
-    (Key::Backtab, 0x09),
-    (Key::Return, 0x0D),
-    (Key::Escape, 0x1B),
-    (Key::Delete, 0x2E),
-    (Key::Insert, 0x2D),
-    (Key::Home, 0x24),
-    (Key::End, 0x23),
-    (Key::PageUp, 0x21),
-    (Key::PageDown, 0x22),
-    (Key::UpArrow, 0x26),
-    (Key::DownArrow, 0x28),
-    (Key::LeftArrow, 0x25),
-    (Key::RightArrow, 0x27),
-    (Key::Shift, 0xA0),
-    (Key::ShiftR, 0xA1),
-    (Key::Control, 0xA2),
-    (Key::ControlR, 0xA3),
-    (Key::Alt, 0xA4),
-    (Key::AltGr, 0xA5),
-    (Key::Meta, 0x5B),
-    (Key::MetaR, 0x5C),
-    (Key::CapsLock, 0x14),
-    (Key::Menu, 0x5D),
-    (Key::Pause, 0x13),
-    (Key::ScrollLock, 0x91),
-    (Key::F1, 0x70),
-    (Key::F2, 0x71),
-    (Key::F3, 0x72),
-    (Key::F4, 0x73),
-    (Key::F5, 0x74),
-    (Key::F6, 0x75),
-    (Key::F7, 0x76),
-    (Key::F8, 0x77),
-    (Key::F9, 0x78),
-    (Key::F10, 0x79),
-    (Key::F11, 0x7A),
-    (Key::F12, 0x7B),
-];
-
-fn special(letter: char) -> Option<u16> {
-    let found = SPECIAL.into_iter().find(|(key, _)| char::from(*key) == letter);
-    found.map(|(_, number)| number)
-}
-
-/// The other way round: how a made-up PC hears about a key.
-pub(crate) fn heard(number: u16) -> Option<char> {
-    if let Some((key, _)) = SPECIAL.into_iter().find(|(_, own)| *own == number) {
-        return Some(key.into());
-    }
-    match (number, u8::try_from(number).ok()?) {
-        (_, letter @ (b'A'..=b'Z' | b'0'..=b'9')) => Some(letter.to_ascii_lowercase().into()),
-        (0x20, _) => Some(' '),
-        (0xBB, _) => Some('+'),
-        (0xBD, _) => Some('-'),
-        (0xBC, _) => Some(','),
-        (0xBE, _) => Some('.'),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,34 +169,5 @@ mod tests {
         }
         assert!(parse(&"a\n".repeat(MOST_STEPS)).is_ok());
         assert!(parse(&"a\n".repeat(MOST_STEPS + 1)).unwrap_err().starts_with("That is too long"));
-    }
-
-    #[test]
-    fn letters_travel_as_letters_and_shortcuts_as_keys() {
-        let key = |key, down| InputEvent::Key { key, down };
-        assert_eq!(typed("é", true, false), [InputEvent::Text('é')]);
-        assert_eq!(typed("é", false, false), []);
-        assert_eq!(typed("c", true, true), [key(u16::from(b'C'), true)]);
-        assert_eq!(typed("c", false, true), [key(u16::from(b'C'), false)]);
-        assert_eq!(typed("+", true, true), [key(0xBB, true)]);
-        // Nothing useful can be sent, and typing the letter would be wrong.
-        assert_eq!(typed("ß", true, true), []);
-        assert_eq!(typed("", true, false), []);
-    }
-
-    #[test]
-    fn keys_that_type_nothing_keep_their_number() {
-        let sent = |special: Key| typed(&String::from(char::from(special)), true, false);
-        for (special, key) in [
-            (Key::Return, 0x0D),
-            (Key::Escape, 0x1B),
-            (Key::Backtab, 0x09),
-            (Key::LeftArrow, 0x25),
-            (Key::Control, 0xA2),
-            (Key::F1, 0x70),
-            (Key::F12, 0x7B),
-        ] {
-            assert_eq!(sent(special), [InputEvent::Key { key, down: true }]);
-        }
     }
 }
