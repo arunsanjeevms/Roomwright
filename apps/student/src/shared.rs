@@ -18,7 +18,9 @@ use crate::{Surroundings, ui::ShareWindow, words};
 
 const TOAST_TIME: Duration = Duration::from_secs(5);
 
-/// What a shared screen looks like now, ready for the window.
+/// What a shared screen looks like now, ready for the window. Copies share the
+/// picture.
+#[derive(Clone)]
 pub enum View {
     Picture(SharedPixelBuffer<Rgba8Pixel>),
     /// Why there is no picture at the moment.
