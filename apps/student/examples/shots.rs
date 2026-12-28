@@ -3,21 +3,12 @@
 
 use std::{error::Error, path::PathBuf, rc::Rc};
 
-use roomwright_student::{Placement, SceneInbox, StudentWindows, ui};
-use rw_proto::{Letter, LetterKind, MessageId};
-use rw_student::{EyesUp, Received, Scene};
+use roomwright_student::{OnlyDrawn, SceneInbox, StudentWindows, ui};
+use rw_media::TestPattern;
+use rw_proto::{Letter, LetterKind, MessageId, ScreenState, ShareOptions, StreamId};
+use rw_student::{EyesUp, Received, Scene, SharedScreen, Showing};
 use rw_ui::offscreen::Stage;
 use slint::{ComponentHandle, Global, language::ColorScheme};
-
-struct NoScreen;
-
-impl Placement for NoScreen {
-    fn monitors(&self) -> usize {
-        1
-    }
-    fn banner(&self, _window: &ui::BannerWindow) {}
-    fn cover(&self, _window: &ui::EyesUpWindow, _monitor: usize) {}
-}
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
@@ -26,7 +17,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let stage = Stage::set_up()?;
     let inbox = SceneInbox::new(|| ());
     let windows: Rc<StudentWindows> =
-        StudentWindows::new("LAB-07", inbox.clone(), Box::new(NoScreen), Box::new(|_| ()))?;
+        StudentWindows::new("LAB-07", inbox.clone(), Box::new(OnlyDrawn), Rc::new(|_| ()))?;
     let show = |change: &dyn Fn(&mut Scene)| {
         let mut scene = Scene::default();
         scene.watching.connected = vec!["Mr Lind".into(), "Ms Okonkwo".into()];
@@ -44,6 +35,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ui::Theme::get(windows.panel()).invoke_choose(scheme);
         ui::Theme::get(windows.banner()).invoke_choose(scheme);
         ui::Theme::get(windows.letter()).invoke_choose(scheme);
+        ui::Theme::get(windows.shared()).invoke_choose(scheme);
         let file = |name: &str| folder.join(format!("student-{name}-{theme}.png"));
 
         show(&|scene| scene.watching.close_up = vec!["Ms Okonkwo".into()]);
@@ -64,6 +56,40 @@ fn main() -> Result<(), Box<dyn Error>> {
         });
         windows.letter().invoke_pick(1);
         stage.show(windows.letter(), 480.0, 460.0, scale)?.save(&file("question"))?;
+
+        show(&|scene| scene.watching.for_class = vec!["Ms Okonkwo".into()]);
+        stage.show(windows.banner(), 384.0, 38.0, scale)?.save(&file("banner-class"))?;
+        let screen = TestPattern::new(3, 1280, 800).frame_at(0);
+        let shared = |can_close: bool, can_control: bool| {
+            let whose = (!can_control).then(|| "Amira Khan".to_owned());
+            show(&|scene| {
+                let options = ShareOptions {
+                    stream: StreamId(1000),
+                    whose: whose.clone(),
+                    full_screen: false,
+                    can_close,
+                    can_save: true,
+                    lock_input: false,
+                    can_control,
+                };
+                scene.shared = Some(SharedScreen { from: "Ms Okonkwo".into(), options });
+            });
+        };
+        let shows = |showing: Showing<'_>| {
+            inbox.put_view(StreamId(1000), showing.into());
+            windows.update();
+        };
+        let draw = |name: &str| -> Result<(), Box<dyn Error>> {
+            stage.show(windows.shared(), 960.0, 640.0, scale)?.save(&file(name))
+        };
+        shared(true, false);
+        draw("shared-waiting")?;
+        shows(Showing::Picture(&screen));
+        draw("shared")?;
+        shared(false, true);
+        draw("shared-turn")?;
+        shows(Showing::Paused(ScreenState::Protected));
+        draw("shared-paused")?;
     }
     show(&|scene| {
         scene.eyes_up =
