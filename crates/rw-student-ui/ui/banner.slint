@@ -5,7 +5,7 @@ import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
 import { Words, Glyph } from "@rw/controls.slint";
 
-export enum BannerKind { looking, sharing, control, locked }
+export enum BannerKind { looking, sharing, command-line, control, locked }
 
 export component BannerWindow inherits Window {
     in property <string> text;
@@ -39,6 +39,7 @@ export component BannerWindow inherits Window {
                 Glyph {
                     source: root.kind == BannerKind.looking ? Icons.look
                         : root.kind == BannerKind.sharing ? Icons.share
+                        : root.kind == BannerKind.command-line ? Icons.terminal
                         : root.kind == BannerKind.control ? Icons.help : Icons.protected;
                     colorize: Theme.on-marker;
                 }
