@@ -70,11 +70,11 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 
 | ID | Feature | Milestone | Status | Evidence and notes |
 |---|---|---|---|---|
-| FIL-01 | Send files to a chosen folder, with conflict handling | 4 | Planned | |
-| FIL-02 | Open or run a file after sending | 4 | Planned | Running needs the Admin role |
-| FIL-03 | Collect files by name or pattern, sorted by PC or student | 4 | Planned | |
-| FIL-04 | Resume after a dropout; speed limit; cancel | 4 | Planned | |
-| FIL-05 | Find, then copy or delete files on student PCs | 4 | Planned | Deleting needs the Admin role |
+| FIL-01 | Send files to a chosen folder, with conflict handling | 4 | Next | Drop them on a desk or on the whole class. [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs). Not tried on a real student PC yet |
+| FIL-02 | Open or run a file after sending | 4 | Next | Running needs the Admin role. [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs). Not tried on a real student PC yet |
+| FIL-03 | Collect files by name or pattern, sorted by PC or student | 4 | Next | [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs). Not tried on a real student PC yet |
+| FIL-04 | Resume after a dropout; speed limit; cancel | 4 | Next | A PC that was away gets its files when it is back. [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs), `cargo xtask e2e --students 30` |
+| FIL-05 | Find, then copy or delete files on student PCs | 4 | Next | Deleting needs the Admin role, and files go to the Recycle Bin. Students are told. [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs). Not tried on a real student PC yet |
 
 ## Rules
 
