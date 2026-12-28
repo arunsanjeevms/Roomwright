@@ -94,6 +94,18 @@ pub enum MediaPayload {
     State(ScreenState),
 }
 
+impl MediaPayload {
+    /// How many bytes of picture there are.
+    pub fn size(&self) -> usize {
+        match self {
+            Self::Picture(jpeg) => jpeg.len(),
+            Self::Patches(patches) => patches.iter().map(|patch| patch.jpeg.len()).sum(),
+            Self::H264 { data, .. } => data.len(),
+            Self::State(_) => 0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaPacket {
     pub stream: StreamId,
