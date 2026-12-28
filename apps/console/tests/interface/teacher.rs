@@ -86,6 +86,8 @@ pub struct Teacher {
     pub practice_opened: Rc<Cell<u32>>,
     /// What is on the teacher's own clipboard.
     pub clipboard: Rc<RefCell<String>>,
+    /// How often a window that was open already came to the front.
+    pub raised: Rc<Cell<u32>>,
     /// Where pictures come in from the network, and the last close-up that did.
     pub media: MediaHandler,
     pub last_close_up: LastPicture,
@@ -141,9 +143,14 @@ impl Teacher {
         let search_targets = Rc::<RefCell<Vec<SocketAddr>>>::default();
         let practice_opened = Rc::<Cell<u32>>::default();
         let clipboard = Rc::<RefCell<String>>::default();
+        let raised = Rc::<Cell<u32>>::default();
         let screen = Seen::default();
         let around = Surroundings {
             place_window: Box::new(|_, _, _| ()),
+            raise: Box::new({
+                let raised = Rc::clone(&raised);
+                move |_| raised.set(raised.get() + 1)
+            }),
             ask_where: Box::new({
                 let save_as = Rc::clone(&save_as);
                 move |_suggested, done| done(save_as.borrow().clone())
@@ -207,6 +214,7 @@ impl Teacher {
             search_targets,
             practice_opened,
             clipboard,
+            raised,
             media,
             last_close_up,
             screen,
@@ -346,6 +354,12 @@ impl Teacher {
 
     pub fn with_control(&self, key: &str) {
         self.main().holding(Key::Control, |actor| actor.key(key));
+        self.breathe();
+    }
+
+    pub fn with_control_and_shift(&self, key: &str) {
+        let main = self.main();
+        main.holding(Key::Control, |_| main.holding(Key::Shift, |actor| actor.key(key)));
         self.breathe();
     }
 
