@@ -17,7 +17,7 @@ use slint::{CloseRequestResponse, ComponentHandle, Global, Image, SharedString, 
 
 use crate::{
     app::{App, TOAST_TIME, list, scheme},
-    keys,
+    keys, monitors,
     pictures::{CLOSE_UP, Shown},
     ui::{DeskState, LookWindow, Theme},
 };
@@ -166,14 +166,8 @@ impl Look {
         app.console.send(&self.pc.get(), &Command::Look(LookCommand::OpenView(options)));
     }
 
-    /// The list starts with every monitor in order and ends with all of them.
     fn monitor(&self) -> MonitorChoice {
-        let count = self.monitors.borrow().len();
-        match usize::try_from(self.window.get_monitor()) {
-            Ok(index) if count > 1 && index + 1 == count => MonitorChoice::All,
-            Ok(index) if count > 1 => MonitorChoice::Index(index as u8),
-            _ => MonitorChoice::Primary,
-        }
+        monitors::picked(self.window.get_monitor(), self.monitors.borrow().len())
     }
 
     pub fn link_changed(&self, app: &App, pc: PublicKey, state: LinkState) {
@@ -237,15 +231,10 @@ impl Look {
         self.window.set_has_next(position.is_some_and(|position| position + 1 < others.len()));
 
         let monitors = status.map(|status| status.monitors.as_slice()).unwrap_or_default();
-        let mut names: Vec<String> = Vec::new();
-        if monitors.len() > 1 {
-            names.extend((1..=monitors.len()).map(|number| format!("Monitor {number}")));
-            names.push("All monitors".to_owned());
-        }
+        let names = monitors::names(monitors);
         if *self.monitors.borrow() != names {
             self.window.set_monitors(list(names.iter().map(SharedString::from).collect()));
-            let main = monitors.iter().position(|monitor| monitor.primary).unwrap_or(0);
-            self.window.set_monitor(main as i32);
+            self.window.set_monitor(monitors::main_one(monitors));
             *self.monitors.borrow_mut() = names;
         }
     }
