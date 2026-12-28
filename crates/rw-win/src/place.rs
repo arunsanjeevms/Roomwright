@@ -6,12 +6,15 @@ use windows::Win32::{
         GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
         MonitorFromRect,
     },
+    System::Threading::GetCurrentProcessId,
     UI::{
         HiDpi::{AdjustWindowRectExForDpi, GetDpiForMonitor, MDT_EFFECTIVE_DPI},
         WindowsAndMessaging::{
-            GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowLongPtrW,
-            SetWindowPos, WINDOW_EX_STYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
+            GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetWindowDisplayAffinity,
+            GetWindowLongPtrW, GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowDisplayAffinity,
+            SetWindowLongPtrW, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WINDOW_EX_STYLE,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WindowFromPoint,
         },
     },
 };
@@ -62,6 +65,53 @@ pub fn in_front(window: isize, stay: bool) -> Result<(), WinError> {
         }
     }
     Ok(())
+}
+
+/// Leaves one of this program's windows out of every picture that is taken of the
+/// screen, by any program, or lets it be in them again. People still see it.
+pub fn leave_out_of_pictures(window: isize, out: bool) -> Result<(), WinError> {
+    let window = HWND(window as *mut _);
+    let wanted = if out { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    let mut now = 0;
+    // SAFETY: Windows checks the handle, and `now` lives until the call returns.
+    unsafe {
+        GetWindowDisplayAffinity(window, &mut now).doing("reading how a window is captured")?;
+        // Windows draws the window anew even if nothing changes.
+        if now != wanted.0 {
+            SetWindowDisplayAffinity(window, wanted).doing("keeping a window out of pictures")?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether a click at this place on the desktop would go to a window of this
+/// program.
+pub fn is_own_at((x, y): (i32, i32)) -> bool {
+    // SAFETY: takes no pointers.
+    is_own(unsafe { WindowFromPoint(POINT { x, y }) })
+}
+
+/// Whether the wheel would turn something in a window of this program.
+pub fn is_own_under_pointer() -> bool {
+    let mut pointer = POINT::default();
+    // SAFETY: the pointer is to a local value of the right size.
+    let known = unsafe { GetCursorPos(&mut pointer) };
+    known.is_ok() && is_own_at((pointer.x, pointer.y))
+}
+
+/// Whether keys go to a window of this program.
+pub fn is_own_in_front() -> bool {
+    // SAFETY: takes no pointers.
+    is_own(unsafe { GetForegroundWindow() })
+}
+
+fn is_own(window: HWND) -> bool {
+    let mut process = 0;
+    // SAFETY: Windows checks the handle, and `process` lives until the call returns.
+    unsafe {
+        GetWindowThreadProcessId(window, Some(&mut process));
+        process == GetCurrentProcessId()
+    }
 }
 
 /// Where a window opens.
