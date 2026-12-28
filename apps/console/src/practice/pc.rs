@@ -9,43 +9,54 @@ use std::{
 
 use rw_media::{CaptureError, Grab, ScreenSource};
 use rw_proto::{
-    InputEvent, KeyStep, MediaPacket, MonitorChoice, MonitorInfo, ScreenState, StudentStatus,
+    HardwareAddress, InputEvent, KeyStep, MediaPacket, MonitorChoice, MonitorInfo, PowerAction,
+    Reply, RunCommand, ScreenState, StudentStatus,
 };
-use rw_student::{AskAgain, Platform, Scene};
+use rw_student::{AskAgain, Machine, News, Platform, Scene};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::{
-    screens::{Facts, Job, SIZE, Screens, lock},
+    screens::{Facts, Job, SIZE, Screens, Switched, lock},
     share::ClassShare,
 };
 
 /// Drawing never takes this long. The thread has ended, then.
 const PATIENCE: Duration = Duration::from_secs(5);
+const LEAVING: &str = "the practice class is over";
 
 pub struct PracticePc {
     seat: usize,
     jobs: mpsc::Sender<Job>,
     facts: Arc<Facts>,
     share: Arc<ClassShare>,
+    power: UnboundedSender<PowerAction>,
 }
 
 impl PracticePc {
-    pub fn new(screens: &Screens, seat: usize) -> Self {
-        let facts = Arc::clone(&screens.facts[seat]);
-        {
-            let mut status = lock(&facts.status);
-            status.user = Some(format!("student{}", seat + 1));
-            status.monitors = vec![monitor()];
-        }
-        Self { seat, jobs: screens.jobs.clone(), facts, share: Arc::clone(&screens.share) }
+    /// Whoever holds the receiver has to switch the PC off when it says so.
+    pub fn new(screens: &Screens, seat: usize) -> (Self, UnboundedReceiver<PowerAction>) {
+        let (power, wishes) = unbounded_channel();
+        let pc = Self {
+            seat,
+            jobs: screens.jobs.clone(),
+            facts: Arc::clone(&screens.facts[seat]),
+            share: Arc::clone(&screens.share),
+            power,
+        };
+        (pc, wishes)
     }
 
     fn send(&self, job: Job) {
         // Nobody listens any more while the class is leaving.
         let _ = self.jobs.send(job);
     }
+
+    pub fn switched(&self, how: Switched) {
+        self.send(Job::Switch(self.seat, how));
+    }
 }
 
-fn monitor() -> MonitorInfo {
+pub fn monitor() -> MonitorInfo {
     MonitorInfo {
         name: "Made-up monitor".into(),
         left: 0,
@@ -61,6 +72,7 @@ impl Platform for PracticePc {
         Ok(Box::new(MadeUpPictures {
             seat: self.seat,
             jobs: self.jobs.clone(),
+            facts: Arc::clone(&self.facts),
             seen: HashMap::new(),
         }))
     }
@@ -112,11 +124,41 @@ impl Platform for PracticePc {
         text.clone_into(&mut lock(&self.facts.copied));
         Ok(())
     }
+
+    fn run(&self, command: &RunCommand) -> Result<Reply, String> {
+        let (reply, answer) = mpsc::sync_channel(1);
+        self.send(Job::Run { seat: self.seat, command: command.clone(), reply });
+        answer.recv_timeout(PATIENCE).unwrap_or_else(|_| Err(LEAVING.into()))
+    }
+
+    fn limit_volume(&self, loudest: Option<u8>) {
+        self.send(Job::Limit(self.seat, loudest));
+    }
+
+    fn tell(&self, news: &News) {
+        self.send(Job::Tell(self.seat, news.clone()));
+    }
+}
+
+impl Machine for PracticePc {
+    fn can(&self, _action: PowerAction) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn power(&self, action: PowerAction, _force: bool) -> Result<(), String> {
+        self.power.send(action).map_err(|_| LEAVING.into())
+    }
+
+    fn cards(&self) -> Vec<HardwareAddress> {
+        // The first bits say that no manufacturer has given this number away.
+        vec![HardwareAddress([0x02, 0, 0, 0, 0, self.seat as u8 + 1])]
+    }
 }
 
 struct MadeUpPictures {
     seat: usize,
     jobs: mpsc::Sender<Job>,
+    facts: Arc<Facts>,
     /// The number of the last picture for each choice.
     seen: HashMap<MonitorChoice, u64>,
 }
@@ -133,6 +175,13 @@ impl ScreenSource for MadeUpPictures {
     ) -> Result<Grab, CaptureError> {
         if let MonitorChoice::Index(index @ 1..) = choice {
             return Err(CaptureError::NoSuchMonitor(index));
+        }
+        let screen = lock(&self.facts.status).screen;
+        if screen != ScreenState::Live {
+            // Whatever comes next is a new picture.
+            self.seen.clear();
+            thread::sleep(timeout);
+            return Ok(Grab::Blocked(screen));
         }
         let (reply, answer) = mpsc::sync_channel(1);
         let seen = self.seen.get(&choice).copied().unwrap_or(0);
