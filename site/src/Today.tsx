@@ -1,15 +1,16 @@
 import { useState } from "react";
 
-import { Badge } from "./Badge";
+import { Badge, stateIcons } from "./Badge";
 import { Icon } from "./Icon";
 import { REPOSITORY } from "./links";
 import { type State, features, groups, stateNames } from "./parity";
 
-const order: State[] = ["works", "built", "planned"];
 const count = (state: State) => features.filter((feature) => feature.state === state).length;
+const order = (["works", "next", "built", "planned"] as const).filter((state) => count(state) > 0);
 
 const meanings: Record<State, string> = {
   works: "tested, with made-up students",
+  next: "tested, but not in the download yet",
   built: "one part is missing or untested",
   planned: "not started",
 };
@@ -60,10 +61,7 @@ export function Today() {
               <ul>
                 {shown.map((feature) => (
                   <li key={feature.id} className={`feature-${feature.state}`}>
-                    <Icon
-                      name={{ works: "check", built: "clock", planned: "plus" }[feature.state]}
-                      size={16}
-                    />
+                    <Icon name={stateIcons[feature.state]} size={16} />
                     <span>
                       <span className="hidden">{stateNames[feature.state]}: </span>
                       {feature.name}

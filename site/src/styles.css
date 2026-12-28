@@ -897,6 +897,10 @@ main > .hero {
   background: var(--green-wash);
   color: var(--green);
 }
+.badge-next {
+  background: var(--blue-wash);
+  color: var(--blue);
+}
 .badge-built {
   background: var(--orange-wash);
   color: var(--orange);
@@ -1296,6 +1300,10 @@ main > .hero {
   background: var(--green-wash);
   color: var(--green);
 }
+.part-next {
+  background: var(--blue-wash);
+  color: var(--blue);
+}
 .part-built {
   background: var(--orange-wash);
   color: var(--orange);
@@ -1348,6 +1356,9 @@ main > .hero {
 
 .feature-works .icon {
   color: var(--green);
+}
+.feature-next .icon {
+  color: var(--blue);
 }
 .feature-built .icon {
   color: var(--orange);
