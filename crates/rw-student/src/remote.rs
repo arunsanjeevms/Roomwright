@@ -31,8 +31,9 @@ use tokio::{
 };
 
 use crate::{
-    ConsolePort, Desk, DeskHandle, Leaving, Platform, SessionId, Viewer,
+    ConsolePort, Desk, DeskHandle, Leaving, News, Platform, RulesHere, SessionId, TimeLeft, Viewer,
     desk::{Answering, Order},
+    warden::ToWarden,
 };
 
 /// Pictures on their way to one console. With fewer the agent waits too often,
@@ -69,6 +70,9 @@ enum ToAgent {
     },
     /// A countdown that the student has to see, or none.
     Announce(Option<Leaving>),
+    Rules(Option<Box<RulesHere>>),
+    Time(Option<TimeLeft>),
+    Tell(News),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -77,6 +81,7 @@ enum FromAgent {
     Reply { id: u32, result: Result<Reply, Refusal> },
     Media { session: SessionId, packet: MediaPacket },
     Event { session: SessionId, event: StudentEvent },
+    ToWarden(ToWarden),
 }
 
 async fn write<T: Serialize>(to: &mut (impl AsyncWrite + Unpin), message: &T) -> io::Result<()> {
@@ -167,6 +172,18 @@ pub async fn run_agent(
         }
     });
 
+    let (warden, mut to_warden) = mpsc::channel(16);
+    helpers.spawn({
+        let out = out.clone();
+        async move {
+            while let Some(message) = to_warden.recv().await {
+                if out.send(FromAgent::ToWarden(message)).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+
     let mut rooms: HashMap<SessionId, Arc<AtomicU32>> = HashMap::new();
     let mut from_service = BufReader::new(from_service);
     let result = loop {
@@ -198,6 +215,9 @@ pub async fn run_agent(
             ToAgent::Input { session, event } => desk.input(session, event).await,
             ToAgent::Picture { session, packet } => desk.picture(session, packet),
             ToAgent::Announce(leaving) => desk.announce(leaving).await,
+            ToAgent::Rules(rules) => desk.rules(rules.map(|rules| *rules), warden.clone()).await,
+            ToAgent::Time(time) => desk.time(time).await,
+            ToAgent::Tell(news) => desk.tell(news).await,
             ToAgent::Run { id, session, command } => {
                 let running = match command.open() {
                     Ok(command) => desk.start_command(session, command).await,
@@ -287,6 +307,9 @@ impl Switchboard {
         let board = Board {
             sessions: HashMap::new(),
             leaving: None,
+            rules: None,
+            time: None,
+            warden: None,
             agent: None,
             number: 0,
             waiting: HashMap::new(),
@@ -333,6 +356,9 @@ struct Waiting {
 struct Board {
     sessions: HashMap<SessionId, Known>,
     leaving: Option<Leaving>,
+    rules: Option<Box<RulesHere>>,
+    time: Option<TimeLeft>,
+    warden: Option<mpsc::Sender<ToWarden>>,
     agent: Option<Connected>,
     /// Tells a report by the current agent from a late one by its predecessor.
     number: u64,
@@ -419,8 +445,24 @@ impl Board {
                 self.leaving.clone_from(&leaving);
                 self.tell(ToAgent::Announce(leaving));
             }
-            // The student's windows belong to the agent.
-            Order::Student(_) | Order::RefreshShare | Order::TerminalEnded(..) => {}
+            Order::Rules(rules, warden) => {
+                self.rules.clone_from(&rules);
+                self.warden = Some(warden);
+                self.tell(ToAgent::Rules(rules));
+            }
+            Order::Time(time) => {
+                self.time.clone_from(&time);
+                self.tell(ToAgent::Time(time));
+            }
+            Order::Tell(news) => self.tell(ToAgent::Tell(news)),
+            Order::CatchUp(done) => {
+                let _ = done.send(());
+            }
+            // The student's windows and the guard belong to the agent.
+            Order::Student(_)
+            | Order::Caught(_)
+            | Order::RefreshShare
+            | Order::TerminalEnded(..) => {}
         }
     }
 
@@ -566,6 +608,12 @@ impl Board {
         if self.leaving.is_some() {
             self.tell(ToAgent::Announce(self.leaving.clone()));
         }
+        if self.rules.is_some() {
+            self.tell(ToAgent::Rules(self.rules.clone()));
+        }
+        if self.time.is_some() {
+            self.tell(ToAgent::Time(self.time.clone()));
+        }
         for (session, command) in again {
             let (reply, _) = tokio::sync::oneshot::channel();
             self.run(session, command, reply);
@@ -616,6 +664,12 @@ impl Board {
                         known.terminals.remove(id);
                     }
                     known.port.send_event(event);
+                }
+            }
+            Some(FromAgent::ToWarden(message)) => {
+                let sent = self.warden.as_ref().map(|warden| warden.try_send(message));
+                if !matches!(sent, Some(Ok(()))) {
+                    tracing::warn!("the agent had something to say about rules in vain");
                 }
             }
         }
