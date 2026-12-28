@@ -1,15 +1,19 @@
 import source from "../../FEATURE_PARITY.md?raw";
+import { chapters, explained } from "./explained";
 
 export type State = "works" | "next" | "built" | "planned";
 
 export interface Feature {
   id: string;
   name: string;
+  text: string;
   state: State;
 }
 
 export interface Group {
   title: string;
+  icon: string;
+  text: string;
   features: Feature[];
 }
 
@@ -21,7 +25,13 @@ const states: Record<string, State> = {
   Device: "works",
 };
 
-/** The project's own list, so this page can't promise more than is there. */
+function wordsFor<T>(words: Record<string, T>, what: string): T {
+  const found = words[what];
+  if (!found) throw new Error(`nothing explains ${what}`);
+  return found;
+}
+
+/** The project's own list, so this page can't promise more than is there, or forget anything. */
 export const groups: Group[] = source
   .split(/^## /m)
   .slice(1)
@@ -30,11 +40,12 @@ export const groups: Group[] = source
     const features = lines.flatMap((line) => {
       const [, id, name, , status] = line.split("|").map((cell) => cell.trim());
       const state = states[status ?? ""];
-      return id && name && state ? [{ id, name, state }] : [];
+      return id && name && state ? [{ id, name, text: wordsFor(explained, id), state }] : [];
     });
     return { title: title.trim(), features };
   })
-  .filter((group) => group.features.length > 0);
+  .filter((group) => group.features.length > 0)
+  .map((group) => ({ ...group, ...wordsFor(chapters, group.title) }));
 
 export const features = groups.flatMap((group) => group.features);
 
