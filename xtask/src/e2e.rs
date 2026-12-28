@@ -17,11 +17,15 @@ use std::{
 
 use anyhow::{Context, bail, ensure};
 use roomwright_console::pictures::{Pictures, Signals, WALL};
-use rw_console::{Console, ConsoleConfig, ConsoleEvent, ConsoleHandle, ConsoleSettings, LinkState};
+use rw_console::{
+    Collection, Console, ConsoleConfig, ConsoleEvent, ConsoleHandle, ConsoleSettings, HandOut,
+    LinkState, Pickup, Sorting, TransferState,
+};
 use rw_link::Identity;
 use rw_proto::{
     Command, Hold, Letter, LetterKind, MessageId, MonitorChoice, PublicKey, Role, TalkCommand,
-    WallOptions,
+    TransferId, WallOptions,
+    files::{Afterwards, Folder, IfThere, Location},
 };
 use rw_store::SettingsFile;
 use rw_win::usage::{self, Usage};
@@ -33,6 +37,8 @@ use crate::{build, root};
 const PATIENCE: Duration = Duration::from_secs(60);
 /// How often something short is timed.
 const ROUNDS: u64 = 21;
+/// The file that everyone gets.
+const FILM: u32 = 10 * 1024 * 1024;
 
 #[derive(clap::Args)]
 pub struct Options {
@@ -243,6 +249,7 @@ async fn classroom(options: &Options) -> anyhow::Result<String> {
 
     measure(options, &teacher, &students, &mut note).await?;
     hold_and_talk(&mut teacher, &everyone, &mut note).await?;
+    move_files(&mut teacher, &everyone, place.path(), &mut note).await?;
     recover(&mut teacher, &mut students, &program, place.path(), &mut note).await?;
     refuse_strangers(place.path(), &students, &program, &mut note).await?;
 
@@ -367,6 +374,93 @@ impl Teacher {
             self.handle.request(pc, Command::Talk(TalkCommand::Withdraw(id))).await?;
         }
         Ok(time)
+    }
+}
+
+/// Waits until every PC has its part of a transfer, and says how long that took.
+async fn moved(handle: ConsoleHandle, id: TransferId) -> anyhow::Result<Duration> {
+    let since = Instant::now();
+    loop {
+        let transfer = handle.transfers().into_iter().find(|transfer| transfer.id == id);
+        let transfer = transfer.context("a transfer is gone")?;
+        if transfer.pcs.iter().all(|pc| pc.state.is_over()) {
+            let failed = transfer.pcs.iter().filter(|pc| pc.state != TransferState::Done).count();
+            ensure!(failed == 0, "{failed} PCs did not finish: {:?}", transfer.pcs[0]);
+            return Ok(since.elapsed());
+        }
+        ensure!(since.elapsed() < PATIENCE, "the files are still on their way");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// Hands a film out to everyone and collects it again. Meanwhile, a click must not
+/// have to wait for it.
+async fn move_files(
+    teacher: &mut Teacher,
+    everyone: &[PublicKey],
+    folder: &Path,
+    note: &mut impl FnMut(&str, String),
+) -> anyhow::Result<()> {
+    // Contents in which every mistake shows.
+    let film: Vec<u8> = (0..FILM).map(|at| (at.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+    let (name, collected) = ("Film.mp4", folder.join("collected"));
+    std::fs::write(folder.join(name), &film)?;
+    let place = Location { folder: Folder::Documents, below: String::new() };
+    let wanted = HandOut {
+        items: vec![folder.join(name)],
+        to: place.clone(),
+        if_there: IfThere::Replace,
+        then: Afterwards::Nothing,
+    };
+    let sent = teacher.handle.hand_out(wanted, everyone);
+    let (sent, mut held) = teacher.click_until(everyone, sent).await?;
+
+    let mut pickups = Vec::new();
+    for (number, pc) in everyone.iter().enumerate() {
+        let mut files = Vec::new();
+        let found = |new| files.extend(new);
+        let end = teacher.handle.find_files(pc, place.clone(), vec![name.into()], false, found);
+        let (user, label) = (end.await?.user, format!("Student {number}"));
+        pickups.push(Pickup { pc: *pc, label, user, files });
+    }
+    let into = collected.clone();
+    let wanted = Collection { from: place, pickups, into, sorting: Sorting::Together };
+    let id = teacher.handle.collect(wanted);
+    let (back, more) = teacher.click_until(everyone, id).await?;
+    held.extend(more);
+
+    let copies = std::fs::read_dir(&collected)?.collect::<Result<Vec<_>, _>>()?;
+    ensure!(copies.len() == everyone.len(), "{} films came back", copies.len());
+    for copy in copies {
+        ensure!(std::fs::read(copy.path())? == film, "{:?} is damaged", copy.file_name());
+    }
+    let all = everyone.len() as f64 * film.len() as f64 / 1024.0 / 1024.0;
+    for (what, time) in [("handed out to everyone", sent), ("collected from everyone", back)] {
+        let speed = all / time.as_secs_f64();
+        note(&format!("A 10 MB film {what} after"), format!("{} ({speed:.0} MB/s)", seconds(time)));
+    }
+    held.sort();
+    let (middle, worst) = (held[held.len() / 2], held[held.len() - 1]);
+    let times = format!("{}, at worst {} (of {})", seconds(middle), seconds(worst), held.len());
+    note("Meanwhile, everyone locked after", times);
+    Ok(())
+}
+
+impl Teacher {
+    /// Locks and releases everyone, again and again, until a transfer is over.
+    async fn click_until(
+        &mut self,
+        everyone: &[PublicKey],
+        id: TransferId,
+    ) -> anyhow::Result<(Duration, Vec<Duration>)> {
+        let moving = tokio::spawn(moved(self.handle.clone(), id));
+        let held = Hold { lock_input: true, eyes_up: Some("Look at me".into()) };
+        let mut times = Vec::new();
+        while times.is_empty() || !moving.is_finished() {
+            times.push(self.hold(everyone, held.clone()).await?);
+            self.hold(everyone, Hold::default()).await?;
+        }
+        Ok((moving.await??, times))
     }
 }
 
