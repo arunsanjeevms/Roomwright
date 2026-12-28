@@ -11,8 +11,10 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+hmac.workspace = true
 percent-encoding = "2.3"
 serde.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 # Reads addresses exactly as browsers do, so a disguised one can't slip through.
 url = "2.5"

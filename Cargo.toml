@@ -10,6 +10,7 @@ publish = false
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
+rw-policy = { path = "crates/rw-policy" }
 rw-proto = { path = "crates/rw-proto" }
 rw-link = { path = "crates/rw-link" }
 rw-media = { path = "crates/rw-media" }
@@ -83,6 +84,9 @@ debug = false
 [profile.dev.package.rw-media]
 opt-level = 2
 [profile.dev.package.rw-ui]
+opt-level = 2
+# Checking a password is slow by design, and much slower without this.
+[profile.dev.package.rw-policy]
 opt-level = 2
 [profile.dev.package.jpeg-encoder]
 opt-level = 3
