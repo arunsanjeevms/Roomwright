@@ -30,6 +30,11 @@ number_id!(
     /// A message or question shown to students.
     MessageId(u64)
 );
+number_id!(
+    /// Files that are sent, collected or looked for together. The console picks it
+    /// at random, so it stays the same after a dropout.
+    TransferId(u64)
+);
 
 /// A device's long-term public key. This is its identity everywhere: names and
 /// addresses can change or be copied, but the key cannot be faked.
