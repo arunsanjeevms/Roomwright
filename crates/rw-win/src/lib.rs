@@ -3,6 +3,8 @@
 //! All `unsafe` code outside screen capture lives in this crate, behind safe
 //! functions.
 
+pub mod accounts;
+pub mod browsers;
 pub mod clipboard;
 pub mod closing;
 pub mod desktop;
@@ -10,15 +12,19 @@ pub mod dialogs;
 pub mod files;
 pub mod folders;
 pub mod input;
+pub mod internet;
 pub mod launch;
 pub mod network;
 pub mod place;
+pub mod policies;
 pub mod power;
 pub mod programs;
+pub mod registry;
 pub mod resources;
 pub mod running;
 pub mod secrets;
 pub mod service;
+pub mod services;
 pub mod session;
 pub mod sound;
 pub mod system;
