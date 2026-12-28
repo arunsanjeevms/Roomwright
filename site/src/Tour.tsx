@@ -1,13 +1,19 @@
 import { useState } from "react";
 
 import eyesUp from "./shots/eyes-up.webp";
+import handOut from "./shots/hand-out.webp";
 import help from "./shots/help.webp";
+import power from "./shots/power.webp";
+import programs from "./shots/programs.webp";
 import question from "./shots/question.webp";
 import roomDark from "./shots/room-dark.webp";
 import room from "./shots/room.webp";
+import share from "./shots/share.webp";
+import { Badge } from "./Badge";
 import { Icon } from "./Icon";
 import { useMedia } from "./hooks";
 import { release } from "./measured";
+import { type State, stateOf } from "./parity";
 
 interface View {
   icon: string;
@@ -17,6 +23,7 @@ interface View {
   dark?: string;
   size: [width: number, height: number];
   alt: string;
+  state: State;
 }
 
 const views: View[] = [
@@ -28,6 +35,7 @@ const views: View[] = [
     dark: roomDark,
     size: [1920, 1200],
     alt: "The Roomwright console. Twenty-four desks stand in pairs with aisles between them, each showing a student’s screen. A panel on the right has the actions for everyone, and lists who needs help.",
+    state: stateOf("SEE-01", "SEE-02"),
   },
   {
     icon: "pointer",
@@ -36,6 +44,7 @@ const views: View[] = [
     light: help,
     size: [1680, 1140],
     alt: "The close-up window. The teacher has typed a remark into Amira Khan’s essay about the water cycle. A banner on the student’s screen says: Ms Okonkwo is using your mouse and keyboard.",
+    state: stateOf("HLP-01", "HLP-02"),
   },
   {
     icon: "ask",
@@ -44,6 +53,7 @@ const views: View[] = [
     light: question,
     size: [1920, 1200],
     alt: "The results of a question to the class: which step of the water cycle makes clouds? Twenty of twenty-three have answered. Bars show how many chose each step, and a list shows who chose what.",
+    state: stateOf("TLK-02"),
   },
   {
     icon: "eyes-up",
@@ -52,6 +62,43 @@ const views: View[] = [
     light: eyesUp,
     size: [1920, 1200],
     alt: "The seating plan while every screen asks for attention. Each desk has a red sign that says Eyes up, and a bar across the top offers to give everything back.",
+    state: stateOf("HLP-04"),
+  },
+  {
+    icon: "share",
+    name: "Show your screen",
+    text: "Your slides are on every desk, and you see who has closed them.",
+    light: share,
+    size: [1920, 1200],
+    alt: "The seating plan while the teacher shows a slide about rain. It is on every desk but one. A bar across the top says: 23 of 24 students see your screen, Noah Fischer has closed it.",
+    state: stateOf("SHR-01"),
+  },
+  {
+    icon: "files",
+    name: "Hand out files",
+    text: "Drop worksheets on the class. A PC that is away gets them when it’s back.",
+    light: handOut,
+    size: [1920, 1200],
+    alt: "Seven files on their way to 24 students. Three students are receiving them, each with a bar that shows how far it is, and the others are waiting for their turn.",
+    state: stateOf("FIL-01", "FIL-04"),
+  },
+  {
+    icon: "programs",
+    name: "Tidy up programs",
+    text: "What is open, and on how many PCs. Close one of them everywhere.",
+    light: programs,
+    size: [1920, 1200],
+    alt: "The programs of the whole class: a browser on twelve PCs, a text editor on nine, and a game called Star Hopper on one. Each can be closed with a button.",
+    state: stateOf("RUN-05"),
+  },
+  {
+    icon: "power",
+    name: "Switch the lab off",
+    text: "Everyone gets a countdown to save their work, and you can call it off.",
+    light: power,
+    size: [1920, 1200],
+    alt: "All 24 desks count down from one minute before their PCs shut down. A bar across the top offers to call it off.",
+    state: stateOf("RUN-01"),
   },
 ];
 
@@ -85,7 +132,8 @@ export function Tour() {
         <h2 id="tour-title">The seating plan is the whole idea</h2>
         <p>
           This is the real console with its practice class: made-up students who write, draw, play
-          and answer back. You can try all of this on your own PC.
+          and answer back. You can try it on your own PC, except for what is marked for the next
+          version.
         </p>
       </div>
       <div className="views" role="group" aria-label="What to look at">
@@ -113,7 +161,9 @@ export function Tour() {
         />
         <figcaption>
           <span aria-live="polite">{view.text}</span>
-          {view.dark ? (
+          {view.state !== "works" ? (
+            <Badge state={view.state} />
+          ) : view.dark ? (
             <button type="button" className="plain" onClick={() => setChosen(!dark)}>
               <Icon name={dark ? "sun" : "moon"} size={18} />
               {dark ? "Show it in light colours" : "Show it in dark colours"}
