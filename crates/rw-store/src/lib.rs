@@ -4,10 +4,12 @@
 //! so a power cut can't corrupt it.
 
 mod actions;
+mod files;
 mod logfile;
 mod settings;
 
 pub use actions::{ActionLog, ActionRecord, ActionWriter, LoggedAction, Outcome};
+pub use files::{file_name, save_new};
 pub use logfile::open_log;
 pub use settings::{Loaded, Origin, SettingsFile};
 
