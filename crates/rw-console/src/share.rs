@@ -410,6 +410,8 @@ struct Capture {
     /// Why there is no picture, once that has been said.
     paused: Option<ScreenState>,
     moved: Instant,
+    /// For how long nothing has changed since the last picture.
+    rested: Duration,
     helped: Option<Instant>,
     key: Option<Instant>,
 }
@@ -425,6 +427,7 @@ impl Capture {
             last: None,
             paused: None,
             moved: Instant::now(),
+            rested: Duration::ZERO,
             helped: None,
             key: None,
         }
@@ -451,6 +454,7 @@ impl Capture {
                     Err(error) => Err(error),
                 },
             };
+            let is_resting = matches!(grabbed, Ok(Grab::Unchanged));
             match grabbed {
                 Ok(Grab::Frame(frame)) => self.show(&frame, needs.complete),
                 Ok(Grab::Unchanged) => self.rest(),
@@ -464,17 +468,21 @@ impl Capture {
             }
             self.help();
             thread::sleep(pace.saturating_sub(began.elapsed()));
+            if is_resting {
+                self.rested += began.elapsed();
+            }
         }
     }
 
     fn show(&mut self, frame: &Frame, someone_is_late: bool) {
         let now = Instant::now();
+        let rested = std::mem::take(&mut self.rested);
         let has_paused = self.paused.take().is_some();
         let key_is_due = self.key.is_none_or(|key| now.duration_since(key) >= KEY_PAUSE);
         // Without video, those who are late are helped one by one.
         let key = self.encoder.is_video() && someone_is_late && key_is_due;
         let result = self.scaler.fit(frame, LARGEST.0, LARGEST.1).and_then(|fitted| {
-            let payload = self.encoder.encode(fitted, now, key || has_paused)?;
+            let payload = self.encoder.encode(fitted, rested, key || has_paused)?;
             match &mut self.last {
                 Some(last) => {
                     (last.width, last.height) = fitted.size();
