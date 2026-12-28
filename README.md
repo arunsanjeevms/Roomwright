@@ -81,9 +81,10 @@ SHA-256 checksum, so you can compare it, or you can [build it yourself](#build-i
 | Remote control, keyboard lock, eyes up, clipboard, key sequences | Working with made-up students. Needs testing with a real keyboard, on a second PC |
 | Messages, questions with collected answers, hand-up button | Working |
 | Student service, tray icon, banner and panel | Built. Needs testing on a second PC |
+| Screen sharing, files, programs, sound, power, command line | Working with made-up students, in the source here. They come with the next version |
 | Rules engine for apps, websites, time limits and schedules | Logic done and tested. Not connected to Windows yet |
 | Installer for the teacher console, with a practice class | Working. The student program joins it after its tests on a second PC |
-| Screen sharing, files, power, recording, reports | Planned |
+| Recording, reports, cameras, voice | Planned |
 
 [FEATURE_PARITY.md](FEATURE_PARITY.md) lists every planned feature and its state.
 [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) has the milestones and the reasons
@@ -136,9 +137,10 @@ cargo test --workspace                # everything
 cargo xtask e2e --students 30         # one console and 30 student processes
 ```
 
-Three tests are ignored unless you ask for them. One opens and closes the real
-console. The other two lock the real keyboard and replace what is on the clipboard,
-so they belong on a PC you can spare.
+Some tests are ignored unless you ask for them. Two open windows of the real
+console for a few seconds. Three change the PC itself: they lock its keyboard and
+mouse, replace what is on the clipboard, and put a file into the Recycle Bin. Those
+belong on a PC you can spare.
 
 After `cargo xtask dist`, `tools/check-setup.ps1` installs, updates, closes and
 removes Roomwright with the finished installer, and checks that nothing is left.
@@ -153,6 +155,7 @@ removes Roomwright with the finished installer, and checks that nothing is left.
 | `crates/rw-link` | Encrypted connections, enrolment and finding PCs |
 | `crates/rw-media` | Screen capture, changed-tile JPEG and H.264 |
 | `crates/rw-policy` | Rules for apps, websites, time limits and schedules |
+| `crates/rw-terminal` | What a command line shows, worked out without a window |
 | `crates/rw-store` | Settings and the action log |
 | `crates/rw-win` | Everything asked of Windows, including most of the `unsafe` code |
 | `crates/rw-console`, `crates/rw-student` | What each side does, without any windows |
