@@ -146,7 +146,7 @@ impl Student {
             dry_run: true,
         };
         let desk = Desk::start(pc.clone());
-        let node = Node::start(config, identity, desk.clone()).await.unwrap();
+        let node = Node::start(config, identity, desk.clone(), pc.clone()).await.unwrap();
         Self { node, pc, desk, folder }
     }
 
