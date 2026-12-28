@@ -39,6 +39,19 @@ export component Rule inherits Rectangle {
     background: Theme.frame;
 }
 
+// A short confirmation along the bottom, such as "Saved 4 pictures".
+export component Toast inherits Rectangle {
+    in property <string> text;
+    height: 38px;
+    border-radius: 19px;
+    background: Theme.ink;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        Words { text: root.text; color: Theme.panel; overflow: elide; accessible-role: AccessibleRole.text; }
+    }
+}
+
 // Drawn just outside a control while the keyboard is on it.
 export component FocusRing inherits Rectangle {
     in property <length> radius: Theme.corner;
