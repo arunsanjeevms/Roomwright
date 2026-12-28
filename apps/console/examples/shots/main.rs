@@ -6,6 +6,7 @@
 //! Usage: `cargo run --example shots -- <folder> [part of a name]`
 
 mod show;
+mod slide;
 
 use std::{error::Error, path::PathBuf, time::Duration};
 
@@ -18,7 +19,7 @@ type Done = Result<(), Box<dyn Error>>;
 /// A name and what to photograph. Scenes leave the lesson as they found it.
 type Scene = (&'static str, fn(&Show) -> Done);
 
-const CLASS: [Scene; 12] = [
+const CLASS: [Scene; 14] = [
     ("room", room),
     ("chosen", chosen),
     ("eyes-up", eyes_up),
@@ -28,6 +29,8 @@ const CLASS: [Scene; 12] = [
     ("hand", hand),
     ("close-up", close_up),
     ("help", help),
+    ("share", share),
+    ("their-screen", their_screen),
     ("keys", keys),
     ("places", places),
     ("settings", settings),
@@ -172,6 +175,52 @@ fn help(show: &Show) -> Done {
         Ok(())
     })?;
     show.escape();
+    Ok(())
+}
+
+fn share(show: &Show) -> Done {
+    show.with_control("d");
+    show.save("share")?;
+    show.click("Students can close it");
+    show.click("Show");
+    show.until("someone has closed it", || show.shared().contains("closed"));
+    show.wait(A_MOMENT);
+    show.save("share-bar")?;
+    show.save_strip("share-strip")?;
+    show.look_at("Amira Khan", |look| look.save("share-student"))?;
+    show.escape();
+    show.click("Stop showing");
+    show.wait(A_MOMENT);
+
+    show.with_control("d");
+    show.click("In a window");
+    show.click("Show");
+    show.wait(A_MOMENT);
+    show.click("Jonas Weber");
+    show.click("Let them use my screen");
+    show.wait(A_MOMENT);
+    show.save("share-control")?;
+    show.save_strip("share-strip-control")?;
+    show.look_at("Jonas Weber", |look| look.save("share-window"))?;
+    show.click("Stop showing");
+    show.escape();
+    show.wait(A_MOMENT);
+    Ok(())
+}
+
+fn their_screen(show: &Show) -> Done {
+    show.click("Kira Tanaka");
+    show.click("Show this screen to the class…");
+    show.save("their-screen")?;
+    show.click("Show");
+    show.wait(A_MOMENT);
+    show.save("their-screen-bar")?;
+    show.look_at("Kira Tanaka", |look| look.save("their-screen-close-up"))?;
+    show.escape();
+    show.look_at("Ben Otieno", |look| look.save("their-screen-student"))?;
+    show.click("Stop showing");
+    show.escape();
+    show.wait(A_MOMENT);
     Ok(())
 }
 
