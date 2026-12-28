@@ -77,7 +77,9 @@ impl Command {
                 FileCommand::Take { from, files, .. } | FileCommand::Delete { from, files },
             ) => files.first().map(|first| format!("{} ({from})", first_of(first, files.len()))),
             Command::Terminal(TerminalCommand::Open { shell, .. }) => Some(shell.label().into()),
-            Command::Rules(RulesCommand::Use(rules)) => Some(rules.set.name.clone()),
+            Command::Rules(RulesCommand::Use(rules) | RulesCommand::Update(rules)) => {
+                Some(rules.set.name.clone())
+            }
             Command::Rules(RulesCommand::MoreTime(minutes)) => Some(format!("{minutes} minutes")),
             _ => None,
         };
@@ -169,6 +171,7 @@ impl Command {
             },
             Command::Rules(rules) => match rules {
                 RulesCommand::Use(_) => "rules.use",
+                RulesCommand::Update(_) => "rules.update",
                 RulesCommand::TakeAway => "rules.take-away",
                 RulesCommand::Pause(true) => "rules.pause",
                 RulesCommand::Pause(false) => "rules.resume",
