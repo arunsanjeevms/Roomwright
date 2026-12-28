@@ -9,9 +9,9 @@ use windows::Win32::{
     UI::{
         HiDpi::{AdjustWindowRectExForDpi, GetDpiForMonitor, MDT_EFFECTIVE_DPI},
         WindowsAndMessaging::{
-            GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, HWND_TOPMOST, SWP_NOACTIVATE,
-            SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos, WINDOW_EX_STYLE, WS_EX_NOACTIVATE,
-            WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
+            GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowLongPtrW,
+            SetWindowPos, WINDOW_EX_STYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
         },
     },
 };
@@ -45,6 +45,23 @@ pub fn on_top(window: isize, area: Area) -> Result<(), WinError> {
         SetWindowPos(window, Some(HWND_TOPMOST), left, top, width, height, how)
             .doing("placing a window")
     }
+}
+
+/// Brings a window in front of all others where it is, without taking the keyboard
+/// away from what someone is typing in. It remains one that can be used like any
+/// other. If it doesn't `stay`, whatever is clicked next comes in front of it.
+pub fn in_front(window: isize, stay: bool) -> Result<(), WinError> {
+    let window = HWND(window as *mut _);
+    let how = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE;
+    // SAFETY: Windows checks the handle, and no memory is passed.
+    unsafe {
+        SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, how).doing("raising a window")?;
+        if !stay {
+            SetWindowPos(window, Some(HWND_NOTOPMOST), 0, 0, 0, 0, how)
+                .doing("raising a window")?;
+        }
+    }
+    Ok(())
 }
 
 /// Where a window opens.
