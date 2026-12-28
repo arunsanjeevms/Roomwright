@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     OutOfRange,
     apps::{AppPattern, AppPolicy, ListMode},
-    limits::{DailyLimit, LimitAction},
+    limits::{COUNTDOWNS, DailyLimit, LimitAction},
     schedule::WeeklySchedule,
-    sites::SitePolicy,
+    sites::{OnBlock, SitePolicy},
 };
 
 /// Parts of the PC that can be turned off.
@@ -18,6 +18,23 @@ pub struct DeviceRules {
     pub block_optical: bool,
     pub block_printing: bool,
     pub block_task_manager: bool,
+}
+
+/// Choices that are missing from the screen behind Ctrl+Alt+Del. The keys
+/// themselves always work.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScreenRules {
+    pub no_lock: bool,
+    pub no_password_change: bool,
+    pub no_sign_out: bool,
+    pub no_switch_user: bool,
+}
+
+impl ScreenRules {
+    pub fn is_unrestricted(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// A whole number from 0 to 100.
@@ -59,8 +76,15 @@ impl From<Percent> for u8 {
 #[serde(default)]
 pub struct SoundRule {
     pub muted: bool,
-    /// `None` leaves the volume to the student.
+    /// The loudest that it can be. `None` leaves that to the student.
     pub volume_percent: Option<Percent>,
+}
+
+impl SoundRule {
+    /// How loud it may be at most, in percent. `None` if nothing holds it back.
+    pub fn loudest(&self) -> Option<u8> {
+        if self.muted { Some(0) } else { self.volume_percent.map(Percent::get) }
+    }
 }
 
 /// A complete set of rules for a PC. The default one restricts nothing.
@@ -73,13 +97,47 @@ pub struct RuleSet {
     pub apps: AppPolicy,
     pub sites: SitePolicy,
     pub devices: DeviceRules,
+    pub screen: ScreenRules,
     pub sound: Option<SoundRule>,
     pub limit: Option<DailyLimit>,
     /// When the rules apply. `None` means always.
     pub schedule: Option<WeeklySchedule>,
 }
 
+/// The most that a set of rules may hold, so that every PC can handle it.
+const LONGEST_NAME: usize = 80;
+const MOST_ENTRIES: usize = 5000;
+const LONGEST_TEXT: usize = 400_000;
+const MOST_TIMES: usize = 100;
+const MINUTES_PER_DAY: u32 = 24 * 60;
+
 impl RuleSet {
+    /// Whether these rules are of a sensible size. Everything that a teacher types
+    /// is checked before, so others come from someone who doesn't follow the rules.
+    pub fn is_valid(&self) -> bool {
+        let RuleSet { name, apps, sites, limit, schedule, .. } = self;
+        let warning = limit.as_ref().and_then(|limit| limit.warning.as_deref()).unwrap_or_default();
+        let on_block = match &sites.on_block {
+            OnBlock::ShowNotice(text) | OnBlock::Redirect(text) => text,
+            OnBlock::CloseTab => "",
+        };
+        let entries = apps.patterns.len() + sites.patterns.len() + sites.keywords.len();
+        // Nothing is written out before it is clear that there isn't too much of it.
+        let fits = entries <= MOST_ENTRIES && {
+            let apps = apps.patterns.iter().map(|pattern| pattern.to_string().len());
+            let pages = sites.patterns.iter().map(|pattern| pattern.to_string().len());
+            let words = sites.keywords.iter().map(String::len);
+            let lists: usize = apps.chain(pages).chain(words).sum();
+            lists + warning.len() + on_block.len() <= LONGEST_TEXT
+        };
+        name.chars().count() <= LONGEST_NAME
+            && fits
+            && limit.as_ref().is_none_or(|limit| {
+                limit.minutes <= MINUTES_PER_DAY && COUNTDOWNS.contains(&limit.countdown_secs)
+            })
+            && schedule.as_ref().is_none_or(|schedule| schedule.windows.len() <= MOST_TIMES)
+    }
+
     /// Whether these rules change nothing for a student, whatever the time.
     pub fn is_unrestricted(&self) -> bool {
         self.restrictions().is_empty()
@@ -110,6 +168,9 @@ impl RuleSet {
         }
         lines.extend(apps_line(&self.apps));
         lines.extend(device_lines(self.devices));
+        if !self.screen.is_unrestricted() {
+            lines.push("Ctrl+Alt+Del offers fewer choices".to_owned());
+        }
         lines.extend(self.sound.and_then(sound_line));
         lines.extend(self.limit.as_ref().map(limit_line));
         lines
@@ -155,12 +216,10 @@ fn device_lines(devices: DeviceRules) -> impl Iterator<Item = String> {
 }
 
 fn sound_line(sound: SoundRule) -> Option<String> {
-    match sound.volume_percent {
-        _ if sound.muted => Some("Sound is turned off".to_owned()),
-        Some(Percent(0)) => Some("Sound is turned off".to_owned()),
-        Some(Percent(percent)) => Some(format!("The volume is set to {percent}%")),
-        None => None,
-    }
+    sound.loudest().map(|loudest| match loudest {
+        0 => "Sound is turned off".to_owned(),
+        percent => format!("The sound can't be louder than {percent}%"),
+    })
 }
 
 fn limit_line(limit: &DailyLimit) -> String {
@@ -191,7 +250,7 @@ fn time_in_words(minutes: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sites::{OnBlock, SitePattern};
+    use crate::sites::SitePattern;
 
     fn apps(mode: ListMode, patterns: &[&str]) -> RuleSet {
         let patterns = patterns.iter().map(|text| AppPattern::parse(text).unwrap()).collect();
@@ -276,7 +335,14 @@ mod tests {
             (apps(ListMode::BlockAll, &[]), "No apps are available"),
             (sound(true, Some(40)), "Sound is turned off"),
             (sound(false, Some(0)), "Sound is turned off"),
-            (sound(false, Some(40)), "The volume is set to 40%"),
+            (sound(false, Some(40)), "The sound can't be louder than 40%"),
+            (
+                RuleSet {
+                    screen: ScreenRules { no_sign_out: true, ..ScreenRules::default() },
+                    ..RuleSet::default()
+                },
+                "Ctrl+Alt+Del offers fewer choices",
+            ),
             (
                 limit(90, LimitAction::ShutDown),
                 "You can use this PC for 1 hour 30 minutes a day, then it shuts down",
@@ -331,6 +397,26 @@ mod tests {
         rules.sites.keywords = vec!["secret".to_owned()];
         rules.apps = apps(ListMode::BlockListed, &["secret.exe"]).apps;
         assert!(!rules.summary().concat().to_lowercase().contains("secret"));
+    }
+
+    #[test]
+    fn rules_of_a_silly_size_are_refused() {
+        assert!(RuleSet { name: "ü".repeat(80), ..RuleSet::default() }.is_valid());
+        assert!(!RuleSet { name: "ü".repeat(81), ..RuleSet::default() }.is_valid());
+        let words = |count, length| {
+            let mut rules = RuleSet::default();
+            rules.sites.keywords = vec!["x".repeat(length); count];
+            rules.is_valid()
+        };
+        assert!(words(5000, 10));
+        assert!(!words(5001, 10) && !words(5000, 100));
+        let long = OnBlock::ShowNotice("x".repeat(400_001));
+        let sites = SitePolicy { on_block: long, ..SitePolicy::default() };
+        assert!(!RuleSet { sites, ..RuleSet::default() }.is_valid());
+        let mut too_long = limit(1441, LimitAction::Lock);
+        assert!(!too_long.is_valid());
+        too_long.limit.as_mut().unwrap().minutes = 1440;
+        assert!(too_long.is_valid());
     }
 
     #[test]

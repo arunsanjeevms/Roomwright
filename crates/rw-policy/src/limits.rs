@@ -1,7 +1,7 @@
 //! How long a student has used the PC today, and what happens when the time is
 //! up.
 
-use std::time::Duration;
+use std::{ops::RangeInclusive, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +16,9 @@ pub enum LimitAction {
     Sleep,
     Hibernate,
 }
+
+/// How many seconds people can get to save their work.
+pub const COUNTDOWNS: RangeInclusive<u32> = 15..=300;
 
 /// How long each person may use the PC in a day.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
