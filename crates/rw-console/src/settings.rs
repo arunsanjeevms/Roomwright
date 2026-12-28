@@ -5,6 +5,8 @@ use rw_link::Token;
 use rw_proto::{PublicKey, Role};
 use serde::{Deserialize, Serialize};
 
+use crate::ShareLook;
+
 /// Where a desk stands on a room's plan, in desk-sized units.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Place {
@@ -128,6 +130,8 @@ pub struct LessonSettings {
     pub messages: Vec<String>,
     pub questions: Vec<SavedQuestion>,
     pub sequences: Vec<KeySequence>,
+    /// How a shared screen appeared the last time.
+    pub share: ShareLook,
 }
 
 impl Default for LessonSettings {
@@ -137,6 +141,7 @@ impl Default for LessonSettings {
             messages: Vec::new(),
             questions: Vec::new(),
             sequences: Vec::new(),
+            share: ShareLook::default(),
         }
     }
 }
