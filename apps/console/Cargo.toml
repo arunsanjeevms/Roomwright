@@ -24,6 +24,7 @@ rw-media.workspace = true
 rw-proto.workspace = true
 rw-store.workspace = true
 rw-student.workspace = true
+rw-terminal.workspace = true
 rw-ui.workspace = true
 rw-win.workspace = true
 slint = { workspace = true, features = ["unstable-winit-030"] }

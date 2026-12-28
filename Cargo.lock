@@ -4446,6 +4446,7 @@ dependencies = [
  "rw-proto",
  "rw-store",
  "rw-student",
+ "rw-terminal",
  "rw-ui",
  "rw-win",
  "slint",

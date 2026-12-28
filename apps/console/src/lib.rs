@@ -16,6 +16,7 @@ pub mod room;
 mod run;
 mod share;
 mod talk;
+mod terminal;
 mod transfers;
 
 pub use rw_console_ui as ui;
