@@ -209,6 +209,8 @@ impl Room {
             | ConsoleEvent::Closed { .. }
             | ConsoleEvent::Answered { .. }
             | ConsoleEvent::Failed { .. }
+            | ConsoleEvent::ShareChanged
+            | ConsoleEvent::SharedInput { .. }
             | ConsoleEvent::Refused { .. }
             | ConsoleEvent::NotListening { .. } => return false,
         }
@@ -302,6 +304,20 @@ impl Room {
     /// who are shown while nobody is chosen.
     pub fn audience(&self) -> Vec<PublicKey> {
         if self.chosen.is_empty() { self.online() } else { self.chosen_online() }
+    }
+
+    /// Whoever should see the teacher's screen: those who are chosen, or all who are
+    /// shown while nobody is. PCs that are away get it when they come.
+    pub fn viewers(&self) -> Vec<PublicKey> {
+        let is_meant = |key: &PublicKey| self.chosen.is_empty() || self.chosen.contains(key);
+        self.shown().map(|desk| desk.pc.key).filter(is_meant).collect()
+    }
+
+    /// Everyone else in the group on show. A student's screen is for the whole
+    /// class, so a search that found this student doesn't count.
+    pub fn others(&self, than: &PublicKey) -> Vec<PublicKey> {
+        let group = self.desks.iter().filter(|desk| self.filter.is_in_group(desk));
+        group.map(|desk| desk.pc.key).filter(|key| key != than).collect()
     }
 
     /// Every PC, also those that a filter hides.
