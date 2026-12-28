@@ -149,6 +149,7 @@ impl Look {
             2 => (20, 88, 5760, 2160),
             _ => (15, 72, 1920, 1200),
         };
+        let sends_video = app.console.capabilities(&self.pc.get()).is_some_and(|pc| pc.h264_encode);
         let options = ViewOptions {
             stream: CLOSE_UP,
             monitor: self.monitor(),
@@ -156,7 +157,10 @@ impl Look {
             max_width,
             max_height,
             quality,
-            codec: Codec::Jpeg,
+            codec: match sends_video && (app.around.plays_video)() {
+                true => Codec::H264,
+                false => Codec::Jpeg,
+            },
             for_class: false,
         };
         app.console.send(&self.pc.get(), &Command::Look(LookCommand::OpenView(options)));
