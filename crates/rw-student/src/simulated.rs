@@ -12,11 +12,12 @@ use std::{
 use rw_media::{CaptureError, Frame, ScreenSource, TestPattern};
 use rw_proto::{
     HardwareAddress, InputEvent, KeyStep, MediaPacket, MediaPayload, MonitorChoice, PowerAction,
-    Reply, RunCommand, RunningProgram, StreamId, StudentStatus,
+    Reply, RunCommand, RunningProgram, Shell, StreamId, StudentStatus, TerminalSize,
 };
 
 use crate::{
-    AskAgain, Disk, Machine, News, Platform, Player, Scene, Showing, SimulatedDisk, Watching,
+    AskAgain, CommandLine, Disk, Machine, News, Platform, Player, Scene, ShellSetting, Showing,
+    SimulatedDisk, SimulatedShell, Watching,
 };
 
 /// How many of the last scenes it remembers.
@@ -52,6 +53,7 @@ pub struct SimulatedPc {
     loudest: Mutex<Option<u8>>,
     went: Mutex<Vec<(PowerAction, bool)>>,
     disk: Arc<SimulatedDisk>,
+    shells: Mutex<Vec<Arc<SimulatedShell>>>,
     /// Why this PC can't do what it is asked.
     trouble: Mutex<Option<String>>,
 }
@@ -93,6 +95,7 @@ impl SimulatedPc {
             loudest: Mutex::default(),
             went: Mutex::default(),
             disk: Arc::new(SimulatedDisk::new()),
+            shells: Mutex::default(),
             trouble: Mutex::default(),
         }
     }
@@ -171,6 +174,11 @@ impl SimulatedPc {
     /// The student's files.
     pub fn files(&self) -> &SimulatedDisk {
         &self.disk
+    }
+
+    /// How many command lines are open.
+    pub fn open_shells(&self) -> usize {
+        lock(&self.shells).iter().filter(|shell| !shell.has_ended()).count()
     }
 
     /// From now on nothing works here, for this reason. `None` ends that.
@@ -301,6 +309,24 @@ impl Platform for SimulatedPc {
 
     fn disk(&self) -> Arc<dyn Disk> {
         Arc::clone(&self.disk) as Arc<dyn Disk>
+    }
+
+    fn open_shell(
+        &self,
+        shell: Shell,
+        _size: TerminalSize,
+    ) -> Result<Arc<dyn CommandLine>, String> {
+        self.check()?;
+        let programs = lock(&self.programs).clone();
+        let setting = ShellSetting {
+            user: lock(&self.status).user.clone().unwrap_or_default(),
+            pc: format!("PC-{:02}", self.seed),
+            home: self.disk.home().into(),
+            programs: Box::new(move || programs.clone()),
+        };
+        let shell = Arc::new(SimulatedShell::open(setting, shell));
+        lock(&self.shells).push(Arc::clone(&shell));
+        Ok(shell)
     }
 }
 

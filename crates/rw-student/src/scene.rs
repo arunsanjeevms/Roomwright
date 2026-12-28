@@ -32,6 +32,8 @@ pub struct Watching {
     pub for_class: Vec<String>,
     /// Has the mouse and keyboard.
     pub control: Option<String>,
+    /// Has a command line open here.
+    pub command_line: Vec<String>,
 }
 
 /// The cover over every monitor when a teacher wants everyone to look up.

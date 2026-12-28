@@ -9,7 +9,8 @@ use rw_media::{CaptureError, Grab, ScreenSource, jpeg};
 use rw_proto::{
     Command, HelpCommand, Hold, InputEvent, KeyStep, LONGEST_TEXT, Letter, LetterKind, LookCommand,
     MediaPacket, MessageId, MonitorChoice, PublicKey, Refusal, Reply, RunCommand, ScreenState,
-    ShareCommand, ShareEvent, ShareOptions, StreamId, StudentEvent, StudentStatus, TalkCommand,
+    ShareCommand, ShareEvent, ShareOptions, Shell, StreamId, StudentEvent, StudentStatus,
+    TalkCommand, TerminalCommand, TerminalId, TerminalSize,
 };
 use tokio::{
     sync::{Notify, mpsc, oneshot, watch},
@@ -18,10 +19,11 @@ use tokio::{
 };
 
 use crate::{
-    AskAgain, Deed, Disk, EyesUp, Leaving, News, Received, Scene, SessionId, SharedScreen,
-    SoundLimit, StudentAction, Viewer, Watching,
+    AskAgain, CommandLine, Deed, Disk, EyesUp, Leaving, News, Received, Scene, SessionId,
+    SharedScreen, SoundLimit, StudentAction, Viewer, Watching,
     files::Files,
     streams::{self, Hub},
+    terminals::Terminal,
 };
 
 const STATUS_INTERVAL: Duration = Duration::from_secs(2);
@@ -33,6 +35,8 @@ const SNAPSHOT_QUALITY: u8 = 90;
 const MOST_LETTERS: usize = 20;
 const LONGEST_CLIPBOARD: usize = 1024 * 1024;
 const MOST_KEY_STEPS: usize = 200;
+/// Command lines that one console may have open here.
+const MOST_TERMINALS: usize = 4;
 
 /// What the desk needs from Windows, or from a stand-in during tests. Every
 /// error is a sentence for the teacher.
@@ -57,6 +61,8 @@ pub trait Platform: Send + Sync + 'static {
     fn tell(&self, news: &News);
     /// The student's files.
     fn disk(&self) -> Arc<dyn Disk>;
+    /// Starts a program that reads commands, with the rights of the student.
+    fn open_shell(&self, shell: Shell, size: TerminalSize) -> Result<Arc<dyn CommandLine>, String>;
 }
 
 /// The way to one console.
@@ -94,6 +100,8 @@ pub(crate) enum Order {
     RefreshShare,
     /// The caretaker has started a countdown, or called it off.
     Announce(Option<Leaving>),
+    /// This command line has come to its end, or never opened.
+    TerminalEnded(SessionId, TerminalId),
 }
 
 /// Sends work to a [`Desk`].
@@ -204,6 +212,7 @@ struct Attached {
     hold: Hold,
     share: Option<ShareOptions>,
     loudest: Option<u8>,
+    terminals: HashMap<TerminalId, Terminal>,
 }
 
 impl Attached {
@@ -241,6 +250,9 @@ pub struct Desk {
     shown: Scene,
     status: watch::Sender<StudentStatus>,
     again: AskAgain,
+    /// The desk's own door, for what it starts. It is weak, so that the desk doesn't
+    /// keep itself going.
+    door: mpsc::WeakSender<Order>,
 }
 
 impl Desk {
@@ -262,8 +274,8 @@ impl Desk {
             loudest: None,
             shown: Scene::default(),
             status: publish,
-            // Weak, so that the desk itself doesn't keep the desk going.
             again: AskAgain(orders.downgrade()),
+            door: orders.downgrade(),
         };
         tokio::spawn(desk.work(inbox));
         DeskHandle { orders, status }
@@ -300,8 +312,15 @@ impl Desk {
                     }
                     !is_theirs
                 });
-                let (streams, hold) = (HashMap::new(), Hold::default());
-                let console = Attached { viewer, port, streams, hold, share: None, loudest: None };
+                let console = Attached {
+                    viewer,
+                    port,
+                    streams: HashMap::new(),
+                    hold: Hold::default(),
+                    share: None,
+                    loudest: None,
+                    terminals: HashMap::new(),
+                };
                 self.attached.insert(session, console);
             }
             Order::Detach(session) => {
@@ -339,6 +358,11 @@ impl Desk {
             }
             Order::Student(action) => self.student(action),
             Order::Announce(leaving) => self.leaving = leaving,
+            Order::TerminalEnded(session, id) => {
+                if let Some(console) = self.attached.get_mut(&session) {
+                    console.terminals.remove(&id);
+                }
+            }
         }
         if let Err(problem) = self.settle() {
             tracing::warn!(problem, "the keyboard and mouse could not be switched");
@@ -406,6 +430,20 @@ impl Desk {
                 }
                 Err(refusal) => Err(refusal),
             },
+            Command::Terminal(terminal) if !terminal.is_valid() => Err(Refusal::Unsupported),
+            Command::Terminal(TerminalCommand::Open { id, shell, size }) => {
+                match self.open_terminal(session, (id, shell, size), reply) {
+                    Ok(()) => {
+                        let _ = self.settle();
+                        return;
+                    }
+                    Err((refused, refusal)) => {
+                        let _ = refused.send(Err(refusal));
+                        return;
+                    }
+                }
+            }
+            Command::Terminal(terminal) => self.use_terminal(session, terminal),
         };
         // The answer says how it went, so what follows from the command comes first.
         let settled = self.settle().map_err(Refusal::Failed);
@@ -424,6 +462,63 @@ impl Desk {
             }
             Ok(done)
         });
+    }
+
+    /// Answers as soon as it is open.
+    fn open_terminal(
+        &mut self,
+        session: SessionId,
+        what: (TerminalId, Shell, TerminalSize),
+        reply: Answering,
+    ) -> Result<(), (Answering, Refusal)> {
+        let (platform, door, id) = (Arc::clone(&self.platform), self.door.clone(), what.0);
+        let console = match self.attached(session) {
+            Ok(console) => console,
+            Err(refusal) => return Err((reply, refusal)),
+        };
+        if console.terminals.contains_key(&id) || console.terminals.len() >= MOST_TERMINALS {
+            let reason = "too many command lines are open on this PC";
+            return Err((reply, Refusal::Failed(reason.into())));
+        }
+        let port = Arc::clone(&console.port);
+        let ended = move || {
+            if let Some(door) = door.upgrade() {
+                let _ = door.blocking_send(Order::TerminalEnded(session, id));
+            }
+        };
+        console.terminals.insert(id, Terminal::open(platform, port, what, reply, ended));
+        Ok(())
+    }
+
+    /// One that has just ended by itself is no reason to complain.
+    fn use_terminal(
+        &mut self,
+        session: SessionId,
+        command: TerminalCommand,
+    ) -> Result<Reply, Refusal> {
+        let terminals = &mut self.attached(session)?.terminals;
+        match command {
+            TerminalCommand::Open { .. } => return Err(Refusal::Unsupported),
+            TerminalCommand::Type { id, keys } => {
+                if let Some(terminal) = terminals.get(&id) {
+                    terminal.type_in(keys);
+                }
+            }
+            TerminalCommand::Resize { id, size } => {
+                if let Some(terminal) = terminals.get(&id) {
+                    terminal.resize(size);
+                }
+            }
+            TerminalCommand::Seen { id, pieces } => {
+                if let Some(terminal) = terminals.get(&id) {
+                    terminal.seen(pieces);
+                }
+            }
+            TerminalCommand::Close(id) => {
+                terminals.remove(&id);
+            }
+        }
+        Ok(Reply::Done)
     }
 
     fn take_control(
@@ -715,6 +810,7 @@ impl Desk {
             control: self.control.and_then(|(holder, _)| {
                 self.attached.get(&holder).map(|console| console.viewer.name.clone())
             }),
+            command_line: names(&|console| !console.terminals.is_empty()),
         };
         let locking_letter = self.letters.iter().find(|kept| {
             matches!(kept.letter.kind, LetterKind::Message { lock_input: true, .. })
