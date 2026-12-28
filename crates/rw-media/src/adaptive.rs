@@ -1,7 +1,11 @@
 //! Chooses between sharp changed tiles and smooth video, whichever suits what is on
 //! the screen at the moment.
+//!
+//! Time is counted as the screen has it: how long it rested, and one step of the
+//! film for every picture. A PC or a network that can't keep up needs video the
+//! most, and mustn't look like a screen on which little happens.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rw_proto::MediaPayload;
 
@@ -23,9 +27,10 @@ pub struct AdaptiveEncoder {
     tiles: DeltaEncoder,
     /// `None` if the other side can't play video, or this PC can't make it.
     video: Option<Video>,
-    /// Since when the stream has been a video.
-    playing: Option<Instant>,
-    busy_since: Option<Instant>,
+    /// For how long the stream has been a video.
+    playing: Option<Duration>,
+    /// For how long tiles have been too large for a film.
+    busy: Option<Duration>,
     load: Load,
 }
 
@@ -44,24 +49,24 @@ impl Video {
     fn calm(&self) -> f64 {
         self.busy() / 4.0
     }
+
+    /// From one picture of a film to the next.
+    fn step(&self) -> Duration {
+        Duration::from_secs(1) / self.settings.frame_rate.max(1)
+    }
 }
 
 /// Bytes per second, where recent ones count more.
 #[derive(Default)]
-struct Load {
-    rate: f64,
-    at: Option<Instant>,
-}
+struct Load(f64);
 
 impl Load {
-    fn at(&self, now: Instant) -> f64 {
-        let passed = self.at.map_or(Duration::ZERO, |at| now.saturating_duration_since(at));
-        self.rate * (-passed.as_secs_f64() / MEMORY.as_secs_f64()).exp()
+    fn pass(&mut self, time: Duration) {
+        self.0 *= (-time.as_secs_f64() / MEMORY.as_secs_f64()).exp();
     }
 
-    fn add(&mut self, bytes: usize, now: Instant) {
-        self.rate = self.at(now) + bytes as f64 / MEMORY.as_secs_f64();
-        self.at = Some(now);
+    fn add(&mut self, bytes: usize) {
+        self.0 += bytes as f64 / MEMORY.as_secs_f64();
     }
 }
 
@@ -73,7 +78,7 @@ impl AdaptiveEncoder {
             tiles: DeltaEncoder::new(),
             video: None,
             playing: None,
-            busy_since: None,
+            busy: None,
             load: Load::default(),
         }
     }
@@ -93,17 +98,23 @@ impl AdaptiveEncoder {
         self.playing.is_some()
     }
 
-    /// Returns `None` if there is nothing new in this frame.
+    /// Returns `None` if there is nothing new in this frame. `rested` is for how long
+    /// the screen didn't change before it, however long everything else took.
     pub fn encode(
         &mut self,
         frame: &Frame,
-        now: Instant,
+        rested: Duration,
         force_full: bool,
     ) -> Result<Option<MediaPayload>, MediaError> {
-        if let Some(since) = self.playing {
-            let calm = self.video.as_ref().is_none_or(|video| self.load.at(now) < video.calm());
-            let is_over = calm && now.saturating_duration_since(since) > SHORTEST_VIDEO;
-            if !is_over && let Some(payload) = self.play(frame, now, force_full) {
+        let passed = rested + self.video.as_ref().map_or(Duration::ZERO, Video::step);
+        self.load.pass(passed);
+        for time in [&mut self.playing, &mut self.busy].into_iter().flatten() {
+            *time += passed;
+        }
+        if let Some(playing) = self.playing {
+            let calm = self.video.as_ref().is_none_or(|video| self.load.0 < video.calm());
+            let is_over = calm && playing > SHORTEST_VIDEO;
+            if !is_over && let Some(payload) = self.play(frame, force_full) {
                 return Ok(Some(payload));
             }
             return self.settle(frame);
@@ -111,11 +122,11 @@ impl AdaptiveEncoder {
         let payload = self.tiles.encode(frame, self.quality, force_full)?;
         let Some(payload) = payload else { return Ok(None) };
         if !force_full {
-            self.load.add(size_of(&payload), now);
-            if self.is_a_film(now) {
-                self.playing = Some(now);
+            self.load.add(payload.size());
+            if self.is_a_film() {
+                self.playing = Some(Duration::ZERO);
                 self.load = Load::default();
-                if let Some(video) = self.play(frame, now, true) {
+                if let Some(video) = self.play(frame, true) {
                     return Ok(Some(video));
                 }
                 self.playing = None;
@@ -127,27 +138,26 @@ impl AdaptiveEncoder {
     /// A sharp picture of what has come to rest. Tiles go on from there.
     pub fn settle(&mut self, frame: &Frame) -> Result<Option<MediaPayload>, MediaError> {
         self.playing = None;
-        self.busy_since = None;
+        self.busy = None;
         self.load = Load::default();
         self.tiles.encode(frame, self.quality, true)
     }
 
-    fn is_a_film(&mut self, now: Instant) -> bool {
-        let is_busy = self.video.as_ref().is_some_and(|video| self.load.at(now) > video.busy());
-        if !is_busy {
-            self.busy_since = None;
-            return false;
+    fn is_a_film(&mut self) -> bool {
+        if self.video.as_ref().is_some_and(|video| self.load.0 > video.busy()) {
+            *self.busy.get_or_insert(Duration::ZERO) >= PATIENCE
+        } else {
+            self.busy = None;
+            false
         }
-        let since = *self.busy_since.get_or_insert(now);
-        now.saturating_duration_since(since) >= PATIENCE
     }
 
     /// `None` if this PC turns out not to manage it. Tiles always work.
-    fn play(&mut self, frame: &Frame, now: Instant, key: bool) -> Option<MediaPayload> {
+    fn play(&mut self, frame: &Frame, key: bool) -> Option<MediaPayload> {
         let video = self.video.as_mut()?;
         match video.encoder.encode(frame, key) {
             Ok(Some(payload)) => {
-                self.load.add(size_of(&payload), now);
+                self.load.add(payload.size());
                 Some(payload)
             }
             Ok(None) => None,
@@ -157,15 +167,6 @@ impl AdaptiveEncoder {
                 None
             }
         }
-    }
-}
-
-fn size_of(payload: &MediaPayload) -> usize {
-    match payload {
-        MediaPayload::Picture(jpeg) => jpeg.len(),
-        MediaPayload::Patches(patches) => patches.iter().map(|patch| patch.jpeg.len()).sum(),
-        MediaPayload::H264 { data, .. } => data.len(),
-        MediaPayload::State(_) => 0,
     }
 }
 
@@ -179,17 +180,15 @@ mod tests {
     };
 
     const SIZE: (u32, u32) = (640, 360);
-    const TICK: Duration = Duration::from_millis(50);
     /// Low enough that the small test pictures count as a film.
     const SETTINGS: H264Settings = H264Settings { bitrate: 1_000_000, frame_rate: 20 };
     const SHARP: f64 = 2.5;
 
-    /// An encoder and someone who watches, on a clock that only the test moves.
+    /// An encoder and someone who watches.
     struct Show {
         encoder: AdaptiveEncoder,
         canvas: Canvas,
         sequence: u32,
-        now: Instant,
     }
 
     impl Show {
@@ -198,7 +197,6 @@ mod tests {
                 encoder: AdaptiveEncoder::new(80),
                 canvas: Canvas::new(SIZE.0 * SIZE.1),
                 sequence: 0,
-                now: Instant::now(),
             }
         }
 
@@ -212,8 +210,12 @@ mod tests {
         }
 
         fn show(&mut self, frame: &Frame) {
-            self.now += TICK;
-            let payload = self.encoder.encode(frame, self.now, false).unwrap();
+            self.show_after(Duration::ZERO, frame);
+        }
+
+        /// Shows something new on a screen that rested before.
+        fn show_after(&mut self, rested: Duration, frame: &Frame) {
+            let payload = self.encoder.encode(frame, rested, false).unwrap();
             self.watch(payload);
         }
 
@@ -261,6 +263,18 @@ mod tests {
     }
 
     #[test]
+    fn turning_pages_is_no_film() {
+        let mut show = Show::new();
+        show.encoder.set_video(Some(SETTINGS));
+        // Everything is new every time, but there is time to read it.
+        for page in 0..20 {
+            show.show_after(Duration::from_secs(1), &film(page));
+            assert!(!show.encoder.is_video());
+        }
+        assert!(show.blur(&film(19)) < SHARP);
+    }
+
+    #[test]
     fn a_film_becomes_a_video_until_it_rests() {
         if !can_play() {
             return;
@@ -273,7 +287,6 @@ mod tests {
         assert!(show.encoder.is_video());
         let playing = show.blur(&film(39));
 
-        show.now += SETTLE_AFTER;
         let last = show.encoder.settle(&film(39)).unwrap();
         assert!(matches!(last, Some(MediaPayload::Picture(_))));
         show.watch(last);
@@ -324,8 +337,7 @@ mod tests {
         for step in 0..40 {
             show.show(&film(step));
         }
-        show.now += TICK;
-        let payload = show.encoder.encode(&film(40), show.now, true).unwrap();
+        let payload = show.encoder.encode(&film(40), Duration::ZERO, true).unwrap();
         assert!(matches!(payload, Some(MediaPayload::H264 { key: true, .. })));
         show.canvas = Canvas::new(SIZE.0 * SIZE.1);
         show.watch(payload);
