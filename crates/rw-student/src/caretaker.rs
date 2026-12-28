@@ -3,12 +3,20 @@
 //! A countdown to switching off belongs here and not to the desk: it has to reach
 //! its end even if the student signs out early or the teacher has gone home.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
 
 use jiff::{SignedDuration, Timestamp};
+use rw_policy::{
+    ruleset::{DeviceRules, ScreenRules},
+    sites::BrowserLists,
+};
 use rw_proto::{
     Command, HardwareAddress, Power, PowerAction, PowerState, Refusal, Reply, RunCommand,
 };
+use rw_store::Outcome;
 use tokio::{
     sync::{mpsc, oneshot, watch},
     task::spawn_blocking,
@@ -18,6 +26,7 @@ use tokio::{
 use crate::{
     DeskHandle, Leaving, SessionId,
     desk::{Answering, Running},
+    logbook::Logbook,
 };
 
 /// The answer has to be on its way before the PC goes.
@@ -26,8 +35,19 @@ const ANSWER_FIRST: Duration = Duration::from_millis(250);
 /// long, something has stopped it.
 const WINDING_DOWN: Duration = Duration::from_secs(20);
 
-/// What the caretaker needs from Windows, or from a stand-in during tests. Every
-/// error is a sentence for the teacher.
+/// What rules change about the PC itself, whoever uses it. The default changes
+/// nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MachineRules {
+    pub devices: DeviceRules,
+    pub screen: ScreenRules,
+    /// For browsers, which can keep to a list of websites by themselves.
+    pub browsers: Option<BrowserLists>,
+    pub block_internet: bool,
+}
+
+/// What the caretaker and the warden need from Windows, or from a stand-in during
+/// tests. Every error is a sentence for the teacher.
 pub trait Machine: Send + Sync + 'static {
     /// Whether this PC can do it at all. Many can't hibernate.
     fn can(&self, action: PowerAction) -> Result<(), String>;
@@ -36,6 +56,20 @@ pub trait Machine: Send + Sync + 'static {
     fn power(&self, action: PowerAction, force: bool) -> Result<(), String>;
     /// The network cards that can wake this PC.
     fn cards(&self) -> Vec<HardwareAddress>;
+    /// Brings Windows in line with these rules, and takes back whatever older ones
+    /// have changed. It may be asked again for the same rules at any time. Returns
+    /// what it couldn't do.
+    fn enforce(&self, rules: &MachineRules) -> Vec<String>;
+    /// What time it is, and the milliseconds of a clock that only runs forward.
+    fn clock(&self) -> (Timestamp, u64) {
+        real_clock()
+    }
+}
+
+pub(crate) fn real_clock() -> (Timestamp, u64) {
+    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+    let ms = START.elapsed().as_millis();
+    (Timestamp::now(), u64::try_from(ms).unwrap_or(u64::MAX))
 }
 
 /// Whether the PC is about to be left. Every console is told.
@@ -48,7 +82,6 @@ pub(crate) enum Departure {
         at: Instant,
     },
     Stuck {
-        from: String,
         action: PowerAction,
         reason: String,
     },
@@ -63,7 +96,7 @@ impl Departure {
                 let seconds = left.as_millis().div_ceil(1000);
                 PowerState::Leaving { action: *action, seconds: seconds as u32 }
             }
-            Self::Stuck { action, reason, .. } => {
+            Self::Stuck { action, reason } => {
                 PowerState::Stuck { action: *action, reason: reason.clone() }
             }
         }
@@ -124,6 +157,7 @@ struct Plan {
 pub(crate) struct Caretaker {
     machine: Arc<dyn Machine>,
     desk: DeskHandle,
+    log: Arc<Logbook>,
     plan: Option<Plan>,
     departure: watch::Sender<Departure>,
 }
@@ -131,11 +165,15 @@ pub(crate) struct Caretaker {
 impl Caretaker {
     /// Starts the caretaker. They stop when every handle is gone, and with them a
     /// countdown that is still running.
-    pub(crate) fn start(machine: Arc<dyn Machine>, desk: DeskHandle) -> CaretakerHandle {
+    pub(crate) fn start(
+        machine: Arc<dyn Machine>,
+        desk: DeskHandle,
+        log: Arc<Logbook>,
+    ) -> CaretakerHandle {
         let (errands, inbox) = mpsc::channel(16);
         let (publish, departure) = watch::channel(Departure::Staying);
         let caretaker =
-            Self { machine: Arc::clone(&machine), desk, plan: None, departure: publish };
+            Self { machine: Arc::clone(&machine), desk, log, plan: None, departure: publish };
         tokio::spawn(caretaker.work(inbox));
         CaretakerHandle { machine, errands, departure }
     }
@@ -224,8 +262,11 @@ impl Caretaker {
             Ok(()) => self.stay().await,
             Err(reason) => {
                 tracing::warn!(?action, reason, "Windows didn't do it");
+                // The request was granted long before, so this gets a line of its own.
+                let name = Command::Run(RunCommand::Power(plan.power)).audit_name();
+                self.log.note(&plan.from, name, String::new(), Outcome::Refused(reason.clone()));
                 self.desk.announce(None).await;
-                self.departure.send_replace(Departure::Stuck { from: plan.from, action, reason });
+                self.departure.send_replace(Departure::Stuck { action, reason });
             }
         }
     }
