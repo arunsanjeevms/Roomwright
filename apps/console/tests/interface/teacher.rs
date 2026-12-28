@@ -4,7 +4,7 @@
 use std::{
     cell::{Cell, RefCell},
     net::SocketAddr,
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -14,6 +14,7 @@ use i_slint_backend_testing::ElementHandle;
 use jiff::tz::TimeZone;
 use roomwright_console::{
     app::{App, Mailbox, OpenPractice, Surroundings},
+    files::Wanted,
     pictures::{CLOSE_UP, Pictures},
     ui::{DeskState, DeskView, LookWindow, MainWindow, SheetKind},
 };
@@ -76,6 +77,11 @@ pub struct Teacher {
     pub folder: TempDir,
     /// Where the "save file" dialog says to save.
     pub save_as: Rc<RefCell<Option<PathBuf>>>,
+    /// What gets picked in the dialogs for files and folders, and which were opened.
+    pub picks: Rc<RefCell<Vec<PathBuf>>>,
+    pub asked_for: Rc<RefCell<Vec<Wanted>>>,
+    /// Folders that Windows was asked to show.
+    pub shown_folders: Rc<RefCell<Vec<PathBuf>>>,
     pub search_targets: Rc<RefCell<Vec<SocketAddr>>>,
     pub practice_opened: Rc<Cell<u32>>,
     /// What is on the teacher's own clipboard.
@@ -129,6 +135,9 @@ impl Teacher {
         let (console, events) = runtime.block_on(starting).unwrap();
 
         let save_as = Rc::<RefCell<Option<PathBuf>>>::default();
+        let picks = Rc::<RefCell<Vec<PathBuf>>>::default();
+        let asked_for = Rc::<RefCell<Vec<Wanted>>>::default();
+        let shown_folders = Rc::<RefCell<Vec<PathBuf>>>::default();
         let search_targets = Rc::<RefCell<Vec<SocketAddr>>>::default();
         let practice_opened = Rc::<Cell<u32>>::default();
         let clipboard = Rc::<RefCell<String>>::default();
@@ -139,12 +148,27 @@ impl Teacher {
                 let save_as = Rc::clone(&save_as);
                 move |_suggested, done| done(save_as.borrow().clone())
             }),
+            ask_which: Box::new({
+                let (picks, asked_for) = (Rc::clone(&picks), Rc::clone(&asked_for));
+                move |wanted, done| {
+                    asked_for.borrow_mut().push(wanted);
+                    done(picks.borrow().clone());
+                }
+            }),
             search_targets: Box::new({
                 let targets = Rc::clone(&search_targets);
                 move || targets.borrow().clone()
             }),
             own_addresses: Box::new(|| vec!["127.0.0.1".into()]),
             picture_folder: folder.path().join("Pictures"),
+            documents: folder.path().join("Documents"),
+            show_folder: Box::new({
+                let shown = Rc::clone(&shown_folders);
+                move |folder: &Path| {
+                    shown.borrow_mut().push(folder.to_owned());
+                    Ok(())
+                }
+            }),
             copy: Box::new({
                 let clipboard = Rc::clone(&clipboard);
                 move |text| {
@@ -177,6 +201,9 @@ impl Teacher {
             runtime,
             folder,
             save_as,
+            picks,
+            asked_for,
+            shown_folders,
             search_targets,
             practice_opened,
             clipboard,
@@ -188,8 +215,16 @@ impl Teacher {
 
     /// With this many students, already connected and on the board.
     pub fn with_class(size: u32) -> (Self, Vec<Student>) {
+        Self::with_class_as(Role::Teacher, size)
+    }
+
+    /// The same, with more or fewer rights.
+    pub fn with_class_as(role: Role, size: u32) -> (Self, Vec<Student>) {
         let teacher = Self::new();
-        let students: Vec<Student> = (1..=size).map(|seed| teacher.enrol(seed)).collect();
+        let enrol = |seed| {
+            teacher.start_student(seed, teacher.handle().create_enrolment(role, 1, vec![]).unwrap())
+        };
+        let students: Vec<Student> = (1..=size).map(enrol).collect();
         let handle = teacher.handle();
         for student in &students {
             let address = student.node.address().to_string();

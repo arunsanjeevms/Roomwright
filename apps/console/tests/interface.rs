@@ -1,6 +1,8 @@
 //! Uses the real console the way a teacher does: real windows, drawn off-screen,
 //! and real connections to made-up student PCs on this computer.
 
+#[path = "interface/files.rs"]
+mod files;
 #[path = "interface/own_screen.rs"]
 mod own_screen;
 #[path = "interface/run.rs"]
