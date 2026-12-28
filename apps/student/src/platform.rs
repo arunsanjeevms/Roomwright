@@ -1,23 +1,30 @@
-//! The real PC, as the desk and the caretaker see it.
+//! The real PC, as the desk sees it: what belongs to whoever is signed in.
 
 use std::{
+    cell::RefCell,
     fmt::Display,
     io,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
+use jiff::Timestamp;
 use rw_media::{CaptureError, DesktopSource, ScreenSource, TestPattern, monitors};
+use rw_policy::apps::TrustedDirs;
 use rw_proto::{
-    HardwareAddress, InputEvent, KeyStep, MediaPacket, MonitorChoice, Power, PowerAction, Reply,
-    RunCommand, ScreenState, Shell, StudentStatus, TerminalSize,
+    InputEvent, KeyStep, MediaPacket, MonitorChoice, Power, PowerAction, Reply, RunCommand,
+    ScreenState, Shell, StudentStatus, TerminalSize,
 };
 use rw_student::{
-    AskAgain, CommandLine, Disk, Machine, News, Platform, Player, Scene, SimulatedPc,
+    AskAgain, CommandLine, Disk, InUse, News, OpenPage, OpenProgram, Platform, Player, Scene,
+    SimulatedPc,
 };
 use rw_win::{
+    accounts,
+    browsers::{self, Browsers},
     clipboard, desktop, folders,
     input::{self, Injector, InputLock},
-    launch, network, power, running,
+    launch,
+    running::{self, WindowWatcher},
     sound::{self, SoundLimit},
     system::{self, AppWatcher},
     terminal::{self, Terminal},
@@ -44,7 +51,11 @@ struct Facts {
 pub struct RealPc {
     windows: SceneInbox,
     user: Option<String>,
+    is_admin: bool,
     facts: Mutex<Facts>,
+    open: Mutex<WindowWatcher>,
+    /// Where this PC keeps Windows and Roomwright.
+    trusted: TrustedDirs,
     lock: Mutex<Option<InputLock>>,
     injector: Mutex<Injector>,
     /// Decodes a shared screen, for as long as there is one.
@@ -64,12 +75,20 @@ fn in_words(error: impl Display) -> String {
     error.to_string()
 }
 
+fn trusted_folders() -> Option<TrustedDirs> {
+    let own = std::env::current_exe().ok()?;
+    TrustedDirs::new(&folders::windows().to_string_lossy(), &own.parent()?.to_string_lossy())
+}
+
 impl RealPc {
     pub fn new(practice: Practice, windows: SceneInbox) -> Self {
         Self {
             windows,
             user: system::user_name().ok(),
+            is_admin: accounts::is_admin(),
             facts: Mutex::new(Facts { screen: DesktopSource::new(), apps: AppWatcher::default() }),
+            open: Mutex::default(),
+            trusted: trusted_folders().expect("programs have a full path"),
             lock: Mutex::default(),
             injector: Mutex::default(),
             player: Mutex::default(),
@@ -100,6 +119,7 @@ impl Platform for RealPc {
         let is_live = screen == ScreenState::Live;
         StudentStatus {
             user: self.user.clone(),
+            is_admin: self.is_admin,
             active_app: if is_live { facts.apps.in_front() } else { None },
             idle_seconds: system::idle_time().as_secs().try_into().unwrap_or(u32::MAX),
             screen,
@@ -215,6 +235,72 @@ impl Platform for RealPc {
     }
 }
 
+thread_local! {
+    /// Windows wants the same thread to ask about browsers each time. `None` until the
+    /// first question, and whenever it didn't work.
+    static BROWSERS: RefCell<Option<Browsers>> = const { RefCell::new(None) };
+}
+
+/// What rules may close. Only the guard asks for this, always from the same thread.
+impl InUse for RealPc {
+    fn programs(&self) -> Vec<OpenProgram> {
+        if let Some(stand_in) = &self.stand_in {
+            return InUse::programs(stand_in);
+        }
+        let programs = lock(&self.open).programs().map_err(in_words).unwrap_or_default();
+        let describe = |program: running::InWindow| OpenProgram {
+            process: program.process,
+            started: Timestamp::try_from(program.started).unwrap_or(Timestamp::UNIX_EPOCH),
+            name: program.name,
+            file: program.file,
+            path: Some(program.path),
+            product: program.product,
+        };
+        programs.into_iter().map(describe).collect()
+    }
+
+    fn end(&self, process: u32, force: bool) -> Result<(), String> {
+        tracing::info!(process, force, practice = self.stand_in.is_some(), "ending a program");
+        match &self.stand_in {
+            Some(stand_in) => stand_in.end(process, force),
+            None => running::end_copy(process, force).map_err(in_words),
+        }
+    }
+
+    fn pages(&self) -> Vec<OpenPage> {
+        if let Some(stand_in) = &self.stand_in {
+            return stand_in.pages();
+        }
+        let pages = BROWSERS.with_borrow_mut(|browsers| {
+            let mut reader = match browsers.take() {
+                Some(reader) => reader,
+                None => Browsers::new()?,
+            };
+            let pages = reader.pages()?;
+            *browsers = Some(reader);
+            Ok::<_, rw_win::WinError>(pages)
+        });
+        let describe = |page: browsers::Page| OpenPage {
+            window: page.window,
+            address: page.address,
+            title: page.title,
+        };
+        pages.map_err(in_words).unwrap_or_default().into_iter().map(describe).collect()
+    }
+
+    fn leave(&self, page: &OpenPage, instead: Option<&str>) -> Result<(), String> {
+        tracing::info!(practice = self.stand_in.is_some(), "leaving a page");
+        match &self.stand_in {
+            Some(stand_in) => stand_in.leave(page, instead),
+            None => browsers::leave(page.window, instead),
+        }
+    }
+
+    fn trusted(&self) -> TrustedDirs {
+        self.stand_in.as_ref().map_or_else(|| self.trusted.clone(), InUse::trusted)
+    }
+}
+
 /// A command line of Windows, with the rights of whoever is signed in.
 struct RealShell(Terminal);
 
@@ -281,48 +367,6 @@ fn run(command: &RunCommand) -> Result<Reply, String> {
     Ok(Reply::Done)
 }
 
-/// The PC as a whole, in the hands of the service.
-pub struct RealMachine;
-
-impl Machine for RealMachine {
-    fn can(&self, action: PowerAction) -> Result<(), String> {
-        let abilities = || power::abilities().map_err(in_words);
-        let missing = match action {
-            PowerAction::Sleep if !abilities()?.sleep => power::PowerError::CantSleep,
-            PowerAction::Hibernate if !abilities()?.hibernate => power::PowerError::CantHibernate,
-            _ => return Ok(()),
-        };
-        Err(missing.to_string())
-    }
-
-    fn power(&self, action: PowerAction, force: bool) -> Result<(), String> {
-        tracing::info!(?action, force, "leaving");
-        match action {
-            PowerAction::ShutDown => power::shut_down(false, force),
-            PowerAction::Restart => power::shut_down(true, force),
-            PowerAction::Sleep => power::rest(false),
-            PowerAction::Hibernate => power::rest(true),
-            PowerAction::SignOut | PowerAction::Lock => {
-                return Err("only the user's own session can do this".into());
-            }
-        }
-        .map_err(in_words)
-    }
-
-    fn cards(&self) -> Vec<HardwareAddress> {
-        let mut cards: Vec<_> = match network::local_addresses() {
-            Ok(found) => found.into_iter().filter_map(|card| card.hardware).collect(),
-            Err(error) => {
-                tracing::warn!(%error, "the network cards can't be read");
-                Vec::new()
-            }
-        };
-        cards.sort_unstable();
-        cards.dedup();
-        cards.into_iter().map(HardwareAddress).collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use rw_proto::files::Folder;
@@ -369,18 +413,7 @@ mod tests {
 
     /// This only looks, except for what must not work anyway.
     #[test]
-    fn the_real_pc_knows_what_it_can_do() {
-        let pc = RealMachine;
-        for action in [PowerAction::ShutDown, PowerAction::Restart, PowerAction::Lock] {
-            pc.can(action).unwrap();
-        }
-        let abilities = power::abilities().unwrap();
-        assert_eq!(pc.can(PowerAction::Sleep).is_ok(), abilities.sleep);
-        assert_eq!(pc.can(PowerAction::Hibernate).is_ok(), abilities.hibernate);
-        pc.power(PowerAction::Lock, true).unwrap_err();
-        let cards = pc.cards();
-        assert!(cards.windows(2).all(|pair| pair[0] != pair[1]));
-
+    fn the_real_pc_tells_what_runs() {
         run(&RunCommand::StayOn).unwrap_err();
         let Reply::Programs(programs) = run(&RunCommand::Programs).unwrap() else {
             panic!("that is no list of programs");

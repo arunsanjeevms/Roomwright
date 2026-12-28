@@ -6,6 +6,7 @@
 
 pub mod agent;
 mod disk;
+pub mod machine;
 mod platform;
 mod screen;
 pub mod service;
