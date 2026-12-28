@@ -32,7 +32,9 @@ pub use message::{
     StudentStatus, ToConsole, ToStudent,
 };
 pub use role::Role;
-pub use rules::{Blocked, MOST_MINUTES, Rules, RulesCommand, RulesInPlace, RulesState};
+pub use rules::{
+    Blocked, MOST_MINUTES, Rules, RulesCommand, RulesInPlace, RulesState, RulesVersion, UsualRules,
+};
 pub use run::{
     LONGEST_COUNTDOWN, Launch, Power, PowerAction, PowerState, RunCommand, RunningProgram,
 };

@@ -3,7 +3,7 @@
 use rw_policy::{limits::LimitAction, password::HashedPassword, ruleset::RuleSet};
 use serde::{Deserialize, Serialize};
 
-use crate::PowerAction;
+use crate::{PowerAction, PublicKey};
 
 /// The most minutes that can be given at once, which is a whole day.
 pub const MOST_MINUTES: u16 = 24 * 60;
@@ -12,6 +12,10 @@ const LONGEST_ZONE: usize = 100;
 /// Rules as they arrive at a PC.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rules {
+    /// The console that keeps them.
+    pub library: PublicKey,
+    /// Changes whenever they do. Only that console knows more about it.
+    pub edition: u32,
     pub set: RuleSet,
     /// The school's time zone, such as "Europe/Berlin". Every student can change the
     /// one of their own PC.
@@ -22,6 +26,27 @@ pub struct Rules {
     pub password: Option<HashedPassword>,
 }
 
+impl Rules {
+    pub fn version(&self) -> RulesVersion {
+        RulesVersion { library: self.library, id: self.set.id, edition: self.edition }
+    }
+}
+
+/// Which rules these are. Another console may use the same number for others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RulesVersion {
+    pub library: PublicKey,
+    pub id: u64,
+    pub edition: u32,
+}
+
+impl RulesVersion {
+    /// Whether these are the same rules, before or after a change.
+    pub fn is_same_set(&self, other: &Self) -> bool {
+        (self.library, self.id) == (other.library, other.id)
+    }
+}
+
 /// A PC has one set of rules at a time, or none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RulesCommand {
@@ -29,6 +54,9 @@ pub enum RulesCommand {
     /// and while no console is connected. Rules that go away by themselves only cover
     /// up the ones before them.
     Use(Box<Rules>),
+    /// A teacher has changed these rules. They take the place of what the PC has of
+    /// them, for as long as that was to stay. If it has none, nothing happens.
+    Update(Box<Rules>),
     /// The ones that they covered up apply again.
     TakeAway,
     /// Lets the rules rest without forgetting them, or ends that.
@@ -42,7 +70,9 @@ impl RulesCommand {
     /// doesn't.
     pub fn is_valid(&self) -> bool {
         match self {
-            Self::Use(rules) => rules.set.is_valid() && rules.time_zone.len() <= LONGEST_ZONE,
+            Self::Use(rules) | Self::Update(rules) => {
+                rules.set.is_valid() && rules.time_zone.len() <= LONGEST_ZONE
+            }
             Self::MoreTime(minutes) => (1..=MOST_MINUTES).contains(minutes),
             Self::TakeAway | Self::Pause(_) => true,
         }
@@ -57,20 +87,34 @@ pub struct RulesState {
     pub problems: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RulesInPlace {
-    pub id: u64,
+    pub version: RulesVersion,
     pub name: String,
     /// Who set them.
     pub from: String,
     pub until: Option<i64>,
-    /// The usual rules that apply again after these, if there are any.
-    pub then: Option<String>,
+    pub then: Option<UsualRules>,
     pub paused: bool,
     /// Whether they apply right now. They may only be meant for certain times.
     pub on: bool,
     /// How many minutes the signed-in user has left today, if that is limited.
     pub minutes_left: Option<u32>,
+}
+
+impl RulesInPlace {
+    /// These rules, and the ones that apply again after them.
+    pub fn versions(&self) -> impl Iterator<Item = RulesVersion> + use<> {
+        let usual = self.then.as_ref().map(|usual| usual.version);
+        std::iter::once(self.version).chain(usual)
+    }
+}
+
+/// The rules that apply again after others that were only meant for a while.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsualRules {
+    pub version: RulesVersion,
+    pub name: String,
 }
 
 /// Something that the rules didn't let a student use.
@@ -103,9 +147,16 @@ mod tests {
 
     use super::*;
 
-    fn rules(set: RuleSet) -> RulesCommand {
+    fn rules(set: RuleSet) -> Rules {
         let time_zone = "Europe/Berlin".into();
-        RulesCommand::Use(Box::new(Rules { set, time_zone, until: None, password: None }))
+        Rules {
+            library: PublicKey([5; 32]),
+            edition: 1,
+            set,
+            time_zone,
+            until: None,
+            password: None,
+        }
     }
 
     #[test]
@@ -119,11 +170,13 @@ mod tests {
                 action,
                 include_admins: true,
             };
-            rules(RuleSet { limit: Some(limit), ..RuleSet::default() })
+            let rules = Box::new(rules(RuleSet { limit: Some(limit), ..RuleSet::default() }));
+            let both = [RulesCommand::Use(rules.clone()), RulesCommand::Update(rules)];
+            both.map(|command| command.is_valid())
         };
-        assert!(rules(RuleSet::default()).is_valid());
-        assert!(limit(15).is_valid() && limit(300).is_valid());
-        assert!(!limit(14).is_valid() && !limit(301).is_valid());
+        assert!(RulesCommand::Use(Box::new(rules(RuleSet::default()))).is_valid());
+        assert_eq!((limit(15), limit(300)), ([true; 2], [true; 2]));
+        assert_eq!((limit(14), limit(301)), ([false; 2], [false; 2]));
         assert!(RulesCommand::MoreTime(10).is_valid());
         assert!(!RulesCommand::MoreTime(0).is_valid());
         assert!(!RulesCommand::MoreTime(MOST_MINUTES + 1).is_valid());
@@ -134,9 +187,16 @@ mod tests {
         let password = Some(HashedPassword::new("open sesame", [3; 16]).unwrap());
         let set =
             RuleSet { id: 7, name: "Exam".into(), block_internet: true, ..RuleSet::default() };
-        let rules = Rules { set, time_zone: "Asia/Kolkata".into(), until: Some(1), password };
-        let command = RulesCommand::Use(Box::new(rules));
+        let command = RulesCommand::Use(Box::new(Rules { until: Some(1), password, ..rules(set) }));
         let bytes = crate::encode(&command).unwrap();
         assert_eq!(crate::decode::<RulesCommand>(&bytes).unwrap(), command);
+    }
+
+    #[test]
+    fn rules_are_known_by_their_console_and_number() {
+        let version = rules(RuleSet { id: 7, ..RuleSet::default() }).version();
+        assert!(version.is_same_set(&RulesVersion { edition: 2, ..version }));
+        assert!(!version.is_same_set(&RulesVersion { id: 8, ..version }));
+        assert!(!version.is_same_set(&RulesVersion { library: PublicKey([6; 32]), ..version }));
     }
 }
