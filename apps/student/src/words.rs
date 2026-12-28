@@ -1,6 +1,7 @@
 //! Puts what is going on into words for the student.
 
-use rw_student::{Scene, Watching};
+use rw_proto::ScreenState;
+use rw_student::{Scene, SharedScreen, Watching};
 
 use crate::ui::{BannerKind, ViewerRow};
 
@@ -8,18 +9,52 @@ use crate::ui::{BannerKind, ViewerRow};
 /// that is happening comes first.
 pub fn banner(scene: &Scene) -> Option<(BannerKind, String)> {
     let watching = &scene.watching;
+    // That the others can see it matters whatever else is going on.
+    let also =
+        if watching.for_class.is_empty() { "" } else { ", and the class can see your screen" };
     if let Some(name) = &watching.control {
-        return Some((BannerKind::Control, format!("{name} is using your mouse and keyboard")));
+        let text = format!("{name} is using your mouse and keyboard{also}");
+        return Some((BannerKind::Control, text));
     }
     if let Some(name) = &scene.locked_by {
-        return Some((BannerKind::Locked, format!("{name} has locked your mouse and keyboard")));
+        let text = format!("{name} has locked your mouse and keyboard{also}");
+        return Some((BannerKind::Locked, text));
     }
-    if watching.close_up.is_empty() {
+    let (kind, names, what) = if !watching.for_class.is_empty() {
+        (BannerKind::Sharing, &watching.for_class, "showing your screen to the class")
+    } else if !watching.close_up.is_empty() {
+        (BannerKind::Looking, &watching.close_up, "looking at your screen")
+    } else {
         return None;
+    };
+    let verb = if names.len() == 1 { "is" } else { "are" };
+    Some((kind, format!("{} {verb} {what}", all_of(names))))
+}
+
+/// Who shows whose screen.
+pub fn shared(shared: &SharedScreen) -> String {
+    match &shared.options.whose {
+        None => format!("{} is showing their screen", shared.from),
+        Some(student) => format!("{} is showing {student}'s screen", shared.from),
     }
-    let verb = if watching.close_up.len() == 1 { "is" } else { "are" };
-    let names = all_of(&watching.close_up);
-    Some((BannerKind::Looking, format!("{names} {verb} looking at your screen")))
+}
+
+/// What a saved picture of a shared screen is called.
+pub fn whose(shared: &SharedScreen) -> String {
+    format!("{}'s screen", shared.options.whose.as_ref().unwrap_or(&shared.from))
+}
+
+/// Why a shared screen shows no picture.
+pub fn pause(state: ScreenState) -> &'static str {
+    match state {
+        ScreenState::Live => "",
+        ScreenState::Protected => {
+            "Windows is asking for a password or permission there. That stays private, and the \
+             picture comes back afterwards."
+        }
+        ScreenState::NoUser => "Nobody is signed in on that PC right now.",
+        ScreenState::Unavailable => "The picture has stopped. It comes back by itself.",
+    }
 }
 
 /// Everyone who is connected, and what each of them can see.
@@ -27,6 +62,8 @@ pub fn viewers(watching: &Watching) -> Vec<ViewerRow> {
     let row = |name: &String| {
         let (note, active) = if watching.control.as_ref() == Some(name) {
             ("Is using your mouse and keyboard", true)
+        } else if watching.for_class.contains(name) {
+            ("Is showing your screen to the class", true)
         } else if watching.close_up.contains(name) {
             ("Is looking at your screen", true)
         } else if watching.on_wall.contains(name) {
@@ -58,6 +95,8 @@ fn all_of(names: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rw_proto::{ShareOptions, StreamId};
+
     use super::*;
 
     fn names(names: &[&str]) -> Vec<String> {
@@ -83,11 +122,46 @@ mod tests {
     }
 
     #[test]
+    fn the_banner_always_tells_that_the_class_can_see() {
+        let mut scene = Scene::default();
+        scene.watching.close_up = names(&["Mr Lind"]);
+        scene.watching.for_class = names(&["Ms Okonkwo"]);
+        let shown = (BannerKind::Sharing, "Ms Okonkwo is showing your screen to the class".into());
+        assert_eq!(banner(&scene), Some(shown));
+        scene.locked_by = Some("Ms Okonkwo".into());
+        let and_locked = "Ms Okonkwo has locked your mouse and keyboard, and the class can see your \
+                          screen";
+        assert_eq!(banner(&scene).unwrap(), (BannerKind::Locked, and_locked.into()));
+        scene.watching.control = Some("Mr Lind".into());
+        assert!(banner(&scene).unwrap().1.ends_with("and the class can see your screen"));
+    }
+
+    #[test]
+    fn a_shared_screen_says_whose_it_is() {
+        let options = ShareOptions {
+            stream: StreamId(1000),
+            whose: None,
+            full_screen: true,
+            can_close: false,
+            can_save: true,
+            lock_input: false,
+            can_control: false,
+        };
+        let mut screen = SharedScreen { from: "Ms Okonkwo".into(), options };
+        assert_eq!(shared(&screen), "Ms Okonkwo is showing their screen");
+        assert_eq!(whose(&screen), "Ms Okonkwo's screen");
+        screen.options.whose = Some("Amira Khan".into());
+        assert_eq!(shared(&screen), "Ms Okonkwo is showing Amira Khan's screen");
+        assert_eq!(whose(&screen), "Amira Khan's screen");
+    }
+
+    #[test]
     fn everyone_connected_is_listed_with_what_they_see() {
         let watching = Watching {
-            connected: names(&["A", "B", "C"]),
+            connected: names(&["A", "B", "C", "D"]),
             on_wall: names(&["A", "B"]),
-            close_up: names(&["B"]),
+            close_up: names(&["B", "D"]),
+            for_class: names(&["D"]),
             control: None,
         };
         let rows = viewers(&watching);
@@ -98,9 +172,10 @@ mod tests {
                 ("Sees your screen among the others", false),
                 ("Is looking at your screen", true),
                 ("Connected, but not showing your screen", false),
+                ("Is showing your screen to the class", true),
             ]
         );
-        assert_eq!(summary(&watching), "Roomwright: A, B and C can see this PC");
+        assert_eq!(summary(&watching), "Roomwright: A, B, C and D can see this PC");
         assert_eq!(summary(&Watching::default()), "Roomwright: nobody can see this PC right now");
     }
 }
