@@ -115,6 +115,24 @@ pub struct Student {
     pub pc: Arc<SimulatedPc>,
     pub desk: DeskHandle,
     pub folder: TempDir,
+    seed: u32,
+    private: [u8; 32],
+}
+
+/// A student PC that is switched off.
+pub struct Off {
+    pub folder: TempDir,
+    seed: u32,
+    private: [u8; 32],
+    port: u16,
+}
+
+impl Off {
+    /// It comes back with the same key and at the same address.
+    pub async fn switch_on(self) -> Student {
+        let identity = Identity::from_private(self.private.into()).unwrap();
+        Student::resume(self.folder, self.seed, identity, self.port).await
+    }
 }
 
 impl Student {
@@ -157,8 +175,16 @@ impl Student {
             dry_run: true,
         };
         let desk = Desk::start(pc.clone());
+        let private = *identity.private_bytes();
         let node = Node::start(config, identity, desk.clone(), pc.clone()).await.unwrap();
-        Self { node, pc, desk, folder }
+        Self { node, pc, desk, folder, seed, private }
+    }
+
+    pub async fn switch_off(self) -> Off {
+        let Self { node, folder, seed, private, .. } = self;
+        let port = node.address().port();
+        node.stop().await;
+        Off { folder, seed, private, port }
     }
 
     pub async fn sees(&self, what: &str, check: impl Fn(&Watching) -> bool) {
