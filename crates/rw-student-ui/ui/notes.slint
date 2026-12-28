@@ -14,6 +14,7 @@ export enum NoteKind {
     search,
     collected,
     deleted,
+    command-line,
 }
 
 export struct NoteRow { kind: NoteKind, text: string }
@@ -118,7 +119,8 @@ export component NotesWindow inherits Window {
                         : note.kind == NoteKind.received ? Icons.files
                         : note.kind == NoteKind.search ? Icons.search
                         : note.kind == NoteKind.collected ? Icons.collect
-                        : note.kind == NoteKind.deleted ? Icons.remove : Icons.desktop;
+                        : note.kind == NoteKind.deleted ? Icons.remove
+                        : note.kind == NoteKind.command-line ? Icons.terminal : Icons.desktop;
                     colorize: Theme.blue;
                 }
                 Words { horizontal-stretch: 1; text: note.text; wrap: word-wrap; }
