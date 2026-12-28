@@ -423,17 +423,10 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                if root.toast != "": Rectangle {
+                if root.toast != "": Toast {
                     y: parent.height - self.height - 20px;
                     width: min(parent.width - 180px, self.preferred-width);
-                    height: 38px;
-                    border-radius: 19px;
-                    background: Theme.ink;
-                    HorizontalLayout {
-                        padding-left: 18px;
-                        padding-right: 18px;
-                        Words { text: root.toast; color: Theme.panel; overflow: elide; accessible-role: AccessibleRole.text; }
-                    }
+                    text: root.toast;
                 }
             }
 
