@@ -253,6 +253,12 @@ impl Terminal {
         keys::encode(key, held, self.modes.cursor_keys)
     }
 
+    /// Whether the program tells pasted text from typed text. If it doesn't, every
+    /// line that is pasted runs as soon as it arrives.
+    pub fn marks_pastes(&self) -> bool {
+        self.modes.marks_pastes
+    }
+
     /// What to send for text that somebody pastes.
     pub fn paste(&self, text: &str) -> String {
         let text = text.replace("\r\n", "\r").replace('\n', "\r");
