@@ -655,6 +655,17 @@ export component MainWindow inherits Window {
         closed => { root.close-sheet(); }
     }
 
+    if root.sheet == SheetKind.share || root.sheet == SheetKind.share-theirs: ShareSheet {
+        whose: root.share-whose;
+        audience: root.share-audience;
+        monitors: root.share-monitors;
+        monitor: root.share-monitor;
+        initial: root.share-look;
+        problem: root.problem;
+        start(monitor, look) => { root.share-screen(root.sheet == SheetKind.share-theirs, monitor, look); }
+        closed => { root.close-sheet(); }
+    }
+
     if root.sheet == SheetKind.message: MessageSheet {
         title: root.message-title;
         text: root.message;
