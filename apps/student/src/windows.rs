@@ -2,13 +2,14 @@
 
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     rc::{Rc, Weak},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
+use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use rw_proto::{Answer, LetterKind, MessageId, StreamId};
-use rw_student::{Received, Scene, StudentAction};
+use rw_student::{Leaving, News, Received, Scene, StudentAction};
 use slint::{
     CloseRequestResponse, ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer,
     SharedString, VecModel,
@@ -16,18 +17,31 @@ use slint::{
 
 use crate::{
     shared::{SharedView, View},
-    ui::{BannerWindow, EyesUpWindow, LetterWindow, PanelWindow, ShareWindow},
+    ui::{
+        BannerWindow, EyesUpWindow, LatelyRow, LetterWindow, NoteRow, NotesWindow, PanelWindow,
+        ShareWindow,
+    },
     words,
 };
+
+/// How long a note about what has just been done stays in the corner.
+const NOTE_TIME: SignedDuration = SignedDuration::from_secs(8);
+/// How many of them have room there.
+const MOST_NOTES: usize = 3;
+/// How much the panel remembers.
+const MOST_NEWS: usize = 12;
+/// When a countdown turns red.
+const URGENT: i64 = 10;
 
 #[derive(Default)]
 struct Newest {
     scene: Option<Scene>,
     view: Option<(StreamId, View)>,
+    news: Vec<News>,
 }
 
 /// Carries the newest scene, and the newest picture of a shared screen, to the
-/// interface thread. Older ones are skipped.
+/// interface thread. Older ones are skipped, but no news is.
 #[derive(Clone)]
 pub struct SceneInbox {
     newest: Arc<Mutex<Newest>>,
@@ -52,6 +66,11 @@ impl SceneInbox {
         (self.wake)();
     }
 
+    pub fn tell(&self, news: News) {
+        self.newest().news.push(news);
+        (self.wake)();
+    }
+
     fn newest(&self) -> MutexGuard<'_, Newest> {
         self.newest.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -65,6 +84,8 @@ pub trait Surroundings {
     fn monitors(&self) -> usize;
     /// The banner belongs at the top of the main monitor, in the middle.
     fn banner(&self, window: &BannerWindow);
+    /// The notes belong in its lower right corner, above the taskbar.
+    fn notes(&self, window: &NotesWindow);
     /// Makes a window cover one monitor.
     fn cover(&self, window: &EyesUpWindow, monitor: usize);
     /// A shared screen covers the main monitor, or opens beside the student's work.
@@ -91,6 +112,7 @@ impl Surroundings for OnlyDrawn {
         1
     }
     fn banner(&self, _window: &BannerWindow) {}
+    fn notes(&self, _window: &NotesWindow) {}
     fn cover(&self, _window: &EyesUpWindow, _monitor: usize) {}
     fn place_shared(&self, _window: &ShareWindow) {}
     fn raise_shared(&self, _window: &ShareWindow) -> bool {
@@ -116,6 +138,7 @@ pub struct StudentWindows {
     on_drawn: RefCell<Option<OnDrawn>>,
 
     banner: BannerWindow,
+    notes: NotesWindow,
     panel: PanelWindow,
     letter: LetterWindow,
     shared: Rc<SharedView>,
@@ -125,6 +148,16 @@ pub struct StudentWindows {
     picked: Rc<VecModel<bool>>,
     /// Half-finished answers to questions that a message pushed aside.
     drafts: RefCell<HashMap<MessageId, Draft>>,
+    /// What was done here lately, the newest first.
+    lately: RefCell<VecDeque<Told>>,
+    /// How long the countdown was when it appeared here.
+    countdown: RefCell<Option<(Leaving, SignedDuration)>>,
+    zone: TimeZone,
+}
+
+struct Told {
+    at: Timestamp,
+    note: NoteRow,
 }
 
 struct Draft {
@@ -146,6 +179,7 @@ impl StudentWindows {
             scene: RefCell::default(),
             on_drawn: RefCell::default(),
             banner: BannerWindow::new()?,
+            notes: NotesWindow::new()?,
             panel: PanelWindow::new()?,
             letter: LetterWindow::new()?,
             shared: Rc::new(SharedView::new()?),
@@ -153,6 +187,9 @@ impl StudentWindows {
             reading: RefCell::default(),
             picked: Rc::default(),
             drafts: RefCell::default(),
+            lately: RefCell::default(),
+            countdown: RefCell::default(),
+            zone: TimeZone::system(),
         });
         windows.panel.set_pc_name(pc_name.into());
         windows.panel.set_version(env!("CARGO_PKG_VERSION").into());
@@ -207,24 +244,66 @@ impl StudentWindows {
             move |action| act(action),
             with(|windows| windows.shared.save(&*windows.around)),
         );
-        // It is only a strip, but Alt+F4 could reach it.
+        // Neither has a button for it, but Alt+F4 could reach them.
         self.banner.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
+        self.notes.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
     }
 
     /// Shows whatever has come in since the last time.
     pub fn update(&self) {
-        let Newest { scene, view } = std::mem::take(&mut *self.inbox.newest());
+        let Newest { scene, view, news } = std::mem::take(&mut *self.inbox.newest());
+        let has_news = !news.is_empty();
+        self.remember(news);
         if let Some(scene) = scene
             && scene != *self.scene.borrow()
         {
             self.draw(&scene);
             *self.scene.borrow_mut() = scene;
-            if let Some(on_drawn) = &*self.on_drawn.borrow() {
-                on_drawn(self);
-            }
+            self.has_drawn();
+        } else if has_news {
+            self.tick();
         }
         if let Some((stream, view)) = view {
             self.shared.show(stream, view);
+        }
+    }
+
+    fn has_drawn(&self) {
+        if let Some(on_drawn) = &*self.on_drawn.borrow() {
+            on_drawn(self);
+        }
+    }
+
+    fn remember(&self, news: Vec<News>) {
+        if news.is_empty() {
+            return;
+        }
+        let at = Timestamp::now();
+        let mut lately = self.lately.borrow_mut();
+        for news in &news {
+            let (kind, text) = words::news(news);
+            lately.push_front(Told { at, note: NoteRow { kind, text: text.into() } });
+        }
+        lately.truncate(MOST_NEWS);
+        let rows = lately.iter().map(|told| {
+            let time = told.at.to_zoned_datetime(self.zone.clone()).strftime("%H:%M").to_string();
+            LatelyRow { time: time.into(), text: told.note.text.clone() }
+        });
+        self.panel.set_lately(list(rows.collect()));
+    }
+
+    /// Lets a countdown go on and old notes disappear. Call it twice a second or
+    /// so.
+    pub fn tick(&self) {
+        self.tick_at(Timestamp::now());
+    }
+
+    /// Shows what is right at another time than now.
+    pub fn tick_at(&self, now: Timestamp) {
+        match self.draw_notes(self.scene.borrow().leaving.as_ref(), now) {
+            Ok(false) => {}
+            Ok(true) => self.has_drawn(),
+            Err(error) => tracing::error!(%error, "a note could not be shown"),
         }
     }
 
@@ -251,6 +330,9 @@ impl StudentWindows {
         if self.banner.window().is_visible() {
             self.around.banner(&self.banner);
         }
+        if self.notes.window().is_visible() {
+            self.around.notes(&self.notes);
+        }
     }
 
     pub fn raise_hand(&self, up: bool) {
@@ -271,6 +353,10 @@ impl StudentWindows {
 
     pub fn banner(&self) -> &BannerWindow {
         &self.banner
+    }
+
+    pub fn notes(&self) -> &NotesWindow {
+        &self.notes
     }
 
     pub fn letter(&self) -> &LetterWindow {
@@ -310,7 +396,77 @@ impl StudentWindows {
             }
             None => self.banner.hide()?,
         }
+        let limits = scene.sound.iter().map(|limit| words::sound(limit).into());
+        self.panel.set_limits(list(limits.collect()));
+        self.draw_notes(scene.leaving.as_ref(), Timestamp::now())?;
         Ok(())
+    }
+
+    /// Shows how much is left of a countdown, and what was done here a moment ago.
+    /// Returns whether the window now needs another place.
+    fn draw_notes(
+        &self,
+        leaving: Option<&Leaving>,
+        now: Timestamp,
+    ) -> Result<bool, slint::PlatformError> {
+        let window = &self.notes;
+        let was_leaving = !window.get_leaving().is_empty();
+        match leaving {
+            Some(leaving) => {
+                let left = leaving.at.duration_since(now).max(SignedDuration::ZERO);
+                let mut countdown = self.countdown.borrow_mut();
+                let is_known = countdown.as_ref().is_some_and(|(known, _)| known == leaving);
+                if !is_known {
+                    *countdown = Some((leaving.clone(), left));
+                }
+                let whole = countdown.as_ref().map_or(left, |(_, whole)| *whole);
+                // A second that has begun counts, or the last one would show as 0:00.
+                let seconds = left.as_millis().div_euclid(1000) as i64
+                    + i64::from(left.as_millis() % 1000 > 0);
+                let (headline, advice) = words::leaving(leaving.action, &leaving.from);
+                let is_ending = seconds == 0 && leaving.action.ends_programs();
+                window.set_leaving(headline.into());
+                window.set_advice(if is_ending {
+                    words::WINDING_DOWN.into()
+                } else {
+                    advice.into()
+                });
+                window.set_urgent(seconds <= URGENT);
+                window.set_share(left.as_secs_f32() / whole.as_secs_f32().max(0.001));
+                window.set_remaining(match seconds {
+                    0 => SharedString::new(),
+                    seconds => format!("{}:{:02}", seconds / 60, seconds % 60).into(),
+                });
+            }
+            None => {
+                *self.countdown.borrow_mut() = None;
+                window.set_leaving(SharedString::new());
+            }
+        }
+
+        let lately = self.lately.borrow();
+        let is_new = |told: &&Told| now.duration_since(told.at) < NOTE_TIME;
+        let mut notes: Vec<NoteRow> = lately
+            .iter()
+            .take_while(is_new)
+            .take(MOST_NOTES)
+            .map(|told| told.note.clone())
+            .collect();
+        // The newest one stands at the bottom, where the eye comes from.
+        notes.reverse();
+        let before: Vec<NoteRow> = window.get_notes().iter().collect();
+        let has_changed = notes != before || was_leaving != leaving.is_some();
+        let is_needed = leaving.is_some() || !notes.is_empty();
+        if notes != before {
+            window.set_notes(list(notes));
+        }
+        if !is_needed {
+            window.hide()?;
+        } else if has_changed || !window.window().is_visible() {
+            window.show()?;
+            self.around.notes(window);
+        }
+        Ok(has_changed && is_needed)
     }
 
     fn draw_covers(&self, scene: &Scene) -> Result<(), slint::PlatformError> {
