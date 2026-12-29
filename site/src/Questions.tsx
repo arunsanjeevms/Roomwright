@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Title } from "./Title";
 import { REPOSITORY } from "./links";
 
 const questions: [question: string, answer: ReactNode][] = [
@@ -49,10 +50,10 @@ const questions: [question: string, answer: ReactNode][] = [
 export function Questions() {
   return (
     <section className="questions" aria-labelledby="questions-title">
-      <h2 id="questions-title">Questions people ask</h2>
+      <Title id="questions-title" text="Questions people ask" />
       <div>
         {questions.map(([question, answer]) => (
-          <details key={question}>
+          <details key={question} data-rise>
             <summary>{question}</summary>
             <p>{answer}</p>
           </details>
