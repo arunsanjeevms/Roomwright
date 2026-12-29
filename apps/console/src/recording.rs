@@ -437,7 +437,9 @@ impl App {
                     mailbox.post(move |app| match copies.len() == count {
                         true => app.copy(copies),
                         false => {
-                            let _ = copies.iter().map(|(_, to)| std::fs::remove_file(to)).count();
+                            for (_, to) in &copies {
+                                let _ = std::fs::remove_file(to);
+                            }
                             let text = format!("Nothing can be saved in {}.", folder.display());
                             app.window.set_problem(text.into());
                         }
