@@ -8,7 +8,8 @@ use windows::{
             HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_QUERY_VALUE, KEY_READ,
             KEY_SET_VALUE, REG_DWORD, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SZ,
             REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW,
-            RegEnumValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW, RegSetValueExW,
+            RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW,
+            RegSetValueExW,
         },
     },
     core::{PCWSTR, PWSTR},
@@ -222,6 +223,34 @@ impl Key {
             // SAFETY: the key is open, and `length` says how long the buffer is.
             let result: WIN32_ERROR = unsafe {
                 RegEnumValueW(
+                    self.0,
+                    names.len() as u32,
+                    Some(PWSTR(name.as_mut_ptr())),
+                    &mut length,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            };
+            if result == ERROR_NO_MORE_ITEMS {
+                return Ok(names);
+            }
+            result.ok().doing("reading the registry")?;
+            names.push(String::from_utf16_lossy(&name[..length as usize]));
+        }
+    }
+
+    /// The names of the keys inside this one.
+    pub fn keys(&self) -> Result<Vec<String>, WinError> {
+        let mut names = Vec::new();
+        // The longest name that a key can have, and its zero.
+        let mut name = [0; 256];
+        loop {
+            let mut length = name.len() as u32;
+            // SAFETY: the key is open, and `length` says how long the buffer is.
+            let result = unsafe {
+                RegEnumKeyExW(
                     self.0,
                     names.len() as u32,
                     Some(PWSTR(name.as_mut_ptr())),
