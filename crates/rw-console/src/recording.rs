@@ -228,13 +228,26 @@ struct Tapes {
     keys: u64,
 }
 
+#[derive(Default)]
+struct Keys {
+    /// Encrypts new recordings.
+    current: Option<RecordingKey>,
+    /// They only open recordings from before.
+    older: Vec<RecordingKey>,
+}
+
+impl Keys {
+    fn all(&self) -> Vec<RecordingKey> {
+        self.current.iter().chain(&self.older).cloned().collect()
+    }
+}
+
 /// Everything about recording that the whole console shares.
 pub(crate) struct Recordings {
     tapes: Mutex<Tapes>,
     index: RecordingIndex,
     under_way: UnderWay,
-    /// The one for new recordings comes first. The others open older ones.
-    keys: Mutex<Vec<RecordingKey>>,
+    keys: Mutex<Keys>,
     usual_folder: PathBuf,
     room: Room,
     zone: TimeZone,
@@ -317,7 +330,7 @@ impl Recordings {
             (length, folder_size(&entry.path))
         } else {
             let file = fs::File::options().read(true).write(true).open(&entry.path)?;
-            let keys = lock(&self.keys).clone();
+            let keys = lock(&self.keys).all();
             Film::open(FilmFile::open(file, &keys)?)?.finish()?
         };
         self.index.finish(id, length, bytes).map_err(forget)
@@ -495,7 +508,7 @@ impl Shared {
         settings: &RecordingSettings,
     ) -> io::Result<Recorder> {
         let recordings = &self.recordings;
-        let key = lock(&recordings.keys).first().cloned();
+        let key = lock(&recordings.keys).current.clone();
         // Pictures are ordinary files, which only a film can hide.
         let must_seal = settings.encrypt && settings.format != RecordingFormat::Pictures;
         let order = Order {
@@ -594,21 +607,37 @@ impl ConsoleHandle {
 
     /// The folder in which new recordings go.
     pub fn recording_folder(&self) -> PathBuf {
-        self.shared.recordings.folder(&self.shared.settings().recording)
+        self.folder_for(&self.shared.settings().recording)
     }
 
-    /// The keys that open recordings. The first one encrypts new ones, and what is being
-    /// recorded right now goes on in a new file.
-    pub fn set_recording_keys(&self, keys: Vec<RecordingKey>) {
-        *lock(&self.shared.recordings.keys) = keys;
+    /// The folder in which recordings would go with these settings.
+    pub fn folder_for(&self, settings: &RecordingSettings) -> PathBuf {
+        self.shared.recordings.folder(settings)
+    }
+
+    /// `current` encrypts new recordings, and what is being recorded right now goes on in
+    /// a new file. The older ones only open recordings from before.
+    pub fn set_recording_keys(&self, current: Option<RecordingKey>, older: Vec<RecordingKey>) {
+        *lock(&self.shared.recordings.keys) = Keys { current, older };
         lock(&self.shared.recordings.tapes).keys += 1;
         self.shared.tend_recordings();
         // Perhaps one was missing to finish an interrupted recording.
         self.shared.clean_recordings();
     }
 
+    /// Opens older recordings with this key too, until the console closes.
+    pub fn remember_recording_key(&self, key: RecordingKey) {
+        lock(&self.shared.recordings.keys).older.push(key);
+    }
+
+    /// All keys that open recordings.
     pub fn recording_keys(&self) -> Vec<RecordingKey> {
-        lock(&self.shared.recordings.keys).clone()
+        lock(&self.shared.recordings.keys).all()
+    }
+
+    /// Whether new recordings can be encrypted.
+    pub fn has_recording_key(&self) -> bool {
+        lock(&self.shared.recordings.keys).current.is_some()
     }
 
     /// Every recording that was made here, newest first.
