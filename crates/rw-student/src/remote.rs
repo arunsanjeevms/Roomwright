@@ -690,8 +690,12 @@ impl Board {
                 }
             }
             Some(FromAgent::Event { session, event }) => {
-                if event == StudentEvent::Share(ShareEvent::Closed) {
-                    self.forget_share(session);
+                if let StudentEvent::Share(ShareEvent::Closed(offer)) = event
+                    && let Some(known) = self.sessions.get_mut(&session)
+                {
+                    // The next agent must not open what the student has closed. A newer
+                    // offer may be on its way to them.
+                    known.share = known.share.take().filter(|share| share.offer != offer);
                 }
                 if let Some(known) = self.sessions.get_mut(&session) {
                     if let StudentEvent::Terminal(TerminalEvent::Ended(id)) = &event {
@@ -715,7 +719,7 @@ impl Board {
         }
     }
 
-    /// The next agent must not open what the student has closed.
+    /// The next agent must not open what this one couldn't.
     fn forget_share(&mut self, session: SessionId) {
         if let Some(known) = self.sessions.get_mut(&session) {
             known.share = None;
