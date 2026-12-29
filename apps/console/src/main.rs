@@ -13,7 +13,7 @@ use std::{
 use anyhow::{Context, bail};
 use jiff::tz::TimeZone;
 use roomwright_console::{
-    app::{App, Mailbox, OpenPractice, Surroundings},
+    app::{App, Mailbox, NewFile, OpenPractice, Surroundings},
     files::Wanted,
     own_screen::{self, RealScreen},
     pictures::Pictures,
@@ -220,11 +220,17 @@ fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
                 window.focus_window();
             });
         }),
-        ask_where: Box::new(|suggested_name, done| {
+        ask_where: Box::new(|what, suggested_name, done| {
+            let (title, kind, extension) = match what {
+                NewFile::Enrolment => {
+                    ("Save the enrolment file", "Roomwright enrolment file", "rwenrol")
+                }
+                NewFile::List => ("Save the list", "Text file", "txt"),
+            };
             let dialog = FileDialog {
                 pick: Pick::Save { suggested_name },
-                title: "Save the enrolment file".into(),
-                kind: Some(("Roomwright enrolment file".into(), "rwenrol".into())),
+                title: title.into(),
+                kind: Some((kind.into(), extension.into())),
             };
             dialog.show(move |chosen| {
                 done(chosen.unwrap_or_else(|error| {
@@ -238,8 +244,10 @@ fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
                 Wanted::Files => (Pick::Open, "Files to hand out"),
                 Wanted::Folders => (Pick::Folder, "Folders to hand out"),
                 Wanted::Place => (Pick::Folder, "Where to save collected files"),
+                Wanted::List => (Pick::Open, "A list with one entry on each line"),
             };
-            let dialog = FileDialog { pick, title: title.into(), kind: None };
+            let kind = (wanted == Wanted::List).then(|| ("Text file".into(), "txt".into()));
+            let dialog = FileDialog { pick, title: title.into(), kind };
             let chosen = |chosen: Result<Vec<PathBuf>, _>| {
                 done(chosen.unwrap_or_else(|error| {
                     tracing::error!(%error, "the file dialog failed");
@@ -248,7 +256,9 @@ fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
             };
             match wanted {
                 Wanted::Files | Wanted::Folders => dialog.show_several(chosen),
-                Wanted::Place => dialog.show(|one| chosen(one.map(Vec::from_iter))),
+                Wanted::Place | Wanted::List => {
+                    dialog.show(|one| chosen(one.map(Vec::from_iter)));
+                }
             }
         }),
         search_targets: Box::new(|| {
