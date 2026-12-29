@@ -8,18 +8,20 @@ use std::{
 };
 
 use rw_media::{CaptureError, Grab, ScreenSource};
+use rw_policy::apps::TrustedDirs;
 use rw_proto::{
     HardwareAddress, InputEvent, KeyStep, MediaPacket, MonitorChoice, MonitorInfo, PowerAction,
     Reply, RunCommand, RunningProgram, ScreenState, Shell, StudentStatus, TerminalSize,
 };
 use rw_student::{
-    AskAgain, CommandLine, Disk, Machine, News, Platform, Scene, ShellSetting, SimulatedShell,
+    AskAgain, CommandLine, Disk, InUse, Machine, MachineRules, News, OpenPage, OpenProgram,
+    Platform, Scene, ShellSetting, SimulatedShell,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::{
     files::OwnFiles,
-    screens::{Facts, Job, SIZE, Screens, Switched, lock},
+    screens::{self, Facts, Job, SIZE, Screens, Switched, lock},
     share::ClassShare,
 };
 
@@ -63,6 +65,12 @@ impl PracticePc {
 
     pub fn switched(&self, how: Switched) {
         self.send(Job::Switch(self.seat, how));
+    }
+
+    fn in_use(&self) -> screens::InUse {
+        let (reply, answer) = mpsc::sync_channel(1);
+        self.send(Job::InUse(self.seat, reply));
+        answer.recv_timeout(PATIENCE).unwrap_or_default()
     }
 }
 
@@ -179,6 +187,31 @@ impl Platform for PracticePc {
     }
 }
 
+impl InUse for PracticePc {
+    fn programs(&self) -> Vec<OpenProgram> {
+        self.in_use().programs
+    }
+
+    fn end(&self, process: u32, force: bool) -> Result<(), String> {
+        self.send(Job::End { seat: self.seat, process, force });
+        Ok(())
+    }
+
+    fn pages(&self) -> Vec<OpenPage> {
+        self.in_use().page.into_iter().collect()
+    }
+
+    fn leave(&self, page: &OpenPage, instead: Option<&str>) -> Result<(), String> {
+        let (page, instead) = (page.clone(), instead.map(str::to_owned));
+        self.send(Job::Leave { seat: self.seat, page, instead });
+        Ok(())
+    }
+
+    fn trusted(&self) -> TrustedDirs {
+        TrustedDirs::new(r"C:\Windows", r"C:\Program Files\Roomwright").expect("both are folders")
+    }
+}
+
 impl Machine for PracticePc {
     fn can(&self, _action: PowerAction) -> Result<(), String> {
         Ok(())
@@ -191,6 +224,13 @@ impl Machine for PracticePc {
     fn cards(&self) -> Vec<HardwareAddress> {
         // The first bits say that no manufacturer has given this number away.
         vec![HardwareAddress([0x02, 0, 0, 0, 0, self.seat as u8 + 1])]
+    }
+
+    /// Nothing about Windows changes. All that shows on a made-up PC is that its
+    /// browser can't reach anything.
+    fn enforce(&self, rules: &MachineRules) -> Vec<String> {
+        self.send(Job::Offline(self.seat, rules.block_internet));
+        Vec::new()
     }
 }
 
