@@ -4710,6 +4710,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rw-report"
+version = "0.2.0"
+dependencies = [
+ "crc32fast",
+ "jiff",
+ "miniz_oxide 0.9.1",
+ "rw-proto",
+]
+
+[[package]]
 name = "rw-store"
 version = "0.2.0"
 dependencies = [
