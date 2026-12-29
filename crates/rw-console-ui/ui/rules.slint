@@ -7,6 +7,7 @@ import {
     Words, Fine, Glyph, Rule, PushButton, IconButton, Tone, TextField, TextArea, CheckRow, Segmented,
     Select, SliderBar, Field, Notice, Sheet, FocusRing
 } from "@rw/controls.slint";
+import { TimeRow, TimesList } from "times.slint";
 
 // One set of rules in the list.
 export struct RulesRow {
@@ -56,14 +57,6 @@ export struct RulesForm {
     administrators: bool,
 
     timed: bool,
-}
-
-// A time of the week, over and over.
-export struct TimeRow {
-    // Monday to Sunday.
-    days: [bool],
-    from: string,
-    to: string,
 }
 
 component RulesLine {
@@ -571,41 +564,6 @@ component TimeTab inherits VerticalLayout {
     }
 }
 
-component DayButton {
-    in property <string> text;
-    in property <string> label;
-    in property <bool> on;
-    callback clicked;
-    width: 36px;
-    height: 34px;
-    accessible-role: checkbox;
-    accessible-checkable: true;
-    accessible-checked: root.on;
-    accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
-
-    Rectangle {
-        border-radius: Theme.corner;
-        border-width: root.on ? 0px : 1px;
-        border-color: Theme.edge;
-        background: root.on ? Theme.blue : area.has-hover ? Theme.sunken : Theme.panel;
-        Words { text: root.text; color: root.on ? Theme.on-marker : Theme.ink; font-weight: root.on ? 600 : 500; }
-    }
-
-    if keys.has-focus: FocusRing { }
-
-    keys := FocusScope {
-        key-pressed(event) => {
-            if (event.text == " " || event.text == Key.Return) {
-                root.clicked();
-                return accept;
-            }
-            return reject;
-        }
-        area := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    }
-}
-
 component WhenTab inherits VerticalLayout {
     in-out property <RulesForm> form;
     in property <[TimeRow]> times;
@@ -615,11 +573,6 @@ component WhenTab inherits VerticalLayout {
     callback take-out(index: int);
     spacing: 12px;
     alignment: start;
-
-    property <[string]> short: [@tr("Mo"), @tr("Tu"), @tr("We"), @tr("Th"), @tr("Fr"), @tr("Sa"), @tr("Su")];
-    property <[string]> long: [
-        @tr("Monday"), @tr("Tuesday"), @tr("Wednesday"), @tr("Thursday"), @tr("Friday"), @tr("Saturday"), @tr("Sunday")
-    ];
 
     HorizontalLayout {
         alignment: start;
@@ -637,57 +590,11 @@ component WhenTab inherits VerticalLayout {
         wrap: word-wrap;
     }
 
-    if root.form.timed: VerticalLayout {
-        spacing: 10px;
-
-        for time[index] in root.times: HorizontalLayout {
-            spacing: 4px;
-            cross-axis-alignment: center;
-
-            for on[day] in time.days: DayButton {
-                text: root.short[day];
-                label: root.long[day] + ", " + @tr("time {}", index + 1);
-                on: on;
-                clicked => { on = !on; }
-            }
-
-            Rectangle { width: 10px; }
-            TextField {
-                width: 72px;
-                label: @tr("From, time {}", index + 1);
-                placeholder: "08:00";
-                text: time.from;
-                edited(text) => { time.from = text; }
-            }
-            Words { text: @tr("to"); }
-            TextField {
-                width: 72px;
-                label: @tr("To, time {}", index + 1);
-                placeholder: "13:00";
-                text: time.to;
-                edited(text) => { time.to = text; }
-            }
-
-            Rectangle { horizontal-stretch: 1; }
-
-            if root.times.length > 1: IconButton {
-                icon: Icons.close;
-                tint: Theme.soft;
-                label: @tr("Take time {} out", index + 1);
-                // The button goes away, and mustn't take the keyboard with it.
-                clicked => { another.focus(); root.take-out(index); }
-            }
-        }
-
-        HorizontalLayout {
-            alignment: start;
-            another := PushButton { text: @tr("Another time"); icon: Icons.plus; clicked => { root.add(); } }
-        }
-
-        Fine {
-            text: @tr("The clock of your school counts ({}), whatever a student's PC shows. A time may go past midnight.", root.zone);
-            wrap: word-wrap;
-        }
+    if root.form.timed: TimesList {
+        times: root.times;
+        zone: root.zone;
+        add => { root.add(); }
+        take-out(index) => { root.take-out(index); }
     }
 }
 
