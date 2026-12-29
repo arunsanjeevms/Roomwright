@@ -3,7 +3,6 @@
 use std::path::{Path, PathBuf};
 
 use rw_console::{RecordWhen, RecordWhom, RecordingFormat, RecordingSettings, RecordingSize};
-use rw_policy::schedule::WeeklySchedule;
 use rw_proto::PublicKey;
 use rw_record::SHORTEST_PASSWORD;
 
@@ -104,7 +103,7 @@ impl Draft {
                 times::schedule(&self.times).map_err(|text| Problem { tab: Tab::When, text })?
             }
             // They wait for the day when they're wanted again, if they make sense.
-            _ => times::schedule(&self.times).unwrap_or(WeeklySchedule::default()),
+            _ => times::schedule(&self.times).unwrap_or_default(),
         };
         let split_megabytes = match form.split {
             false => None,
@@ -233,9 +232,9 @@ mod tests {
 
     #[test]
     fn settings_survive_the_dialog() {
-        let mut usual = RecordingSettings::default();
         // The dialog always has a time to begin with.
-        usual.times = times::schedule(&[TypedTime::default()]).unwrap();
+        let times = times::schedule(&[TypedTime::default()]).unwrap();
+        let usual = RecordingSettings { times, ..RecordingSettings::default() };
         assert_eq!(Draft::of(&usual, &EVERYONE).read(&EVERYONE), Ok(usual.clone()));
         let group = RecordWhom::Group(vec!["Year 8".into()]);
         let people = [RecordWhom::Everyone, group.clone()];
