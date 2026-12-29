@@ -30,6 +30,8 @@ mod rules_words;
 mod run;
 mod share;
 pub mod sign_in;
+mod system;
+mod system_words;
 mod talk;
 pub mod teachers;
 mod terminal;

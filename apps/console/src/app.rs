@@ -43,6 +43,7 @@ use crate::{
     roster::Plan,
     rules::RulesWork,
     share::OnShow,
+    system::SystemWork,
     talk::Talk,
     teachers::{SignedIn, TeacherWork},
     terminal::CommandLines,
@@ -243,6 +244,7 @@ pub struct App {
     /// What the list with names on show would change.
     pub(crate) names: RefCell<Plan>,
     pub(crate) equipment: EquipmentWork,
+    pub(crate) system: SystemWork,
     pub(crate) teachers: TeacherWork,
 
     view_timer: Timer,
@@ -275,6 +277,7 @@ impl App {
             look: RefCell::default(),
             names: RefCell::default(),
             equipment: EquipmentWork::default(),
+            system: SystemWork::default(),
             teachers: TeacherWork::default(),
             pictures,
             around,
@@ -347,6 +350,7 @@ impl App {
         self.connect_reports();
         self.connect_roster();
         self.connect_equipment();
+        self.connect_system();
         self.connect_teachers();
         self.connect_command_lines();
         {
@@ -950,6 +954,7 @@ impl App {
                 self.recording_sheet_opening(kind);
             }
             SheetKind::Equipment => self.equipment_sheet_opening(),
+            SheetKind::System => self.system_sheet_opening(),
             SheetKind::Teachers => self.teachers_sheet_opening(),
             SheetKind::Regroup
             | SheetKind::EditRules
@@ -1458,6 +1463,7 @@ fn action_in_words(name: &str) -> &str {
         "equipment.add" => "Added to its equipment",
         "equipment.remove" => "Took off its equipment",
         "equipment.as-it-is" => "Accepted its equipment as it is",
+        "system.report" => "Looked up what the PC has",
         other => other,
     }
 }
