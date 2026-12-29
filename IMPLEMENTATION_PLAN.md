@@ -50,16 +50,16 @@ small replacement that writes the import libraries itself.
 
 | # | Build | Done when | State |
 |---|---|---|---|
-| 0 | Repository, documents, technical checks | Each check has a recorded result | In progress |
+| 0 | Repository, documents, technical checks | Each check has a recorded result | Two checks need the second PC |
 | 1 | Protocol, rules engine, storage, enrolment, encrypted links | 30 student processes connect here, an unenrolled console is refused, dropped links recover | Done: `cargo xtask e2e --students 30` |
-| 2 | Capture, live seating plan, groups, filters, student notices | A 30-student wall runs within the performance targets | In progress |
-| 3 | Full view, remote control, input lock, eyes up, clipboard, messages, questions | Works on the second PC, including automatic unlock | |
-| 4 | Screen sharing; sending, collecting and deleting files | One share reaches many students; a broken transfer resumes | |
-| 5 | App and website rules, device limits, power, time limits, presets, schedules | Rules hold with the console closed and are gone after uninstall | |
+| 2 | Capture, live seating plan, groups, filters, student notices | A 30-student wall runs within the performance targets | Done with made-up students: [TEST_REPORT.md](TEST_REPORT.md) |
+| 3 | Full view, remote control, input lock, eyes up, clipboard, messages, questions | Works on the second PC, including automatic unlock | Built and tested with made-up students. The second PC is missing |
+| 4 | Screen sharing; sending, collecting and deleting files | One share reaches many students; a broken transfer resumes | Done with made-up students |
+| 5 | App and website rules, device limits, power, time limits, presets, schedules | Rules hold with the console closed and are gone after uninstall | Built and tested with made-up students. The uninstaller comes with milestone 9 |
 | 6 | Recording, reports, exports | A scheduled recording plays back; exports match the data | |
-| 7 | Several teachers, roles, roster import and export, system report, remote command line, Remote Desktop servers | One teacher holds control at a time; roles are enforced on the student PC | |
+| 7 | Several teachers, roles, roster import and export, system report, remote command line, Remote Desktop servers | One teacher holds control at a time; roles are enforced on the student PC | Roles and the command line are done |
 | 8 | Voice, student-started cameras, cloud storage, shared database, event feed | Each works end to end with a test service | |
-| 9 | Installer, illustrated guide, long runs, DPI checks, performance, final documents | Install, upgrade and uninstall pass on the second PC; the guide covers every built feature | |
+| 9 | Installer, illustrated guide, long runs, DPI checks, performance, final documents | Install, upgrade and uninstall pass on the second PC; the guide covers every built feature | The installer has the teacher console so far |
 
 ## Releasing
 
