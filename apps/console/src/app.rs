@@ -37,6 +37,7 @@ use crate::{
     pictures::{CLOSE_UP, Pictures, Signals, WALL},
     programs::ProgramList,
     room::{Area, Filter, Metrics, Room, parse_group},
+    rules::RulesWork,
     share::OnShow,
     talk::Talk,
     terminal::CommandLines,
@@ -122,9 +123,17 @@ impl Mailbox {
     }
 }
 
-/// Asks the person where to save a file. Calls back from any thread, with
-/// `None` if they changed their mind.
-pub type AskWhere = Box<dyn Fn(String, Box<dyn FnOnce(Option<PathBuf>) + Send>)>;
+/// Asks the person where to save a file, and suggests a name for it. Calls back from
+/// any thread, with `None` if they changed their mind.
+pub type AskWhere = Box<dyn Fn(NewFile, String, Box<dyn FnOnce(Option<PathBuf>) + Send>)>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewFile {
+    /// Adds student PCs to this console.
+    Enrolment,
+    /// Text with programs or websites.
+    List,
+}
 
 /// Puts a window that is about to open where all of it can be seen: where it was
 /// before, or else in the middle of the screen in this logical size.
@@ -183,7 +192,7 @@ pub struct App {
     look: RefCell<Option<Look>>,
     pictures: Pictures,
     pub(crate) around: Surroundings,
-    runtime: Handle,
+    pub(crate) runtime: Handle,
 
     images: RefCell<HashMap<PublicKey, Image>>,
     /// The board pictures asked for right now.
@@ -204,6 +213,7 @@ pub struct App {
     /// What runs on the PCs that the dialog about programs is about.
     pub(crate) programs: RefCell<ProgramList>,
     pub(crate) files: FileWork,
+    pub(crate) rules: RulesWork,
     pub(crate) command_lines: CommandLines,
     /// Which PCs didn't do something a moment ago, and why.
     failures: RefCell<Vec<(PublicKey, String)>>,
@@ -253,6 +263,7 @@ impl App {
             on_show: OnShow::default(),
             programs: RefCell::default(),
             files: FileWork::default(),
+            rules: RulesWork::default(),
             command_lines: CommandLines::default(),
             failures: RefCell::default(),
             view_timer: Timer::default(),
@@ -299,6 +310,7 @@ impl App {
         self.connect_share();
         self.connect_run();
         self.connect_files();
+        self.connect_rules();
         self.connect_command_lines();
         {
             let mut room = self.room.borrow_mut();
@@ -456,7 +468,7 @@ impl App {
         let picture = |key: &PublicKey| images.get(key).cloned().unwrap_or_default();
         show(&self.desks, room.views(now, zone, picture));
         show(&self.needs, room.needs(now, zone));
-        self.show_audience(&room);
+        self.show_audience(&room, now);
         self.show_share(&room);
         self.show_leaving(&room, now);
 
@@ -464,7 +476,7 @@ impl App {
         window.set_can_command(self.may_command().is_some());
         let connected = format!("{} of {} connected", room.online_count(), room.count());
         window.set_known_pcs(room.count() as i32);
-        window.set_selection(room.selection(now));
+        window.set_selection(room.selection(now, zone));
         let (width, height) = room.plan_size();
         window.set_plan_width(width);
         window.set_plan_height(height);
@@ -631,6 +643,8 @@ impl App {
                 if !online {
                     self.images.borrow_mut().remove(pc);
                 }
+                // It may have heard by now what was kept for it.
+                self.sync_orders();
                 self.change_room(|room| room.apply(event, Timestamp::now()));
                 self.with_look(|look| look.link_changed(self, *pc, *state));
                 self.command_link_changed(*pc, *state);
@@ -638,7 +652,10 @@ impl App {
             }
             ConsoleEvent::Closed { .. } | ConsoleEvent::Answered { .. } => self.talk_event(event),
             ConsoleEvent::Failed { pc, reason, .. } => self.note_failure(*pc, reason),
-            ConsoleEvent::Status { .. } | ConsoleEvent::Hand { .. } => {
+            ConsoleEvent::Status { .. }
+            | ConsoleEvent::Hand { .. }
+            | ConsoleEvent::Rules { .. }
+            | ConsoleEvent::Blocked { .. } => {
                 self.change_room(|room| room.apply(event, Timestamp::now()));
             }
             ConsoleEvent::Power { pc, state } => {
@@ -715,12 +732,13 @@ impl App {
 
     /// Once a second.
     fn tick(&self) {
-        let now = Timestamp::now().to_zoned_datetime(self.around.zone.clone());
-        let clock: SharedString = now.strftime("%H:%M").to_string().into();
+        let now = Timestamp::now();
+        let at = now.to_zoned_datetime(self.around.zone.clone());
+        let clock: SharedString = at.strftime("%H:%M").to_string().into();
         let is_next_minute = self.window.get_clock() != clock;
         self.window.set_clock(clock);
         // "Hand up for 3 minutes" follows the clock, and countdowns every second.
-        if is_next_minute || self.room.borrow().is_counting() {
+        if is_next_minute || self.room.borrow().is_counting(now) {
             self.redraw();
         }
         let seconds = self.console.settings().view.picture_seconds;
@@ -881,7 +899,9 @@ impl App {
                 self.run_sheet_opening(kind);
             }
             SheetKind::HandOut | SheetKind::Collect => self.files_sheet_opening(kind),
+            SheetKind::Rules | SheetKind::MoreTime => self.rules_sheet_opening(kind),
             SheetKind::Regroup
+            | SheetKind::EditRules
             | SheetKind::Transfer
             | SheetKind::StillGoing
             | SheetKind::About
@@ -1016,7 +1036,8 @@ impl App {
                 mailbox.post(move |app| app.write_file(&path, role, hours));
             }
         };
-        (self.around.ask_where)(format!("{}.rwenrol", file_name(stem)), Box::new(done));
+        let name = format!("{}.rwenrol", file_name(stem));
+        (self.around.ask_where)(NewFile::Enrolment, name, Box::new(done));
     }
 
     fn write_file(&self, path: &Path, role: Role, hours: i32) {
@@ -1356,6 +1377,12 @@ fn action_in_words(name: &str) -> &str {
         "files.delete" => "Deleted files",
         "terminal.open" => "Opened a command line",
         "terminal.close" => "Closed the command line",
+        "rules.use" => "Set rules",
+        "rules.update" => "Changed the rules",
+        "rules.take-away" => "Ended the rules",
+        "rules.pause" => "Paused the rules",
+        "rules.resume" => "Let the rules apply again",
+        "rules.more-time" => "Gave more time",
         other => other,
     }
 }
