@@ -302,6 +302,12 @@ fn closing_asks_first_while_files_are_on_their_way() {
     assert!(what.starts_with("Handing out Film.mp4. LAB-01: "), "{what}");
     teacher.click("Keep it open");
     assert_eq!(teacher.sheet(), SheetKind::None);
+    // Signing out closes the console as well. Whoever stays doesn't sign out later.
+    teacher.app.window().invoke_sign_out();
+    assert!(teacher.app.signs_out());
+    assert_eq!(teacher.sheet(), SheetKind::StillGoing);
+    teacher.click("Keep it open");
+    assert!(!teacher.app.signs_out() && teacher.sheet() == SheetKind::None);
 
     teacher.click("Handing out Film.mp4");
     teacher.click("Stop all");
