@@ -131,7 +131,7 @@ export const explained: Record<string, string> = {
   "MAN-05": "Colleagues can look after the same room. Only one has the mouse at a time.",
   "MAN-06": "The student PC checks them, so a changed console can’t do more than it may.",
   "MAN-07": "Teachers who share a PC sign in by name and find their own seating plan, rules, reports and settings. A password keeps others out.",
-  "MAN-08": "What is in the PC and on it, without any passwords.",
+  "MAN-08": "Which drive is nearly full, and which PC lacks a program. Side by side for the whole class, and never with a password.",
   "MAN-09": "Command Prompt or PowerShell on a student’s PC, for administrators only. It is logged, and the student sees it.",
   "MAN-10": "Who did what, when, and whether it worked.",
   "MAN-11": "Every student on the server gets a desk of their own.",
