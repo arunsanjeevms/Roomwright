@@ -23,10 +23,15 @@ mod run;
 mod share;
 #[path = "interface/teacher.rs"]
 mod teacher;
+#[path = "interface/teachers.rs"]
+mod teachers;
 #[path = "interface/terminal.rs"]
 mod terminal;
 
-use std::time::{Duration, Instant};
+use std::{
+    cell::Cell,
+    time::{Duration, Instant},
+};
 
 use i_slint_backend_testing::ElementHandle;
 use jiff::Timestamp;
@@ -374,10 +379,21 @@ fn a_message_can_stay_until_it_is_taken_away() {
     for student in &students {
         student.pc.forget_shown();
     }
-    teacher.handle().reconnect();
     let was_free = |student: &Student| student.pc.has_shown(|scene| scene.locked_by.is_none());
-    teacher.until("the keyboards work meanwhile", || students.iter().all(was_free));
+    // Now and then the next connection is there before the old one has ended.
+    let next = Cell::new(Instant::now());
+    teacher.until("the keyboards work meanwhile", || {
+        if Instant::now() >= next.get() {
+            teacher.handle().reconnect();
+            next.set(next.get() + Duration::from_secs(1));
+        }
+        students.iter().all(was_free)
+    });
     teacher.until("both are held again", || held() == 2);
+    // As long as they count as gone, they are listed above the message.
+    teacher.until("the console knows it", || {
+        teacher.desks().iter().all(|desk| desk.state != DeskState::Offline)
+    });
 
     teacher.click("Test in progress");
     teacher.click("Take it away");
