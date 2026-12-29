@@ -9,13 +9,16 @@ use std::{
 };
 
 use jiff::{Timestamp, tz::TimeZone};
-use rw_console::{ConsoleEvent, ConsoleSettings, KnownPc, LinkState, Place};
+use rw_console::{
+    ConsoleEvent, ConsoleSettings, KnownPc, LinkState, Place, RulesOrder, RulesSettings,
+};
 use rw_proto::{PowerAction, PublicKey, ScreenState, StudentStatus};
 use slint::{Image, ModelRc, VecModel};
 
 use crate::{
     leaving::{self, Away, PcPower},
-    ui::{DeskState, DeskView, Direction, FactView, NeedView, SelectionView},
+    rules_words::{DeskRules, Standing, Waiting},
+    ui::{DeskState, DeskView, Direction, FactView, NeedKind, NeedView, SelectionView},
 };
 
 /// Someone who hasn't touched their PC for this long is worth a mention.
@@ -102,6 +105,7 @@ struct Desk {
     hand: Option<Timestamp>,
     has_picture: bool,
     power: PcPower,
+    rules: DeskRules,
     /// How far files are on their way to or from it, if any are.
     moving: Option<f32>,
 }
@@ -132,8 +136,17 @@ impl Desk {
         self.link == LinkState::Offline && !self.pc.cards.is_empty()
     }
 
+    fn standing(&self, now: Timestamp) -> Option<Standing> {
+        self.rules.standing(self.link == LinkState::Online, now)
+    }
+
     fn note(&self, now: Timestamp, zone: &TimeZone) -> String {
         if let Some(note) = self.power.note(now, zone) {
+            return note;
+        }
+        if self.link == LinkState::Online
+            && let Some(note) = self.rules.note(now)
+        {
             return note;
         }
         match (self.link, &self.status) {
@@ -191,12 +204,28 @@ impl Room {
                     hand: None,
                     has_picture: false,
                     power: PcPower::default(),
+                    rules: DeskRules::default(),
                     moving: None,
                 },
             };
             self.desks.push(desk);
         }
+        self.set_orders(&settings.rules);
         self.refilter();
+    }
+
+    /// Takes over what PCs that are away hear about rules when they're back.
+    pub fn set_orders(&mut self, rules: &RulesSettings) {
+        for desk in &mut self.desks {
+            let waiting = rules.waiting_for(&desk.pc.key).and_then(|order| match order {
+                RulesOrder::TakeAway => Some(Waiting::End),
+                RulesOrder::Use { set, until } => {
+                    let name = rules.set(*set)?.name.clone();
+                    Some(Waiting::Use { name, until: *until })
+                }
+            });
+            desk.rules.set_waiting(waiting);
+        }
     }
 
     /// Takes in how far files are on their way. Returns whether the board changed.
@@ -215,6 +244,8 @@ impl Room {
         let (ConsoleEvent::Link { pc, .. }
         | ConsoleEvent::Status { pc, .. }
         | ConsoleEvent::Hand { pc, .. }
+        | ConsoleEvent::Rules { pc, .. }
+        | ConsoleEvent::Blocked { pc, .. }
         | ConsoleEvent::Power { pc, .. }) = event
         else {
             return false;
@@ -235,11 +266,14 @@ impl Room {
                     desk.status = None;
                     desk.hand = None;
                     desk.has_picture = false;
+                    desk.rules.went_away();
                 }
                 desk.link = *state;
             }
             ConsoleEvent::Status { status, .. } => desk.status = Some(status.clone()),
             ConsoleEvent::Power { state, .. } => desk.power.heard(state, now),
+            ConsoleEvent::Rules { state, .. } => desk.rules.heard(state.clone()),
+            ConsoleEvent::Blocked { what, .. } => desk.rules.blocked(what.clone(), now),
             ConsoleEvent::Hand { raised, .. } => {
                 desk.hand = if *raised { desk.hand.or(Some(now)) } else { None };
             }
@@ -353,6 +387,24 @@ impl Room {
         self.shown().map(|desk| desk.pc.key).filter(is_meant).collect()
     }
 
+    /// Every PC on the board, also those that are away.
+    pub fn everyone_shown(&self) -> Vec<PublicKey> {
+        self.shown().map(|desk| desk.pc.key).collect()
+    }
+
+    /// The rules of each of these PCs, as they are or will be when it's back.
+    pub fn rules_of(&self, pcs: &[PublicKey], now: Timestamp) -> Vec<Option<Standing>> {
+        let desk = |pc: &PublicKey| self.desks.iter().find(|desk| desk.pc.key == *pc);
+        pcs.iter().map(|pc| desk(pc)?.standing(now)).collect()
+    }
+
+    /// How many minutes whoever is signed in there has left today. `None` if that isn't
+    /// limited, or if nobody knows.
+    pub fn minutes_left(&self, pc: &PublicKey) -> Option<u32> {
+        let desk = self.desks.iter().find(|desk| desk.pc.key == *pc)?;
+        desk.rules.minutes_left().filter(|_| desk.link == LinkState::Online)
+    }
+
     /// Who can be woken: those who are chosen and off, or all who are shown and off
     /// while nobody is chosen.
     pub fn sleepers(&self) -> Vec<PublicKey> {
@@ -378,8 +430,8 @@ impl Room {
     }
 
     /// Whether anything here changes with every second.
-    pub fn is_counting(&self) -> bool {
-        self.desks.iter().any(|desk| desk.power.is_counting())
+    pub fn is_counting(&self, now: Timestamp) -> bool {
+        self.desks.iter().any(|desk| desk.power.is_counting() || desk.rules.is_fresh(now))
     }
 
     /// Everyone else in the group on show. A student's screen is for the whole
@@ -714,6 +766,7 @@ impl Room {
                         None => Default::default(),
                     },
                     moving: desk.moving.unwrap_or(-1.0),
+                    ruled: desk.standing(now).is_some_and(|rules| rules.applies()),
                 }
             })
             .collect()
@@ -722,16 +775,28 @@ impl Room {
     /// Who needs the teacher, most urgent first. It covers every desk, also the
     /// ones a filter hides.
     pub fn needs(&self, now: Timestamp, zone: &TimeZone) -> Vec<NeedView> {
-        let view = |desk: &Desk, note: String, hand: bool| NeedView {
+        let view = |desk: &Desk, note: String, kind: NeedKind| NeedView {
             id: desk.id,
             title: desk.pc.label().into(),
             note: note.into(),
             state: desk.state(now, false),
-            hand,
+            kind,
         };
         let mut hands: Vec<(Timestamp, &Desk)> =
             self.desks.iter().filter_map(|desk| Some((desk.hand?, desk))).collect();
         hands.sort_by_key(|(since, _)| *since);
+        let online = || self.desks.iter().filter(|desk| desk.link == LinkState::Online);
+        let mut tries: Vec<(Timestamp, String, &Desk)> = online()
+            .filter_map(|desk| {
+                let (at, what) = desk.rules.try_of_late(now, zone)?;
+                Some((at, what, desk))
+            })
+            .collect();
+        tries.sort_by_key(|(at, ..)| std::cmp::Reverse(*at));
+        let problems = online().filter_map(|desk| {
+            let first = desk.rules.problems().first()?;
+            Some(view(desk, first.clone(), NeedKind::Problem))
+        });
         let mut lost: Vec<(Timestamp, &Desk)> = self
             .desks
             .iter()
@@ -748,20 +813,21 @@ impl Room {
             } else {
                 format!("Hand up for {}", minutes(waited))
             };
-            view(desk, note, true)
+            view(desk, note, NeedKind::Hand)
         });
-        let gone = lost
-            .into_iter()
-            .map(|(at, desk)| view(desk, format!("Lost connection at {}", clock(at, zone)), false));
+        let tried = tries.into_iter().map(|(_, what, desk)| view(desk, what, NeedKind::Blocked));
+        let gone = lost.into_iter().map(|(at, desk)| {
+            view(desk, format!("Lost connection at {}", clock(at, zone)), NeedKind::Desk)
+        });
         let outdated = self
             .desks
             .iter()
             .filter(|desk| desk.link == LinkState::Incompatible)
-            .map(|desk| view(desk, "Needs a Roomwright update".to_owned(), false));
-        raised.chain(gone).chain(outdated).collect()
+            .map(|desk| view(desk, "Needs a Roomwright update".to_owned(), NeedKind::Desk));
+        raised.chain(tried).chain(problems).chain(gone).chain(outdated).collect()
     }
 
-    pub fn selection(&self, now: Timestamp) -> SelectionView {
+    pub fn selection(&self, now: Timestamp, zone: &TimeZone) -> SelectionView {
         let chosen: Vec<&Desk> =
             self.shown().filter(|desk| self.chosen.contains(&desk.pc.key)).collect();
         let online = chosen.iter().filter(|desk| desk.link == LinkState::Online).count();
@@ -785,7 +851,7 @@ impl Room {
                     LinkState::Incompatible => "Needs a Roomwright update",
                 }
                 .into(),
-                facts: facts(about(desk)),
+                facts: facts(about(desk, now, zone)),
             },
             many => SelectionView {
                 count: many.len() as i32,
@@ -803,7 +869,7 @@ impl Room {
     }
 }
 
-fn about(desk: &Desk) -> Vec<FactView> {
+fn about(desk: &Desk, now: Timestamp, zone: &TimeZone) -> Vec<FactView> {
     let mut facts = Vec::new();
     let mut add = |label: &str, value: String| {
         if !value.is_empty() {
@@ -818,6 +884,11 @@ fn about(desk: &Desk) -> Vec<FactView> {
             add("Idle for", minutes(i64::from(status.idle_seconds)));
         }
         add("Helped by", status.controlled_by.clone().unwrap_or_default());
+    }
+    for (label, value) in desk.rules.facts(desk.link == LinkState::Online, now, zone) {
+        add(label, value);
+    }
+    if let Some(status) = &desk.status {
         let screens: Vec<String> =
             status.monitors.iter().map(|m| format!("{} × {}", m.width, m.height)).collect();
         add("Screens", screens.join(", "));
