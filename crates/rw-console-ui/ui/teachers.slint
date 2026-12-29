@@ -1,0 +1,455 @@
+// The teachers who share this PC: who is teaching, and the list of everyone.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Fine, Heading, Glyph, Rule, FocusRing, PushButton, Tone, TextField, CheckRow, Notice, Sheet
+} from "@rw/controls.slint";
+
+export struct TeacherRow {
+    name: string,
+    // Such as "You" or "Opens without a password".
+    note: string,
+    you: bool,
+    has-password: bool,
+    can-go: bool,
+}
+
+component TwoPasswords inherits HorizontalLayout {
+    in-out property <string> password;
+    in-out property <string> again;
+    in property <string> label;
+    in property <bool> optional;
+    callback accepted;
+    spacing: 8px;
+
+    TextField {
+        horizontal-stretch: 1;
+        preferred-width: 0px;
+        label: root.label;
+        secret: true;
+        placeholder: root.optional ? @tr("Password, if you want one") : @tr("New password, 8 characters or more");
+        text <=> root.password;
+        accepted => { root.accepted(); }
+    }
+
+    TextField {
+        horizontal-stretch: 1;
+        preferred-width: 0px;
+        label: @tr("The same password again");
+        secret: true;
+        enabled: root.password != "";
+        placeholder: @tr("The same again");
+        text <=> root.again;
+        accepted => { root.accepted(); }
+    }
+}
+
+component PasswordForm inherits Rectangle {
+    in property <TeacherRow> teacher;
+    in property <bool> busy;
+    callback save(old: string, new: string, again: string);
+    callback drop(old: string);
+    callback cancel;
+    property <string> old;
+    property <string> new;
+    property <string> again;
+    // Whoever holds the key may give a colleague a new password, but at your own a
+    // passer-by could sit down.
+    property <bool> asks-old: root.teacher.you && root.teacher.has-password;
+    border-radius: Theme.corner;
+    background: Theme.sunken;
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+
+        Words { text: root.teacher.you ? @tr("Your password") : @tr("A password for {}", root.teacher.name); font-weight: 600; overflow: elide; }
+
+        if root.asks-old: TextField {
+            label: @tr("The password you have now");
+            secret: true;
+            placeholder: @tr("The password you have now");
+            text <=> root.old;
+            init => { self.focus(); }
+        }
+
+        TwoPasswords {
+            label: @tr("New password");
+            password <=> root.new;
+            again <=> root.again;
+            accepted => { root.save(root.old, root.new, root.again); }
+        }
+
+        Fine {
+            wrap: word-wrap;
+            text: root.teacher.you ? @tr("It keeps others at this PC from opening Roomwright as you. Nobody can look it up. If you forget it, a colleague in this list can give you a new one. If there is no colleague, every student PC has to be enrolled again.")
+                : @tr("Tell them what it is. They can change it here when they are signed in.");
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            if root.teacher.has-password: PushButton {
+                text: @tr("Take the password off");
+                enabled: !root.busy;
+                clicked => { root.drop(root.old); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            PushButton { text: @tr("Cancel"); clicked => { root.cancel(); } }
+            PushButton {
+                text: root.busy ? @tr("One moment…") : @tr("Save password");
+                tone: Tone.primary;
+                enabled: !root.busy && root.new != "";
+                clicked => { root.save(root.old, root.new, root.again); }
+            }
+        }
+    }
+}
+
+export component TeachersSheet inherits Sheet {
+    in property <[TeacherRow]> rows;
+    // Whose password is being changed, and who is about to go. -1 for nobody.
+    in-out property <int> editing: -1;
+    in-out property <int> removing: -1;
+    in-out property <bool> adding;
+    // A password takes a moment on purpose.
+    in property <bool> busy;
+    in property <string> problem;
+    // Who has no password, if that defeats the others'.
+    in property <string> unlocked;
+    in property <bool> can-sign-out;
+    callback save-password(row: int, old: string, new: string, again: string);
+    callback drop-password(row: int, old: string);
+    callback remove(row: int);
+    callback add(name: string, password: string, again: string, with-plan: bool);
+    callback sign-out;
+    callback touched;
+    title: @tr("Teachers on this PC");
+    sheet-width: 620px;
+
+    property <string> name;
+    property <string> password;
+    property <string> again;
+    property <bool> with-plan: true;
+
+    changed adding => {
+        root.name = "";
+        root.password = "";
+        root.again = "";
+    }
+
+    Fine {
+        vertical-stretch: 0;
+        wrap: word-wrap;
+        text: @tr("Everyone here looks after the same student PCs, and has a seating plan, names, rules, reports and settings of their own. Students always see the name of whoever is signed in.");
+    }
+
+    ScrollView {
+        vertical-stretch: 1;
+        preferred-height: min(max(root.rows.length, 1), 6) * 56px + (root.editing < 0 ? 0px : root.rows[root.editing].you ? 256px : 176px) + (root.removing >= 0 ? 62px : 0px);
+        min-height: 112px;
+
+        VerticalLayout {
+            alignment: start;
+            padding-right: 12px;
+            spacing: 4px;
+
+            for teacher[index] in root.rows: VerticalLayout {
+                spacing: 6px;
+
+                Rectangle {
+                    height: 52px;
+                    border-radius: Theme.corner;
+                    background: teacher.you ? Theme.blue-wash : transparent;
+                    accessible-role: list-item;
+                    accessible-label: teacher.name;
+                    accessible-description: teacher.note;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 8px;
+                        spacing: 12px;
+                        cross-axis-alignment: center;
+
+                        Glyph { source: teacher.has-password ? Icons.protected : Icons.group; colorize: teacher.you ? Theme.blue : Theme.soft; }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Words { text: teacher.name; font-weight: 600; overflow: elide; }
+                            Fine { text: teacher.note; overflow: elide; }
+                        }
+                        PushButton {
+                            text: teacher.has-password ? @tr("New password…") : @tr("Set a password…");
+                            label: teacher.has-password ? @tr("New password for {}", teacher.name) : @tr("Set a password for {}", teacher.name);
+                            clicked => {
+                                root.touched();
+                                root.removing = -1;
+                                root.adding = false;
+                                root.editing = root.editing == index ? -1 : index;
+                            }
+                        }
+                        if teacher.can-go: PushButton {
+                            text: @tr("Remove…");
+                            label: @tr("Remove {}", teacher.name);
+                            clicked => {
+                                root.touched();
+                                root.editing = -1;
+                                root.adding = false;
+                                root.removing = root.removing == index ? -1 : index;
+                            }
+                        }
+                    }
+                }
+
+                if root.editing == index: PasswordForm {
+                    teacher: teacher;
+                    busy: root.busy;
+                    save(old, new, again) => { root.save-password(index, old, new, again); }
+                    drop(old) => { root.drop-password(index, old); }
+                    cancel => { root.touched(); done.focus(); root.editing = -1; }
+                }
+
+                if root.removing == index: Rectangle {
+                    border-radius: Theme.corner;
+                    background: Theme.orange-wash;
+
+                    HorizontalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+                        Glyph { source: Icons.warning; colorize: Theme.orange; }
+                        Words { horizontal-stretch: 1; wrap: word-wrap; text: @tr("This deletes {}'s seating plan, rules, reports, settings and action log on this PC.", teacher.name); }
+                        PushButton { text: @tr("Cancel"); clicked => { done.focus(); root.removing = -1; } }
+                        PushButton { text: @tr("Remove"); tone: Tone.danger; enabled: !root.busy; clicked => { done.focus(); root.remove(index); } }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.unlocked != "" && root.editing < 0 && !root.adding: Notice { text: root.unlocked; }
+
+    if root.adding: Rectangle {
+        vertical-stretch: 0;
+        border-radius: Theme.corner;
+        background: Theme.sunken;
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            TextField {
+                label: @tr("Name of the teacher");
+                placeholder: @tr("The name that students see, such as Mr Lind");
+                text <=> root.name;
+                init => { self.focus(); }
+            }
+            TwoPasswords {
+                label: @tr("Password for this teacher");
+                optional: true;
+                password <=> root.password;
+                again <=> root.again;
+                accepted => { root.add(root.name, root.password, root.again, root.with-plan); }
+            }
+            CheckRow {
+                text: @tr("Start with a copy of my seating plan");
+                note: @tr("With the names of the desks, the groups and the rules. Without it, they begin with a list of the PCs.");
+                checked <=> root.with-plan;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; }
+                PushButton { text: @tr("Cancel"); clicked => { root.touched(); done.focus(); root.adding = false; } }
+                PushButton {
+                    text: root.busy ? @tr("One moment…") : @tr("Add");
+                    label: @tr("Add this teacher");
+                    tone: Tone.primary;
+                    enabled: !root.busy && root.name != "";
+                    clicked => { root.add(root.name, root.password, root.again, root.with-plan); }
+                }
+            }
+        }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+        if !root.adding: PushButton {
+            text: @tr("Add a teacher…");
+            icon: Icons.plus;
+            clicked => { root.touched(); root.editing = -1; root.removing = -1; root.adding = true; }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.can-sign-out: PushButton { text: @tr("Sign out"); icon: Icons.sign-out; enabled: !root.busy; clicked => { root.sign-out(); } }
+        done := PushButton { text: @tr("Close"); clicked => { root.closed(); } }
+    }
+
+    init => { done.focus(); }
+}
+
+component NameTile inherits Rectangle {
+    in property <TeacherRow> teacher;
+    in property <bool> chosen;
+    callback clicked;
+    height: 52px;
+    border-radius: Theme.corner;
+    border-width: root.chosen ? 2px : 1px;
+    border-color: root.chosen ? Theme.blue : touch.has-hover ? Theme.edge : Theme.frame;
+    background: root.chosen ? Theme.blue-wash : Theme.panel;
+    accessible-role: radio-button;
+    accessible-label: root.teacher.name;
+    accessible-description: root.teacher.note;
+    accessible-checked: root.chosen;
+    accessible-checkable: true;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea { clicked => { root.clicked(); } }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        cross-axis-alignment: center;
+        Words { horizontal-stretch: 1; text: root.teacher.name; font-weight: root.chosen ? 600 : 400; overflow: elide; }
+        if root.teacher.has-password: Glyph { source: Icons.protected; colorize: root.chosen ? Theme.blue : Theme.soft; }
+    }
+}
+
+// Comes first if several teachers share this PC, or if there is a password.
+export component SignInWindow inherits Window {
+    in property <[TeacherRow]> teachers;
+    in-out property <int> chosen;
+    in-out property <string> password;
+    in property <bool> busy;
+    in property <string> problem;
+    callback sign-in;
+    // The words about a wrong password no longer apply.
+    callback touched;
+    // The window keeps its size, so it has room for a password from the beginning.
+    in property <bool> has-locks;
+    out property <length> usual-height: 132px + (root.alone ? 16px : min(root.teachers.length, 6) * 60px) + (root.has-locks ? 48px : 0px);
+    title: @tr("Roomwright");
+    icon: Icons.mark;
+    preferred-width: 420px;
+    min-width: 340px;
+    preferred-height: root.usual-height;
+    min-height: 180px;
+    background: Theme.board;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+
+    property <TeacherRow> teacher: root.teachers[root.chosen];
+    property <bool> asks: root.teacher.has-password;
+    property <bool> alone: root.teachers.length == 1;
+
+    function choose(row: int) {
+        if (row < 0 || row >= root.teachers.length || row == root.chosen) {
+            return;
+        }
+        root.password = "";
+        root.touched();
+        root.chosen = row;
+        root.take-keyboard();
+    }
+
+    // Goes up when the keyboard belongs into the field for the password.
+    property <int> calls;
+
+    // Whoever chooses a name or mistypes can go on typing.
+    public function take-keyboard() {
+        if (root.asks) {
+            root.calls += 1;
+        } else {
+            keys.focus();
+        }
+    }
+
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow) {
+                root.choose(root.chosen - 1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.choose(root.chosen + 1);
+                return accept;
+            }
+            if (event.text == Key.Return && !root.busy) {
+                root.sign-in();
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding: 24px;
+            spacing: 14px;
+
+            HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: 12px;
+                cross-axis-alignment: center;
+                Glyph { source: Icons.mark; size: 28px; colorize: Theme.blue; }
+                Heading { horizontal-stretch: 1; text: root.alone ? @tr("Hello, {}", root.teacher.name) : @tr("Who is teaching?"); overflow: elide; }
+            }
+
+            if root.alone: Rectangle { }
+
+            if !root.alone: ScrollView {
+                vertical-stretch: 1;
+                min-height: 60px;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    padding-right: root.teachers.length > 6 ? 12px : 0px;
+                    for teacher[index] in root.teachers: NameTile {
+                        teacher: teacher;
+                        chosen: index == root.chosen;
+                        clicked => { root.choose(index); root.take-keyboard(); }
+                    }
+                }
+            }
+
+            if root.asks: TextField {
+                vertical-stretch: 0;
+                label: @tr("Password");
+                secret: true;
+                icon: Icons.protected;
+                placeholder: root.alone ? @tr("Your password") : @tr("Password of {}", root.teacher.name);
+                wrong: root.problem != "";
+                text <=> root.password;
+                steps: true;
+                stepped(by) => { root.choose(root.chosen + by); }
+                edited => { root.touched(); }
+                accepted => { if (!root.busy) { root.sign-in(); } }
+                property <int> calls: root.calls;
+                changed calls => { self.focus(); }
+                init => { self.focus(); }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: 8px;
+                cross-axis-alignment: center;
+                // Beside the button, so that the names stay where they are.
+                if root.problem != "": Glyph { source: Icons.warning; colorize: Theme.red; }
+                Words {
+                    horizontal-stretch: 1;
+                    text: root.problem;
+                    color: Theme.red;
+                    wrap: word-wrap;
+                }
+                PushButton {
+                    text: root.busy ? @tr("One moment…") : @tr("Open");
+                    tone: Tone.primary;
+                    enabled: !root.busy && (!root.asks || root.password != "");
+                    clicked => { root.sign-in(); }
+                }
+            }
+        }
+    }
+}
