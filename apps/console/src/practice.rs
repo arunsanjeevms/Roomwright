@@ -18,7 +18,7 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use jiff::{Timestamp, tz::TimeZone};
-use rw_console::{ConsoleHandle, Place, RulesSettings};
+use rw_console::{AddError, ConsoleHandle, Place, RulesSettings};
 use rw_link::Identity;
 use rw_policy::{
     apps::{AppPattern, ListMode},
@@ -69,6 +69,7 @@ const CLASS: [(&str, Program, usize, f32); 24] = [
     ("Zoe Papadakis", Program::Draw, 0, 0.6),
 ];
 const COLUMNS: usize = 6;
+const TRIES: u32 = 4;
 /// Who does something by themselves, by their place in the list.
 const IDLE: usize = 11;
 const CURIOUS: usize = 15;
@@ -143,8 +144,7 @@ impl PracticeClass {
                 };
                 let node = here.block_on(async {
                     let node = pc.switch_on().await?;
-                    let added = console.add_by_address(node.address().to_string()).await;
-                    added.context("connecting a made-up student")?;
+                    connect(&console, node.address()).await.context("connecting a student")?;
                     anyhow::Ok(node)
                 })?;
                 anyhow::Ok((pc, node, wishes))
@@ -233,6 +233,20 @@ fn suit_the_class(rules: &mut RulesSettings) {
 fn seat(index: usize) -> Place {
     let column = index % COLUMNS;
     Place { x: column as f32 + (column / 2) as f32 * 0.35, y: (index / COLUMNS) as f32 }
+}
+
+/// Everybody comes at once, which a slow or busy PC may take too long for. Whoever
+/// is late gets another try.
+async fn connect(console: &ConsoleHandle, address: SocketAddr) -> Result<(), AddError> {
+    for _ in 1..TRIES {
+        match console.add_by_address(address.to_string()).await {
+            Err(AddError::Unreachable(error)) => {
+                tracing::warn!(%error, "a made-up student couldn't connect");
+            }
+            result => return result,
+        }
+    }
+    console.add_by_address(address.to_string()).await
 }
 
 #[cfg(test)]
