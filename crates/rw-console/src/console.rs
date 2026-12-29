@@ -34,6 +34,7 @@ use crate::{
     recording::{Recordings, Room},
     session::{self, Session},
     share::Show,
+    usage::UsageDesk,
     wake,
 };
 
@@ -166,6 +167,8 @@ pub enum ConsoleEvent {
     /// A recording began or ended, or something keeps it from being written.
     /// [`ConsoleHandle::recording_now`] says how things stand.
     RecordingChanged,
+    /// New notes about how PCs are used have arrived, or a PC notes something else now.
+    UsageChanged,
     /// A PC tried to connect but isn't enrolled with this console.
     Refused {
         name: String,
@@ -239,6 +242,7 @@ pub(crate) struct Shared {
     next_share: AtomicU32,
     pub(crate) moves: Moves,
     pub(crate) recordings: Recordings,
+    pub(crate) usage: UsageDesk,
     dialling: Mutex<HashMap<PublicKey, AbortHandle>>,
     listening: Mutex<Option<(SocketAddr, AbortHandle)>>,
     /// Set before the lists above are emptied, and checked while they are locked.
@@ -541,6 +545,10 @@ impl Shared {
                     place: None,
                     cards: cards.to_vec(),
                 });
+                // It has yet to hear what everybody notes.
+                if settings.reports.notes.is_some() {
+                    settings.reports.waiting.push(key);
+                }
                 true
             }
         })?;
@@ -617,6 +625,7 @@ impl Console {
         let log = ActionWriter::open(config.folder.join("actions.redb"))?;
         let index = config.folder.join("recordings.redb");
         let recordings = Recordings::open(index, config.recordings, config.room, config.zone)?;
+        let usage = UsageDesk::open(&config.folder.join("history.redb"))?;
 
         let wanted = config
             .listen
@@ -641,6 +650,7 @@ impl Console {
             next_share: AtomicU32::new(FIRST_SHARE),
             moves: Moves::new(speed_limit),
             recordings,
+            usage,
             dialling: Mutex::default(),
             listening: Mutex::default(),
             closing: AtomicBool::new(false),
@@ -651,6 +661,7 @@ impl Console {
             shared.keep_dialling(key);
         }
         shared.keep_recording();
+        shared.keep_usage();
         let console = Self { shared };
         if let Err(error) = console.handle().listen_on(wanted) {
             tracing::error!(%error, "PCs can't connect to this console");
@@ -841,12 +852,15 @@ impl ConsoleHandle {
         lock(&self.shared.in_place).remove(pc);
         self.shared.moves.forget(pc);
         self.shared.recordings.forget(pc);
+        self.shared.usage.forget(pc);
         if let Some(show) = &*lock(&self.shared.share) {
             show.audience.remove(pc);
         }
         self.shared.change(|settings| {
             settings.pcs.retain(|known| known.key != *pc);
             settings.rules.waiting.retain(|waiting| waiting.pc != *pc);
+            settings.reports.waiting.retain(|waiting| waiting != pc);
+            settings.reports.to_forget.retain(|waiting| waiting != pc);
         })?;
         self.shared.emit(ConsoleEvent::PcChanged(*pc));
         Ok(())

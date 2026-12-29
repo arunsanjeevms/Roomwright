@@ -14,6 +14,7 @@ mod rules;
 mod session;
 mod settings;
 mod share;
+mod usage;
 mod wake;
 
 pub use console::{
@@ -30,9 +31,10 @@ pub use recording::{
 };
 pub use recording_copy::save_as_mp4;
 pub use rules::{Delivery, RulesOrder, RulesSettings, WaitingOrder};
-pub use rw_store::{ActionRecord, LoggedAction, Outcome, RecordingEntry};
+pub use rw_store::{ActionRecord, CollectedNote, LoggedAction, Outcome, RecordingEntry};
 pub use settings::{
     Colours, ConsoleSettings, Enrolment, FileSettings, KeySequence, KnownPc, LessonSettings,
     OpenedThing, Place, RunSettings, SavedQuestion, ViewSettings, WindowPlace,
 };
 pub use share::{OpenScreen, Seat, ShareLook, ShareSource, Sharing};
+pub use usage::ReportSettings;

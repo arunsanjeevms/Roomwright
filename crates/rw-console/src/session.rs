@@ -13,9 +13,9 @@ use std::{
 use jiff::Timestamp;
 use rw_link::{CloseReason, LinkOptions, LinkSender, Secured};
 use rw_proto::{
-    Capabilities, Command, Hello, InputEvent, LogFilter, Refusal, Reply, RequestId, Role, Rules,
-    ScreenState, SealedCommand, StudentEvent, ToConsole, ToStudent, agree_version, decode, encode,
-    frame::Channel,
+    Capabilities, Command, Hello, InputEvent, LogFilter, Logged, Refusal, Reply, RequestId, Role,
+    Rules, ScreenState, SealedCommand, StudentEvent, ToConsole, ToStudent, agree_version, decode,
+    encode, frame::Channel,
 };
 use rw_store::{ActionRecord, Outcome};
 use tokio::{
@@ -69,7 +69,7 @@ pub(crate) struct Session {
 pub(crate) struct Submitted {
     action: &'static str,
     detail: String,
-    logged: bool,
+    logged: Logged,
     id: RequestId,
     limit: Duration,
     answer: Result<oneshot::Receiver<Result<Reply, Refusal>>, RequestError>,
@@ -153,7 +153,7 @@ impl Session {
     /// calls, so "stop" can never overtake "start".
     pub(crate) fn submit(&self, command: &Command) -> Submitted {
         let mut filter = self.filter.lock().unwrap_or_else(PoisonError::into_inner);
-        let logged = filter.wants(command, Instant::now());
+        let logged = filter.sort(command, Instant::now());
         drop(filter);
         let id = RequestId(self.next_request.fetch_add(1, Ordering::Relaxed));
         let answer = self.dispatch(id, command);
@@ -206,7 +206,12 @@ impl Session {
             Ok(answer) => self.wait(id, limit, answer).await,
             Err(error) => Err(error),
         };
-        if logged {
+        let answered = match &result {
+            Ok(reply) => Some(Ok(reply)),
+            Err(RequestError::Refused(refusal)) => Some(Err(refusal)),
+            Err(_) => None,
+        };
+        if logged.after(answered) {
             self.record(shared, action, detail, &result);
         }
         result
@@ -330,6 +335,7 @@ pub(crate) async fn serve(
     shared.ask_for_share(&key);
     shared.ask_for_limit(&key, false);
     shared.ask_for_rules(&key);
+    shared.ask_for_usage(&key);
 
     while let Some((_, bytes)) = receiver.recv().await {
         match decode(&bytes) {
@@ -380,6 +386,9 @@ pub(crate) async fn serve(
             }
             Ok(ToConsole::Event(StudentEvent::Rules(state))) => {
                 shared.heard_about_rules(key, state);
+            }
+            Ok(ToConsole::Event(StudentEvent::Usage(state))) => {
+                shared.heard_about_usage(key, state);
             }
             Ok(ToConsole::Event(StudentEvent::Blocked(what))) => {
                 shared.emit(ConsoleEvent::Blocked { pc: key, what });
