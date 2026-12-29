@@ -9,8 +9,8 @@ use std::{
 };
 
 use crate::{
-    Command, HelpCommand, LetterKind, LookCommand, PowerAction, Refusal, Reply, RulesCommand,
-    RunCommand, ShareCommand, TalkCommand, TerminalCommand, UsageCommand,
+    Command, EquipmentCommand, HelpCommand, LetterKind, LookCommand, PowerAction, Refusal, Reply,
+    RulesCommand, RunCommand, ShareCommand, TalkCommand, TerminalCommand, UsageCommand,
     files::{FileCommand, first_of, summary},
     usage,
 };
@@ -91,6 +91,8 @@ impl LogFilter {
             Command::Terminal(terminal) => {
                 matches!(terminal, TerminalCommand::Open { .. } | TerminalCommand::Close(_))
             }
+            // It looks by itself all the time.
+            Command::Equipment(EquipmentCommand::Look) => false,
             _ => true,
         }
     }
@@ -131,6 +133,7 @@ impl Command {
             }
             Command::Rules(RulesCommand::MoreTime(minutes)) => Some(format!("{minutes} minutes")),
             Command::Usage(UsageCommand::Configure(settings)) => Some(usage::in_words(settings)),
+            Command::Equipment(equipment) => equipment.in_words(),
             _ => None,
         };
         let words = words.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -233,6 +236,12 @@ impl Command {
                 UsageCommand::Configure(_) => "usage.configure",
                 UsageCommand::Read { .. } => "usage.read",
                 UsageCommand::Forget => "usage.forget",
+            },
+            Command::Equipment(equipment) => match equipment {
+                EquipmentCommand::Look => "equipment.look",
+                EquipmentCommand::Add(_) => "equipment.add",
+                EquipmentCommand::Remove(_) => "equipment.remove",
+                EquipmentCommand::AsItIs => "equipment.as-it-is",
             },
         }
     }
