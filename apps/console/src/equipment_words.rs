@@ -344,7 +344,7 @@ fn happened(told: &Told, change: &PartChange, now: Timestamp, zone: &TimeZone) -
 }
 
 /// PCs that haven't come for days while others have. Perhaps the whole PC has gone.
-fn away_for_long<'a>(all: &'a [Told]) -> impl Iterator<Item = (&'a Told, i64)> {
+fn away_for_long(all: &[Told]) -> impl Iterator<Item = (&Told, i64)> {
     let heard = |told: &Told| told.known.as_ref().map(|known| known.heard);
     let latest = all.iter().filter_map(heard).max().unwrap_or_default();
     all.iter().filter_map(move |told| {

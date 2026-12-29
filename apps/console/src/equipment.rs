@@ -14,10 +14,13 @@ use crate::{
     ui::{PartDeed, SheetKind},
 };
 
+/// What went missing from one PC.
+type Losses = (PublicKey, Vec<(Part, Loss)>);
+
 #[derive(Default)]
 pub struct EquipmentWork {
     /// What has gone missing since the teacher last looked.
-    news: RefCell<Vec<(PublicKey, Vec<(Part, Loss)>)>>,
+    news: RefCell<Vec<Losses>>,
     /// Missing parts that have turned up in another PC, in words: all of them, and those
     /// that the teacher hasn't been told about.
     turned_up: RefCell<HashSet<String>>,
