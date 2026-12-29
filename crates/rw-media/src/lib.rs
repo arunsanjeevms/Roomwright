@@ -1,4 +1,4 @@
-//! Screen capture, changed-tile JPEG, H.264 and recording.
+//! Screen capture, changed-tile JPEG, H.264 and voices.
 //!
 //! A `ScreenSource` produces `Frame`s. A `Scaler` shrinks them, an encoder turns
 //! them into `rw_proto::MediaPayload`s, and a `Canvas` turns those back into a
@@ -15,6 +15,7 @@ pub mod jpeg;
 mod pattern;
 pub mod scale;
 mod source;
+pub mod voice;
 
 pub use adaptive::{AdaptiveEncoder, SETTLE_AFTER};
 pub use delta::{Applied, Canvas, DeltaEncoder};
