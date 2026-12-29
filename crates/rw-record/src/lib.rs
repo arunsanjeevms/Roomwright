@@ -17,7 +17,7 @@ mod vault;
 
 pub use avc::Parameters;
 pub use film::{Film, FilmFile, FilmWriter, Kind};
-pub use pictures::{PictureFolder, picture_name};
+pub use pictures::{PictureFolder, is_picture_name, picture_name};
 pub use vault::{KeyError, PasswordLock, RecordingKey, SHORTEST_PASSWORD, Vault};
 
 use std::{

@@ -26,6 +26,11 @@ fn time_in(name: &str) -> Option<u64> {
     Some(seconds * 1000)
 }
 
+/// Whether a file was made as a picture of a recording.
+pub fn is_picture_name(name: &str) -> bool {
+    time_in(name).is_some()
+}
+
 /// A folder of pictures to look through.
 pub struct PictureFolder {
     folder: PathBuf,
