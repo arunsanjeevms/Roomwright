@@ -151,9 +151,11 @@ fn screens_are_recorded_until_the_teacher_stops() {
         listed.sort();
         listed == ["LAB-01", "LAB-02"]
     });
-    let logged = teacher.logged();
-    let count = |action: &str| logged.iter().filter(|it| *it == action).count();
-    assert_eq!((count("Recorded the screen"), count("Stopped recording the screen")), (2, 2));
+    teacher.until("the log says so", || {
+        let logged = teacher.logged();
+        let count = |action: &str| logged.iter().filter(|it| *it == action).count();
+        (count("Recorded the screen"), count("Stopped recording the screen")) == (2, 2)
+    });
 }
 
 #[test]
