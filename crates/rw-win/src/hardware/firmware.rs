@@ -89,7 +89,11 @@ fn parts(table: &[u8]) -> Vec<Part> {
 fn described(entry: &Entry<'_>) -> Option<Part> {
     match entry.kind {
         1 => {
-            let name = joined(entry.text(4), entry.text(5), "PC");
+            let maker = entry.text(4);
+            // The name that people know stands somewhere else on these.
+            let is_lenovo = maker.as_ref().is_some_and(|m| m.eq_ignore_ascii_case("lenovo"));
+            let known_as = entry.text(6).filter(|_| is_lenovo);
+            let name = joined(maker, known_as.or_else(|| entry.text(5)), "PC");
             Some(part(PartKind::Pc, WAY, &name, entry.text(7)))
         }
         2 => {
