@@ -248,6 +248,7 @@ fn surroundings(practice: bool, keys: KeyChain) -> anyhow::Result<Surroundings> 
                 NewFile::Names => ("Save the names", "CSV table", "csv"),
                 NewFile::Film => ("Save a copy of the recording", "MP4 film", "mp4"),
                 NewFile::Workbook => ("Save the report", "Excel workbook", "xlsx"),
+                NewFile::Equipment => ("Save the equipment", "Excel workbook", "xlsx"),
                 NewFile::Csv => ("Save the report", "CSV table", "csv"),
             };
             let dialog = FileDialog {
@@ -316,6 +317,7 @@ fn surroundings(practice: bool, keys: KeyChain) -> anyhow::Result<Surroundings> 
         screen: Box::new(RealScreen::new(practice)),
         keep_key: Box::new(move |key| keys.keep(key).map_err(|error| error.to_string())),
         plays_video: Box::new(|| h264::probe().decode),
+        sound_alarm: Box::new(rw_win::sound::alarm),
         open_practice: (!practice).then(|| -> OpenPractice {
             Box::new(|| {
                 let program = std::env::current_exe()?;
