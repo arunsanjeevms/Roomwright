@@ -88,6 +88,13 @@ impl UsageLog {
         Ok(page)
     }
 
+    pub fn latest(&self) -> Result<Option<UsageNote>, StoreError> {
+        let read = self.db.begin_read().map_err(failed)?;
+        let table = read.open_table(NOTES).map_err(failed)?;
+        let last = table.last().map_err(failed)?;
+        last.map(|(_, note)| Ok(postcard::from_bytes(note.value())?)).transpose()
+    }
+
     /// Deletes what ended before this moment, in milliseconds since 1970. The oldest
     /// come first, so it stops at the first one that is newer.
     pub fn delete_before(&self, moment: i64) -> Result<usize, StoreError> {
@@ -245,7 +252,9 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("usage.redb");
         let log = UsageLog::open(&path, 7).unwrap();
+        assert_eq!(log.latest().unwrap(), None);
         log.add(&[note("amira", 0), note("ben", 1)]).unwrap();
+        assert_eq!(log.latest().unwrap(), Some(note("ben", 1)));
         let first = log.after(0, 0).unwrap();
         assert_eq!((first.log, first.last, first.has_more), (7, 2, false));
         assert_eq!(users(&first.notes), ["amira", "ben"]);
