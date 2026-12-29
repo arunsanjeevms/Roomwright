@@ -5,7 +5,7 @@
 
 mod devices;
 mod drives;
-mod firmware;
+pub(crate) mod firmware;
 mod screens;
 
 use rw_proto::{Part, PartKind};
@@ -46,7 +46,7 @@ fn part(kind: PartKind, way: &str, name: &str, serial: Option<String>) -> Part {
 
 /// Without spaces at the ends and anything that can't be shown. `None` if nothing is
 /// left.
-fn tidy(text: &str) -> Option<String> {
+pub(crate) fn tidy(text: &str) -> Option<String> {
     const LONGEST: usize = 100;
     let shown: String = text
         .chars()
