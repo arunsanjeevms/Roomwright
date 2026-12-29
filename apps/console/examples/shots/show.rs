@@ -49,6 +49,13 @@ const REPORTS_SIZE: (f32, f32) = (1120.0, 780.0);
 /// sharp on others.
 const SCALE: f32 = 1.5;
 
+/// Somewhere without a tooltip or anything that lights up.
+const NOWHERE: (f32, f32) = (520.0, 2.0);
+/// Where the wheel turns the side panel, how far each time, and where it surely ends.
+const IN_THE_PANEL: (f32, f32) = (1130.0, 640.0);
+const PANEL_STEP: f32 = 160.0;
+const PANEL_AT_MOST: f32 = 960.0;
+
 /// A picture that the teacher can hand out.
 const PICTURE: &str = "The water cycle.png";
 
@@ -176,7 +183,10 @@ impl Show {
     pub fn until(&self, what: &str, check: impl Fn() -> bool) {
         let end = Instant::now() + PATIENCE;
         while !check() {
-            assert!(Instant::now() < end, "gave up waiting until {what}");
+            if Instant::now() > end {
+                let _ = self.save("stuck");
+                panic!("gave up waiting until {what}, see stuck.png");
+            }
             self.wait(Duration::from_millis(20));
         }
     }
@@ -198,8 +208,19 @@ impl Show {
         find(self.app.window(), name).is_some()
     }
 
+    /// Clicks whatever has this name, further down in the side panel if need be.
     pub fn click(&self, name: &str) {
+        let (x, y) = IN_THE_PANEL;
+        let mut down = 0.0;
+        while !self.sees(name) && down < PANEL_AT_MOST {
+            self.main().scroll(x, y, -PANEL_STEP);
+            down += PANEL_STEP;
+        }
         click_in(self, self.app.window(), name);
+        if down > 0.0 {
+            self.main().scroll(x, y, down);
+            self.main().move_to(NOWHERE.0, NOWHERE.1);
+        }
     }
 
     pub fn type_text(&self, text: &str) {
@@ -636,7 +657,6 @@ pub fn click_in(show: &Show, window: &impl ComponentHandle, name: &str) {
     let (at, size) = (element.absolute_position(), element.size());
     let actor = show.stage.on(window);
     actor.click(at.x + size.width / 2.0, at.y + size.height / 2.0);
-    // Somewhere without a tooltip or anything that lights up.
-    actor.move_to(520.0, 2.0);
+    actor.move_to(NOWHERE.0, NOWHERE.1);
     show.wait(Duration::from_millis(30));
 }
