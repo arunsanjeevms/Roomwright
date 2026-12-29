@@ -17,13 +17,14 @@ use rw_proto::{
     Codec, Command, LookCommand, MediaPacket, MonitorChoice, PublicKey, RecordOptions, StreamId,
 };
 use rw_record::{Film, FilmError, FilmFile, RecordingKey};
-use rw_store::{RecordingEntry, RecordingIndex, StoreError};
+use rw_store::{ActionRecord, Outcome, RecordingEntry, RecordingIndex, StoreError};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     ConsoleEvent, ConsoleHandle, KnownPc, RequestError,
     console::{Shared, lock},
     recorder::{Job, Order, Recorder, UnderWay},
+    recording_copy::save_as_mp4,
 };
 
 /// The stream that is recorded. It is neither one the teacher looks at nor one for the
@@ -185,7 +186,8 @@ impl RecordingSettings {
     }
 }
 
-/// How things stand with a screen that is being recorded.
+/// How things stand with a screen that is being recorded, or will be as soon as somebody
+/// signs in there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordingNow {
     /// When the current file began. `None` while nothing is written.
@@ -211,6 +213,8 @@ struct Running {
     /// Whose screen it is. Nobody's film goes on with somebody else.
     user: String,
     way: RecordingSettings,
+    /// Which keys there were, as a number that goes up with every change.
+    keys: u64,
     /// The connection over which the pictures were asked for.
     asked: Option<u64>,
 }
@@ -221,6 +225,7 @@ struct Tapes {
     /// Stopped by hand, although it is their time. That holds until their time is over.
     stopped: HashSet<PublicKey>,
     running: HashMap<PublicKey, Running>,
+    keys: u64,
 }
 
 /// Everything about recording that the whole console shares.
@@ -428,7 +433,8 @@ impl Shared {
                 // It has written everything, and starts anew when the PC is back.
                 let is_away = connection.is_none() && running.recorder.tape().since.is_none();
                 let is_other = connection.is_some() && user.as_ref() != Some(&running.user);
-                running.way != way || is_away || is_other
+                let is_locked_otherwise = settings.encrypt && running.keys != tapes.keys;
+                running.way != way || is_locked_otherwise || is_away || is_other
             });
             if running.is_some() && (!is_wanted || is_old) {
                 tapes.running.remove(&key);
@@ -442,8 +448,8 @@ impl Shared {
             if !tapes.running.contains_key(&key) {
                 match self.start_recorder(pc, &user, &settings) {
                     Ok(recorder) => {
-                        let way = way.clone();
-                        let running = Running { recorder, user, way, asked: None };
+                        let (way, keys) = (way.clone(), tapes.keys);
+                        let running = Running { recorder, user, way, keys, asked: None };
                         tapes.running.insert(key, running);
                         has_changed = true;
                     }
@@ -490,6 +496,8 @@ impl Shared {
     ) -> io::Result<Recorder> {
         let recordings = &self.recordings;
         let key = lock(&recordings.keys).first().cloned();
+        // Pictures are ordinary files, which only a film can hide.
+        let must_seal = settings.encrypt && settings.format != RecordingFormat::Pictures;
         let order = Order {
             pc: pc.key.0,
             name: pc.label().to_owned(),
@@ -498,8 +506,8 @@ impl Shared {
             format: settings.format,
             quality: settings.quality,
             split: settings.split_megabytes.map(|size| u64::from(size.max(1)) << 20),
-            // Pictures are ordinary files, which only a film can hide.
-            key: key.filter(|_| settings.encrypt && settings.format != RecordingFormat::Pictures),
+            key: key.filter(|_| must_seal),
+            must_seal,
             zone: recordings.zone.clone(),
             index: recordings.index.clone(),
             under_way: Arc::clone(&recordings.under_way),
@@ -559,16 +567,20 @@ impl ConsoleHandle {
         self.shared.tend_recordings();
     }
 
-    /// Every PC whose screen is being recorded, also while it is away for a moment.
+    /// Every PC whose screen is being recorded, also while it is away for a moment, and
+    /// those that the teacher wants to record as soon as somebody signs in.
     pub fn recording_now(&self) -> HashMap<PublicKey, RecordingNow> {
         let tapes = lock(&self.shared.recordings.tapes);
-        let now = tapes.running.iter().map(|(pc, running)| {
+        let waiting = RecordingNow { since: None, bytes: 0, problem: None, by_hand: true };
+        let mut now: HashMap<PublicKey, RecordingNow> =
+            tapes.by_hand.iter().map(|pc| (*pc, waiting.clone())).collect();
+        now.extend(tapes.running.iter().map(|(pc, running)| {
             let tape = running.recorder.tape();
             let by_hand = tapes.by_hand.contains(pc);
             let (since, bytes, problem) = (tape.since, tape.bytes, tape.problem);
             (*pc, RecordingNow { since, bytes, problem, by_hand })
-        });
-        now.collect()
+        }));
+        now
     }
 
     /// Changes how recordings are made. Those under way go on in new files, if that
@@ -585,9 +597,12 @@ impl ConsoleHandle {
         self.shared.recordings.folder(&self.shared.settings().recording)
     }
 
-    /// The keys that open recordings. The first one encrypts new ones.
+    /// The keys that open recordings. The first one encrypts new ones, and what is being
+    /// recorded right now goes on in a new file.
     pub fn set_recording_keys(&self, keys: Vec<RecordingKey>) {
         *lock(&self.shared.recordings.keys) = keys;
+        lock(&self.shared.recordings.tapes).keys += 1;
+        self.shared.tend_recordings();
         // Perhaps one was missing to finish an interrupted recording.
         self.shared.clean_recordings();
     }
@@ -611,10 +626,56 @@ impl ConsoleHandle {
         if recordings.is_running(id) {
             return Err(io::Error::other("it is still being recorded"));
         }
-        match recordings.index.get(id).map_err(io::Error::other)? {
-            Some(entry) => recordings.delete(id, &entry),
-            None => Ok(()),
+        let Some(entry) = recordings.index.get(id).map_err(io::Error::other)? else {
+            return Ok(());
+        };
+        let deleted = recordings.delete(id, &entry);
+        self.note_recording("look.record.delete", &entry, &deleted);
+        deleted
+    }
+
+    /// Writes a recording as an ordinary MP4 file, like [`save_as_mp4`]. This can take a
+    /// while. One that is still being written has to end first.
+    pub fn copy_recording(
+        &self,
+        id: u64,
+        to: &Path,
+        progress: impl FnMut(f32) -> bool,
+    ) -> Result<bool, FilmError> {
+        let recordings = &self.shared.recordings;
+        if recordings.is_running(id) {
+            return Err(FilmError::File(io::Error::other("it is still being recorded")));
         }
+        let entry = recordings.index.get(id).map_err(io::Error::other)?;
+        let entry = entry.ok_or(io::Error::from(io::ErrorKind::NotFound))?;
+        let keys = self.recording_keys();
+        let copied = save_as_mp4(&entry.path, &keys, to, progress);
+        if !matches!(copied, Ok(false)) {
+            self.note_recording("look.record.copy", &entry, &copied);
+        }
+        copied
+    }
+
+    /// Recordings show what somebody did, so what happens to them is noted as well.
+    fn note_recording<T, E: std::fmt::Display>(
+        &self,
+        action: &str,
+        entry: &RecordingEntry,
+        result: &Result<T, E>,
+    ) {
+        let began = Timestamp::from_millisecond(entry.began).unwrap_or_default();
+        let began = began.to_zoned_datetime(self.shared.recordings.zone.clone());
+        let record = ActionRecord {
+            actor: self.shared.settings().display_name.clone(),
+            target: entry.name.clone(),
+            action: action.into(),
+            detail: began.strftime("%Y-%m-%d %H:%M").to_string(),
+            outcome: match result {
+                Ok(_) => Outcome::Done,
+                Err(error) => Outcome::Refused(error.to_string()),
+            },
+        };
+        self.shared.log.write(Timestamp::now(), record);
     }
 }
 
