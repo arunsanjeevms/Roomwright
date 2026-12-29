@@ -125,8 +125,11 @@ component DayChart inherits Rectangle {
 
         area := TouchArea { }
 
+        // Beside its column, so that both can be seen.
         if root.seen >= 0: Rectangle {
-            x: clamp((root.seen + 0.5) * root.slot - self.width / 2, 0px, parent.width - self.width);
+            property <length> middle: (root.seen + 0.5) * root.slot;
+            property <length> away: root.thick / 2 + 8px;
+            x: self.middle + self.away + self.width <= parent.width ? self.middle + self.away : self.middle - self.away - self.width;
             y: -14px;
             width: facts.preferred-width;
             height: facts.preferred-height;
@@ -594,7 +597,7 @@ export component ReportsWindow inherits Window {
                                     spacing: root.gap;
 
                                     for column[at] in root.columns: Rectangle {
-                                        property <length> reach: column.has-bar ? (self.width - 78px) * row.bar : 0px;
+                                        property <length> reach: column.has-bar ? (self.width - 100px) * row.bar : 0px;
                                         width: root.width-of(column);
 
                                         if column.has-bar && row.bar > 0: Rectangle {
