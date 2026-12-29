@@ -31,8 +31,10 @@ use tokio::{
 };
 
 use crate::{
-    ConsolePort, Desk, DeskHandle, Leaving, News, Platform, RulesHere, SessionId, TimeLeft, Viewer,
+    ConsolePort, Desk, DeskHandle, Leaving, News, NotesShown, Platform, RulesHere, SessionId,
+    TimeLeft, Viewer,
     desk::{Answering, Order},
+    tally::Glance,
     warden::ToWarden,
 };
 
@@ -72,6 +74,7 @@ enum ToAgent {
     Announce(Option<Leaving>),
     Rules(Option<Box<RulesHere>>),
     Time(Option<TimeLeft>),
+    Notes(Option<NotesShown>),
     Tell(News),
 }
 
@@ -82,6 +85,7 @@ enum FromAgent {
     Media { session: SessionId, packet: MediaPacket },
     Event { session: SessionId, event: StudentEvent },
     ToWarden(ToWarden),
+    ToNotekeeper(Glance),
 }
 
 async fn write<T: Serialize>(to: &mut (impl AsyncWrite + Unpin), message: &T) -> io::Result<()> {
@@ -184,6 +188,18 @@ pub async fn run_agent(
         }
     });
 
+    let (notekeeper, mut glances) = mpsc::channel(16);
+    helpers.spawn({
+        let out = out.clone();
+        async move {
+            while let Some(glance) = glances.recv().await {
+                if out.send(FromAgent::ToNotekeeper(glance)).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+
     let mut rooms: HashMap<SessionId, Arc<AtomicU32>> = HashMap::new();
     let mut from_service = BufReader::new(from_service);
     let result = loop {
@@ -217,6 +233,7 @@ pub async fn run_agent(
             ToAgent::Announce(leaving) => desk.announce(leaving).await,
             ToAgent::Rules(rules) => desk.rules(rules.map(|rules| *rules), warden.clone()).await,
             ToAgent::Time(time) => desk.time(time).await,
+            ToAgent::Notes(notes) => desk.notes(notes, notekeeper.clone()).await,
             ToAgent::Tell(news) => desk.tell(news).await,
             ToAgent::Run { id, session, command } => {
                 let running = match command.open() {
@@ -311,6 +328,8 @@ impl Switchboard {
             rules: None,
             time: None,
             warden: None,
+            notes: None,
+            notekeeper: None,
             agent: None,
             number: 0,
             waiting: HashMap::new(),
@@ -360,6 +379,8 @@ struct Board {
     rules: Option<Box<RulesHere>>,
     time: Option<TimeLeft>,
     warden: Option<mpsc::Sender<ToWarden>>,
+    notes: Option<NotesShown>,
+    notekeeper: Option<mpsc::Sender<Glance>>,
     agent: Option<Connected>,
     /// Tells a report by the current agent from a late one by its predecessor.
     number: u64,
@@ -455,6 +476,11 @@ impl Board {
             Order::Time(time) => {
                 self.time.clone_from(&time);
                 self.tell(ToAgent::Time(time));
+            }
+            Order::Notes(notes, keeper) => {
+                self.notes.clone_from(&notes);
+                self.notekeeper = Some(keeper);
+                self.tell(ToAgent::Notes(notes));
             }
             Order::Tell(news) => self.tell(ToAgent::Tell(news)),
             Order::CatchUp(done) => {
@@ -619,6 +645,9 @@ impl Board {
         if self.time.is_some() {
             self.tell(ToAgent::Time(self.time.clone()));
         }
+        if self.notes.is_some() {
+            self.tell(ToAgent::Notes(self.notes.clone()));
+        }
         for (session, command) in again {
             let (reply, _) = tokio::sync::oneshot::channel();
             self.run(session, command, reply);
@@ -675,6 +704,12 @@ impl Board {
                 let sent = self.warden.as_ref().map(|warden| warden.try_send(message));
                 if !matches!(sent, Some(Ok(()))) {
                     tracing::warn!("the agent had something to say about rules in vain");
+                }
+            }
+            Some(FromAgent::ToNotekeeper(glance)) => {
+                if let Some(keeper) = &self.notekeeper {
+                    // One that finds no room is missed, but the next one follows soon.
+                    let _ = keeper.try_send(glance);
                 }
             }
         }
