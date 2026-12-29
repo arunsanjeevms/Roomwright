@@ -298,6 +298,7 @@ impl Room {
             | ConsoleEvent::ShareChanged
             | ConsoleEvent::TransferChanged
             | ConsoleEvent::RecordingChanged
+            | ConsoleEvent::UsageChanged
             | ConsoleEvent::SharedInput { .. }
             | ConsoleEvent::Refused { .. }
             | ConsoleEvent::NotListening { .. }

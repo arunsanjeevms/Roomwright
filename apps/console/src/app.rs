@@ -37,6 +37,7 @@ use crate::{
     pictures::{CLOSE_UP, Pictures, Signals, WALL},
     programs::ProgramList,
     recording::{KeepKey, RecordWork},
+    reports::Reports,
     room::{Area, Filter, Metrics, Room, parse_group},
     rules::RulesWork,
     share::OnShow,
@@ -136,6 +137,10 @@ pub enum NewFile {
     List,
     /// A copy of a recording that every player opens.
     Film,
+    /// A report for Excel and its relatives.
+    Workbook,
+    /// A report that any program with tables reads.
+    Csv,
 }
 
 /// Puts a window that is about to open where all of it can be seen: where it was
@@ -220,6 +225,7 @@ pub struct App {
     pub(crate) files: FileWork,
     pub(crate) rules: RulesWork,
     pub(crate) recording: RecordWork,
+    pub(crate) reports: Reports,
     pub(crate) command_lines: CommandLines,
     /// Which PCs didn't do something a moment ago, and why.
     failures: RefCell<Vec<(PublicKey, String)>>,
@@ -271,6 +277,7 @@ impl App {
             files: FileWork::default(),
             rules: RulesWork::default(),
             recording: RecordWork::default(),
+            reports: Reports::default(),
             command_lines: CommandLines::default(),
             failures: RefCell::default(),
             view_timer: Timer::default(),
@@ -319,6 +326,7 @@ impl App {
         self.connect_files();
         self.connect_rules();
         self.connect_recording();
+        self.connect_reports();
         self.connect_command_lines();
         {
             let mut room = self.room.borrow_mut();
@@ -388,7 +396,9 @@ impl App {
             app.save_places(&places);
         });
         on!(self, on_save_settings(settings) => |app| app.save_settings(&settings));
-        on!(self, on_create_file(role, hours) => |app| app.create_file(role, hours));
+        on!(self, on_create_file(role, hours, pages) => |app| {
+            app.create_file(role, hours, pages);
+        });
         on!(self, on_add_address(address) => |app| app.add_address(&address));
         on!(self, on_search_network() => |app| {
             let targets = (app.around.search_targets)();
@@ -673,6 +683,7 @@ impl App {
             }
             ConsoleEvent::ShareChanged => self.share_changed(),
             ConsoleEvent::RecordingChanged => self.recording_changed(),
+            ConsoleEvent::UsageChanged => return self.usage_changed(),
             // These come in many times a second while files are on their way.
             ConsoleEvent::TransferChanged => return self.transfers_changed(),
             // These come in one after the other while a pointer moves.
@@ -1035,7 +1046,7 @@ impl App {
         self.update_walls();
     }
 
-    fn create_file(self: &Rc<Self>, role: i32, hours: i32) {
+    fn create_file(self: &Rc<Self>, role: i32, hours: i32, pages: bool) {
         self.window.set_problem(SharedString::new());
         let role = match role {
             0 => Role::Viewer,
@@ -1047,14 +1058,14 @@ impl App {
         let mailbox = self.mailbox.clone();
         let done = move |path: Option<PathBuf>| {
             if let Some(path) = path {
-                mailbox.post(move |app| app.write_file(&path, role, hours));
+                mailbox.post(move |app| app.write_file(&path, role, hours, pages));
             }
         };
         let name = format!("{}.rwenrol", file_name(stem));
         (self.around.ask_where)(NewFile::Enrolment, name, Box::new(done));
     }
 
-    fn write_file(&self, path: &Path, role: Role, hours: i32) {
+    fn write_file(&self, path: &Path, role: Role, hours: i32, pages: bool) {
         let addresses = match self.console.listening() {
             Some(address) => {
                 let own = (self.around.own_addresses)();
@@ -1066,7 +1077,10 @@ impl App {
             .console
             .create_enrolment(role, hours.max(1) as u32, addresses)
             .map_err(anyhow::Error::from)
-            .and_then(|file| Ok(std::fs::write(path, file.to_text()?)?));
+            .and_then(|mut file| {
+                file.may_note_pages = pages;
+                Ok(std::fs::write(path, file.to_text()?)?)
+            });
         match written {
             Ok(()) => self.window.set_saved_to(path.display().to_string().into()),
             Err(error) => {
@@ -1198,6 +1212,9 @@ impl App {
         }
         if let Some(player) = self.any_player_window() {
             Theme::get(&player).invoke_choose(scheme(colours));
+        }
+        if let Some(reports) = self.any_reports_window() {
+            Theme::get(&reports).invoke_choose(scheme(colours));
         }
     }
 
@@ -1404,6 +1421,9 @@ fn action_in_words(name: &str) -> &str {
         "rules.pause" => "Paused the rules",
         "rules.resume" => "Let the rules apply again",
         "rules.more-time" => "Gave more time",
+        "usage.configure" => "Chose what it notes",
+        "usage.read" => "Read its notes",
+        "usage.forget" => "Deleted its notes",
         other => other,
     }
 }

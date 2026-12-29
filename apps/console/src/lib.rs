@@ -17,6 +17,8 @@ pub mod recording;
 mod recording_form;
 pub mod recording_keys;
 mod recording_words;
+mod reports;
+mod reports_words;
 pub mod room;
 mod rules;
 mod rules_form;
