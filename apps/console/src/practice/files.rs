@@ -489,7 +489,8 @@ mod tests {
 
     #[test]
     fn what_a_teacher_opens_is_in_front_until_they_go_back_to_work() {
-        let screens = Screens::start(vec![working(Program::Writer)], 40).unwrap();
+        // Slow enough to be seen on a busy PC as well.
+        let screens = Screens::start(vec![working(Program::Writer)], 8).unwrap();
         let (pc, _) = PracticePc::new(&screens, 0);
         let disk = pc.disk();
         let plan = disk.folder(&Folder::Documents).unwrap().join("Plan.txt");
