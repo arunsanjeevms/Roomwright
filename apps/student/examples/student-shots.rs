@@ -9,11 +9,12 @@ use jiff::{SignedDuration, Timestamp};
 use roomwright_student::{OnlyDrawn, SceneInbox, StudentWindows, ui};
 use rw_media::TestPattern;
 use rw_proto::{
-    Blocked, Letter, LetterKind, MessageId, PowerAction, ScreenState, ShareOptions, StreamId,
+    Blocked, Letter, LetterKind, MessageId, PowerAction, ScreenState, ShareOptions, SiteDetail,
+    StreamId, UsageSettings,
 };
 use rw_student::{
-    Deed, Ending, EyesUp, Leaving, News, Received, Refused, RulesShown, Scene, SharedScreen,
-    Showing, SoundLimit, TimeLeft,
+    Deed, Ending, EyesUp, Leaving, News, NotesShown, Received, Refused, RulesShown, Scene,
+    SharedScreen, Showing, SoundLimit, TimeLeft,
 };
 use rw_ui::offscreen::Stage;
 use slint::{ComponentHandle, Global, language::ColorScheme};
@@ -108,6 +109,25 @@ fn main() -> Result<(), Box<dyn Error>> {
             });
         });
         stage.show(windows.panel(), 400.0, 560.0, scale)?.save(&file("panel-rules"))?;
+        let kept = UsageSettings {
+            programs: true,
+            sites: SiteDetail::Names,
+            processes: true,
+            keep_days: 30,
+        };
+        show(&|scene| {
+            scene.notes = Some(NotesShown {
+                from: "Ms Okonkwo".into(),
+                settings: kept,
+                readers: vec!["Mr Lind".into(), "Ms Okonkwo".into()],
+            });
+        });
+        stage.show(windows.panel(), 400.0, 560.0, scale)?.save(&file("panel-notes"))?;
+        show(&|_| ());
+        inbox.tell(News { from: "Ms Okonkwo".into(), deed: Deed::KeepsNotes(kept) });
+        windows.update();
+        notes("keeps-notes")?;
+
         show(&|scene| scene.time = Some(left(4)));
         for deed in [
             Deed::LeftPage {

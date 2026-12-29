@@ -17,11 +17,11 @@ use roomwright_student::{
 };
 use rw_proto::{
     Answer, Blocked, InputEvent, Letter, LetterKind, MessageId, PointerButton, PowerAction,
-    ScreenState, ShareOptions, StreamId,
+    ScreenState, ShareOptions, StreamId, UsageSettings,
 };
 use rw_student::{
-    Deed, Ending, EyesUp, Leaving, News, Password, Received, Refused, RulesShown, Scene,
-    SharedScreen, SoundLimit, StudentAction, TimeLeft,
+    Deed, Ending, EyesUp, Leaving, News, NotesShown, Password, Received, Refused, RulesShown,
+    Scene, SharedScreen, SoundLimit, StudentAction, TimeLeft,
 };
 use rw_ui::offscreen::Stage;
 use slint::{ComponentHandle, Model, Rgba8Pixel, SharedPixelBuffer, platform::Key};
@@ -426,6 +426,29 @@ fn the_panel_tells_which_rules_apply() {
     assert!(button().is_some() && panel.get_rules().is_empty());
     pupil.sees(|_| ());
     assert!(panel.get_time_left().is_empty() && panel.get_rule_lines().row_count() == 0);
+}
+
+#[test]
+fn the_panel_tells_what_is_noted() {
+    let pupil = Pupil::new();
+    let panel = pupil.windows.panel();
+    let notes = NotesShown {
+        from: "Ms Okonkwo".into(),
+        settings: UsageSettings { programs: true, ..UsageSettings::default() },
+        readers: vec!["Room 12".into()],
+    };
+    pupil.sees(|scene| scene.notes = Some(notes.clone()));
+    pupil.stage.show(panel, 400.0, 560.0, 1.0).unwrap();
+    let card = || {
+        let label = "This PC keeps notes about how it is used";
+        ElementHandle::find_by_accessible_label(panel, label).next()
+    };
+    let about = card().unwrap().accessible_description().unwrap();
+    assert!(about.contains("Room 12 can read them") && about.contains("30 days"), "{about}");
+    assert_eq!(panel.get_note_lines().row_count(), 2);
+    pupil.sees(|_| ());
+    panel.window().take_snapshot().unwrap();
+    assert!(card().is_none());
 }
 
 #[test]
