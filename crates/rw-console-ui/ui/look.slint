@@ -24,6 +24,7 @@ export component LookWindow inherits Window {
     in property <bool> eyes-up;
     // The class sees this screen.
     in property <bool> on-show;
+    in property <bool> recorded;
     in-out property <bool> share-clipboard;
     in property <[string]> sequences;
     in property <string> toast;
@@ -35,6 +36,7 @@ export component LookWindow inherits Window {
     callback toggle-lock;
     callback toggle-eyes-up;
     callback toggle-share;
+    callback toggle-record;
     callback press-keys(keys: string);
     callback press-sequence(index: int);
     callback send-clipboard;
@@ -121,6 +123,14 @@ export component LookWindow inherits Window {
                         checked: root.on-show;
                         enabled: root.on-show || root.has-picture;
                         clicked => { root.toggle-share(); }
+                    }
+
+                    IconButton {
+                        icon: Icons.record;
+                        label: root.recorded ? @tr("Stop recording") : @tr("Record this screen");
+                        tint: root.recorded ? Theme.red : Theme.ink;
+                        checked: root.recorded;
+                        clicked => { root.toggle-record(); }
                     }
 
                     clipboard-button := IconButton {
