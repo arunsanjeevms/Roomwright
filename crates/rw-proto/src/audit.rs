@@ -11,6 +11,7 @@ use std::{
 use crate::{
     Command, EquipmentCommand, HelpCommand, LetterKind, LookCommand, PowerAction, Refusal, Reply,
     RulesCommand, RunCommand, ShareCommand, TalkCommand, TerminalCommand, UsageCommand,
+    VoiceCommand,
     files::{FileCommand, first_of, summary},
     usage,
 };
@@ -244,6 +245,13 @@ impl Command {
                 EquipmentCommand::AsItIs => "equipment.as-it-is",
             },
             Command::System => "system.report",
+            Command::Voice(voice) => match voice {
+                VoiceCommand::Speak(_) => "voice.speak",
+                VoiceCommand::Call(_) => "voice.call",
+                VoiceCommand::Record { on: true, .. } => "voice.record.start",
+                VoiceCommand::Record { on: false, .. } => "voice.record.stop",
+                VoiceCommand::End(_) => "voice.end",
+            },
         }
     }
 }

@@ -41,6 +41,11 @@ number_id!(
     TerminalId(u32)
 );
 
+number_id!(
+    /// A teacher's voice in the classroom, or a conversation with one student.
+    CallId(u32)
+);
+
 /// A device's long-term public key. This is its identity everywhere: names and
 /// addresses can change or be copied, but the key cannot be faked.
 ///

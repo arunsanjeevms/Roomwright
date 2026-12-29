@@ -21,6 +21,7 @@ mod system;
 mod talk;
 mod terminal;
 mod usage;
+mod voice;
 
 pub use audit::{LogFilter, Logged};
 pub use equipment::{
@@ -28,7 +29,9 @@ pub use equipment::{
     PartChange, PartEvent, PartKind, Standing,
 };
 pub use help::{HelpCommand, Hold, InputEvent, KeyStep, Modifiers};
-pub use ids::{HardwareAddress, MessageId, PublicKey, RequestId, StreamId, TerminalId, TransferId};
+pub use ids::{
+    CallId, HardwareAddress, MessageId, PublicKey, RequestId, StreamId, TerminalId, TransferId,
+};
 pub use input::PointerButton;
 pub use media::{
     Codec, MediaPacket, MediaPayload, MonitorChoice, MonitorInfo, Patch, RecordOptions,
@@ -58,6 +61,7 @@ pub use usage::{
     LONGEST_KEPT, NOTES_AT_ONCE, PageSeen, SiteDetail, UsageCommand, UsageNote, UsagePage,
     UsageSettings, UsageState, Used,
 };
+pub use voice::{VoiceCommand, VoiceEvent, VoicePacket};
 
 use serde::{Serialize, de::DeserializeOwned};
 

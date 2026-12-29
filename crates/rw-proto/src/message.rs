@@ -7,7 +7,7 @@ use crate::{
     PROTOCOL_VERSION, PowerState, PublicKey, RecordOptions, RequestId, Role, RulesCommand,
     RulesState, RunCommand, RunningProgram, ScreenState, ShareCommand, ShareEvent, StreamId,
     SystemReport, TalkCommand, TerminalCommand, TerminalEvent, UsageCommand, UsagePage, UsageState,
-    ViewOptions, WallOptions,
+    ViewOptions, VoiceCommand, VoiceEvent, VoicePacket, WallOptions,
     files::{FileCommand, FileReply},
     frame::Channel,
 };
@@ -88,6 +88,7 @@ pub enum Command {
     Equipment(EquipmentCommand),
     /// What this PC is and has. Only administrators also see who uses it.
     System,
+    Voice(VoiceCommand),
 }
 
 impl Command {
@@ -104,7 +105,8 @@ impl Command {
             | Command::Run(_)
             | Command::Rules(_)
             | Command::Equipment(_)
-            | Command::System => Role::Teacher,
+            | Command::System
+            | Command::Voice(_) => Role::Teacher,
             Command::Files(files) => files.required_role(),
             Command::Usage(UsageCommand::Read { .. }) => Role::Teacher,
             // Whoever can type commands can do everything that the student can, and what
@@ -226,6 +228,7 @@ pub enum StudentEvent {
     Usage(UsageState),
     /// Something has come or gone, or belongs to the PC now or no longer.
     Equipment(EquipmentState),
+    Voice(VoiceEvent),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -240,21 +243,29 @@ pub enum ToStudent {
     Input(InputEvent),
     /// A picture of a shared screen, on the channel for pictures.
     Media(MediaPacket),
+    /// The teacher's voice, on the channel for voices.
+    Voice(VoicePacket),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ToConsole {
     Hello(Hello),
     Pong(u64),
-    Reply { id: RequestId, result: Result<Reply, Refusal> },
+    Reply {
+        id: RequestId,
+        result: Result<Reply, Refusal>,
+    },
     Event(StudentEvent),
     Media(MediaPacket),
+    /// The student's voice, on the channel for voices. It comes only while they are in
+    /// a conversation that they accepted.
+    Voice(VoicePacket),
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{TerminalId, UsageSettings};
+    use crate::{CallId, TerminalId, UsageSettings};
 
     #[test]
     fn an_unknown_command_still_reveals_which_request_it_was() {
@@ -299,6 +310,12 @@ mod tests {
         assert!(Role::Admin.allows(close.required_role()));
         assert!(!Role::Teacher.allows(close.required_role()));
         assert_eq!(close.channel(), Channel::Control);
+    }
+
+    #[test]
+    fn whoever_may_only_look_may_not_speak() {
+        let speak = Command::Voice(VoiceCommand::Speak(CallId(1)));
+        assert_eq!((speak.required_role(), speak.channel()), (Role::Teacher, Channel::Control));
     }
 
     #[test]
