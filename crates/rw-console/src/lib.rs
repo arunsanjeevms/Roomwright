@@ -9,6 +9,7 @@ mod console;
 mod files;
 mod recorder;
 mod recording;
+mod recording_copy;
 mod rules;
 mod session;
 mod settings;
@@ -27,6 +28,7 @@ pub use recording::{
     RecordWhen, RecordWhom, Recorded, RecordingFormat, RecordingNow, RecordingSettings,
     RecordingSize, Room,
 };
+pub use recording_copy::save_as_mp4;
 pub use rules::{Delivery, RulesOrder, RulesSettings, WaitingOrder};
 pub use rw_store::{ActionRecord, LoggedAction, Outcome, RecordingEntry};
 pub use settings::{
