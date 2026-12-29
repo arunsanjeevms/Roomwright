@@ -299,10 +299,13 @@ export component TextField {
     in property <bool> enabled: true;
     in property <bool> secret;
     in property <bool> wrong;
+    // The arrow keys go up and down in a list beside the field.
+    in property <bool> steps;
     out property <bool> has-focus: input.has-focus;
     callback edited(text: string);
     callback accepted(text: string);
     callback cancelled;
+    callback stepped(by: int);
     forward-focus: input;
 
     public function select-all() {
@@ -378,6 +381,10 @@ export component TextField {
                 key-pressed(event) => {
                     if (event.text == Key.Escape) {
                         root.cancelled();
+                    }
+                    if (root.steps && (event.text == Key.UpArrow || event.text == Key.DownArrow)) {
+                        root.stepped(event.text == Key.UpArrow ? -1 : 1);
+                        return accept;
                     }
                     return reject;
                 }
