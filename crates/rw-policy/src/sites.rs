@@ -8,7 +8,7 @@ use url::{Host, ParseError, Url};
 use crate::{
     apps::{BlockReason, ListMode, Verdict},
     lists::{self, Import},
-    place::{Address, Page, Place, to_url},
+    place::{Address, Page, Place, to_url, without_wrappers},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -332,6 +332,19 @@ pub fn site_name(address: &str) -> Option<String> {
     Some(short.map_or_else(|| host.clone(), str::to_owned))
 }
 
+/// The address of a page without what comes after "?" or "#", and without a name or
+/// password in it. That is often about a person and not about the page. `None` if it
+/// isn't on the web.
+pub fn page_address(address: &str) -> Option<String> {
+    site_name(address)?;
+    let mut url = to_url(without_wrappers(address.trim()))?;
+    url.set_query(None);
+    url.set_fragment(None);
+    url.set_username("").ok()?;
+    url.set_password(None).ok()?;
+    Some(url.into())
+}
+
 /// Lower case, with single spaces.
 fn simplify(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
@@ -453,6 +466,20 @@ mod tests {
             ("", None),
         ] {
             assert_eq!(site_name(address).as_deref(), name, "{address}");
+        }
+    }
+
+    #[test]
+    fn the_address_of_a_page_keeps_nothing_about_a_person() {
+        for (address, kept) in [
+            ("atlas.example/maps?user=amira#rivers", Some("https://atlas.example/maps")),
+            ("http://amira:secret@atlas.example/a b", Some("http://atlas.example/a%20b")),
+            ("view-source:https://atlas.example/?q=1", Some("https://atlas.example/")),
+            ("edge://settings/passwords", None),
+            ("what is a river", None),
+            ("", None),
+        ] {
+            assert_eq!(page_address(address).as_deref(), kept, "{address}");
         }
     }
 
