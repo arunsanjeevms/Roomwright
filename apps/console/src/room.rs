@@ -12,7 +12,7 @@ use jiff::{Timestamp, tz::TimeZone};
 use rw_console::{
     ConsoleEvent, ConsoleSettings, KnownPc, LinkState, Place, RulesOrder, RulesSettings,
 };
-use rw_proto::{PowerAction, PublicKey, ScreenState, StudentStatus};
+use rw_proto::{PowerAction, PublicKey, ScreenState, StudentStatus, TeacherHere};
 use slint::{Image, ModelRc, VecModel};
 
 use crate::{
@@ -181,6 +181,8 @@ pub struct Room {
     filter: Filter,
     grid: bool,
     paused: bool,
+    /// Whose console this is.
+    teacher: String,
 }
 
 impl Room {
@@ -212,6 +214,7 @@ impl Room {
             };
             self.desks.push(desk);
         }
+        self.teacher.clone_from(&settings.display_name);
         self.set_orders(&settings.rules);
         self.refilter();
     }
@@ -455,6 +458,32 @@ impl Room {
     pub fn others(&self, than: &PublicKey) -> Vec<PublicKey> {
         let group = self.desks.iter().filter(|desk| self.filter.is_in_group(desk));
         group.map(|desk| desk.pc.key).filter(|key| key != than).collect()
+    }
+
+    /// What colleagues keep in place on these PCs, as a sentence such as "LAB-03 is still
+    /// locked by Mr Lind". Only they can end it.
+    pub fn held_by_colleagues(
+        &self,
+        pcs: &[PublicKey],
+        holds: impl Fn(&TeacherHere) -> bool,
+        how: &str,
+    ) -> Option<String> {
+        let mut who = BTreeSet::new();
+        let mut held = Vec::new();
+        for desk in self.desks.iter().filter(|desk| pcs.contains(&desk.pc.key)) {
+            let teachers = desk.status.iter().flat_map(|status| &status.teachers);
+            let mut names = teachers.filter(|it| holds(it)).map(|it| it.name.as_str()).peekable();
+            if names.peek().is_some() {
+                held.push(desk.pc.label());
+                who.extend(names);
+            }
+        }
+        let who = names_in_words(who);
+        match held.as_slice() {
+            [] => None,
+            [one] => Some(format!("{one} is still {how} by {who}")),
+            many => Some(format!("{} PCs are still {how} by {who}", many.len())),
+        }
     }
 
     /// Every PC, also those that a filter hides.
@@ -868,7 +897,7 @@ impl Room {
                     LinkState::Incompatible => "Needs a Roomwright update",
                 }
                 .into(),
-                facts: facts(about(desk, now, zone)),
+                facts: facts(self.about(desk, now, zone)),
             },
             many => SelectionView {
                 count: many.len() as i32,
@@ -886,33 +915,45 @@ impl Room {
     }
 }
 
-fn about(desk: &Desk, now: Timestamp, zone: &TimeZone) -> Vec<FactView> {
-    let mut facts = Vec::new();
-    let mut add = |label: &str, value: String| {
-        if !value.is_empty() {
-            facts.push(FactView { label: label.into(), value: value.into() });
+impl Room {
+    fn about(&self, desk: &Desk, now: Timestamp, zone: &TimeZone) -> Vec<FactView> {
+        let mut facts = Vec::new();
+        let mut add = |label: &str, value: String| {
+            if !value.is_empty() {
+                facts.push(FactView { label: label.into(), value: value.into() });
+            }
+        };
+        add("PC", desk.pc.name.clone());
+        if let Some(status) = &desk.status {
+            add("Signed in", status.user.clone().unwrap_or_else(|| "Nobody".into()));
+            add("Using", status.active_app.clone().unwrap_or_default());
+            if status.idle_seconds >= IDLE_AFTER {
+                add("Idle for", minutes(i64::from(status.idle_seconds)));
+            }
+            add("Helped by", status.controlled_by.clone().unwrap_or_default());
+            let who = |matches: fn(&TeacherHere) -> bool| {
+                let teachers = status.teachers.iter().filter(|teacher| matches(teacher));
+                names_in_words(teachers.map(|teacher| teacher.name.as_str()))
+            };
+            add("Colleagues", who(|_| true));
+            add("Locked by", who(|teacher| teacher.locks_input));
+            add("Eyes up by", who(|teacher| teacher.eyes_up));
+            add("Screen from", who(|teacher| teacher.shares));
         }
-    };
-    add("PC", desk.pc.name.clone());
-    if let Some(status) = &desk.status {
-        add("Signed in", status.user.clone().unwrap_or_else(|| "Nobody".into()));
-        add("Using", status.active_app.clone().unwrap_or_default());
-        if status.idle_seconds >= IDLE_AFTER {
-            add("Idle for", minutes(i64::from(status.idle_seconds)));
+        for (label, value) in desk.rules.facts(desk.link == LinkState::Online, now, zone) {
+            add(label, value);
         }
-        add("Helped by", status.controlled_by.clone().unwrap_or_default());
+        let set_by = desk.rules.set_by().filter(|from| *from != self.teacher);
+        add("Rules from", set_by.unwrap_or_default().to_owned());
+        if let Some(status) = &desk.status {
+            let screens: Vec<String> =
+                status.monitors.iter().map(|m| format!("{} × {}", m.width, m.height)).collect();
+            add("Screens", screens.join(", "));
+        }
+        add("Group", desk.pc.group.join(" / "));
+        add("Address", desk.pc.address.clone().unwrap_or_default());
+        facts
     }
-    for (label, value) in desk.rules.facts(desk.link == LinkState::Online, now, zone) {
-        add(label, value);
-    }
-    if let Some(status) = &desk.status {
-        let screens: Vec<String> =
-            status.monitors.iter().map(|m| format!("{} × {}", m.width, m.height)).collect();
-        add("Screens", screens.join(", "));
-    }
-    add("Group", desk.pc.group.join(" / "));
-    add("Address", desk.pc.address.clone().unwrap_or_default());
-    facts
 }
 
 pub(crate) fn clock(at: Timestamp, zone: &TimeZone) -> String {
@@ -925,6 +966,15 @@ fn minutes(seconds: i64) -> String {
         minutes @ 2..=59 => format!("{minutes} minutes"),
         minutes if minutes < 120 => "1 hour".into(),
         minutes => format!("{} hours", minutes / 60),
+    }
+}
+
+/// "Ms Berg", "Ms Berg and Mr Lind" or "Ms Berg, Mr Lind and Ms Okonkwo".
+fn names_in_words<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
+    let names: Vec<&str> = names.into_iter().collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => names.concat(),
     }
 }
 

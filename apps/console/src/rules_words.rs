@@ -137,6 +137,11 @@ impl DeskRules {
     }
 
     /// What there is to know about them, each with a word for what it is.
+    /// Whose rules are in place there.
+    pub fn set_by(&self) -> Option<&str> {
+        self.state.rules.as_ref().map(|rules| rules.from.as_str())
+    }
+
     pub fn facts(
         &self,
         is_online: bool,

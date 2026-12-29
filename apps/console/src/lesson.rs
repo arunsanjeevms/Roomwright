@@ -9,7 +9,8 @@ use std::rc::Rc;
 use jiff::Timestamp;
 use rw_console::{ConsoleEvent, KeySequence, LessonSettings, SavedQuestion};
 use rw_proto::{
-    Command, HelpCommand, Hold, Letter, LetterKind, MOST_CHOICES, MessageId, PublicKey, TalkCommand,
+    Command, HelpCommand, Hold, Letter, LetterKind, MOST_CHOICES, MessageId, PublicKey,
+    TalkCommand, TeacherHere,
 };
 use slint::{Model, SharedString};
 
@@ -98,6 +99,9 @@ impl App {
         let all_up = pcs.iter().all(|pc| self.console.hold(pc).eyes_up.is_some());
         let text = (!all_up).then(|| self.console.settings().lesson.eyes_up_text);
         self.change_holds(pcs, |hold| hold.eyes_up.clone_from(&text));
+        if all_up {
+            self.mention_colleagues(pcs, |it| it.eyes_up, "covered");
+        }
     }
 
     /// Asks for eyes up in words that are kept for the next time.
@@ -113,6 +117,18 @@ impl App {
     pub(crate) fn toggle_lock(&self, pcs: &[PublicKey]) {
         let lock_input = !pcs.iter().all(|pc| self.console.hold(pc).lock_input);
         self.change_holds(pcs, |hold| hold.lock_input = lock_input);
+        if !lock_input {
+            self.mention_colleagues(pcs, |it| it.locks_input, "locked");
+        }
+    }
+
+    /// Says who else keeps these PCs from working, if anyone does. Otherwise it would
+    /// look as if the button did nothing.
+    fn mention_colleagues(&self, pcs: &[PublicKey], holds: fn(&TeacherHere) -> bool, how: &str) {
+        let held = self.room.borrow().held_by_colleagues(pcs, holds, how);
+        if let Some(held) = held {
+            self.toast(&held);
+        }
     }
 
     fn change_holds(&self, pcs: &[PublicKey], change: impl Fn(&mut Hold)) {
@@ -143,6 +159,7 @@ impl App {
         self.stop_sharing_if_it_holds();
         self.redraw();
         self.show_sent();
+        self.mention_colleagues(&everyone, |it| it.locks_input || it.eyes_up, "held");
     }
 
     fn lower_hands(&self) {
