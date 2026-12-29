@@ -18,6 +18,16 @@ export enum DeskState {
     outdated,
 }
 
+// Whether a screen is being recorded.
+export enum TapeState {
+    none,
+    // As soon as somebody is there.
+    waiting,
+    running,
+    // It should be, but something keeps it from being written.
+    problem,
+}
+
 export struct DeskView {
     id: int,
     // What the teacher calls this desk.
@@ -43,6 +53,7 @@ export struct DeskView {
     moving: float,
     // Rules apply there right now.
     ruled: bool,
+    tape: TapeState,
 }
 
 // Why someone is listed among those who need the teacher.
@@ -97,6 +108,8 @@ export struct AudienceView {
     rules-paused: bool,
     // How many of them can use the PC for a limited time.
     limited: int,
+    // The screens of all of them are recorded.
+    recorded: bool,
 }
 
 export global States {
