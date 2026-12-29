@@ -66,6 +66,7 @@ export component DeskTile inherits Rectangle {
         + (root.desk.eyes-up ? ". " + @tr("Eyes up") : "")
         + (root.desk.locked ? ". " + @tr("Locked") : "")
         + (root.desk.moving >= 0 ? ". " + @tr("Files are on their way") : "")
+        + (root.desk.ruled ? ". " + @tr("Has rules") : "")
         + (root.desk.note != "" ? ". " + root.desk.note : "");
     accessible-item-selectable: true;
     accessible-item-selected: root.desk.selected;
@@ -133,6 +134,17 @@ export component DeskTile inherits Rectangle {
                 text: @tr("Paused");
                 wash: Theme.panel;
                 marker: Theme.ink;
+            }
+
+            // Beside the name it would leave too little room for that.
+            if root.desk.ruled: Rectangle {
+                x: parent.width - self.width - 4px;
+                y: parent.height - self.height - 4px;
+                width: 20px;
+                height: 20px;
+                border-radius: Theme.corner - 2px;
+                background: Theme.panel;
+                Glyph { source: Icons.rules; size: 14px; colorize: Theme.blue; }
             }
 
             VerticalLayout {
