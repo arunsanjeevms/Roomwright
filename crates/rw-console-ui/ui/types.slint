@@ -41,6 +41,19 @@ export struct DeskView {
     leaving: string,
     // How far files are on their way to or from it, from 0 to 1. Below 0 if none are.
     moving: float,
+    // Rules apply there right now.
+    ruled: bool,
+}
+
+// Why someone is listed among those who need the teacher.
+export enum NeedKind {
+    hand,
+    // Tried something that the rules don't allow.
+    blocked,
+    // Something doesn't work there.
+    problem,
+    // The PC itself, as its state says.
+    desk,
 }
 
 export struct NeedView {
@@ -48,7 +61,7 @@ export struct NeedView {
     title: string,
     note: string,
     state: DeskState,
-    hand: bool,
+    kind: NeedKind,
 }
 
 export struct FactView {
@@ -77,6 +90,13 @@ export struct AudienceView {
     hands: int,
     // How loud they may be at most, or -1 if nothing holds them back.
     loudest: int,
+    // Rules also reach PCs that are away, so these count them too.
+    pcs: int,
+    // The rules they have, or "Different rules". Empty if there are none.
+    rules: string,
+    rules-paused: bool,
+    // How many of them can use the PC for a limited time.
+    limited: int,
 }
 
 export global States {
