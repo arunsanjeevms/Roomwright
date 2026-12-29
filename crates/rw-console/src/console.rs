@@ -5,7 +5,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, Weak,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -32,7 +32,7 @@ use crate::{
     ConsoleSettings, Enrolment, KnownPc, Seat, ShareLook, ShareSource, Sharing,
     files::Moves,
     recording::{Recordings, Room},
-    session::{self, Session},
+    session::{self, Ended, Session},
     share::Show,
     usage::UsageDesk,
     wake,
@@ -86,6 +86,8 @@ pub enum AddError {
     Unreachable(#[from] LinkError),
     #[error("that PC is not enrolled with this console")]
     NotEnrolled,
+    #[error("the PC could not be saved: {0}")]
+    NotSaved(#[from] StoreError),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -225,6 +227,10 @@ pub(crate) struct Shared {
     pub(crate) log: ActionWriter,
     file: SettingsFile<ConsoleSettings>,
     settings: Mutex<ConsoleSettings>,
+    /// How often the settings have been changed. It only grows while they are locked.
+    changes: AtomicU64,
+    /// Up to which change the file has them.
+    saved: Mutex<u64>,
     sessions: Mutex<HashMap<PublicKey, Session>>,
     /// The wall picture wanted from each PC. It is asked for again whenever the
     /// PC reconnects.
@@ -512,9 +518,22 @@ impl Shared {
         &self,
         change: impl FnOnce(&mut ConsoleSettings) -> T,
     ) -> Result<T, StoreError> {
-        let mut settings = self.settings();
-        let result = change(&mut settings);
-        self.file.save(&settings)?;
+        let (result, own) = {
+            let mut settings = self.settings();
+            let result = change(&mut settings);
+            (result, self.changes.fetch_add(1, Ordering::Relaxed) + 1)
+        };
+        // Writing takes a while on a busy disk, and a whole class may arrive at once.
+        // Whoever waits here meanwhile usually finds their change in the next file.
+        let mut saved = lock(&self.saved);
+        if *saved < own {
+            let (settings, latest) = {
+                let settings = self.settings();
+                (settings.clone(), self.changes.load(Ordering::Relaxed))
+            };
+            self.file.save(&settings)?;
+            *saved = latest;
+        }
         Ok(result)
     }
 
@@ -526,16 +545,23 @@ impl Shared {
         address: Option<String>,
         cards: &[HardwareAddress],
     ) -> Result<(), StoreError> {
-        let changed = self.change(|settings| match settings.pc_mut(&key) {
-            Some(pc) => {
-                let before = pc.clone();
-                name.clone_into(&mut pc.name);
-                pc.address = address.clone().or(pc.address.take());
-                if !cards.is_empty() {
-                    pc.cards = cards.to_vec();
-                }
-                *pc != before
+        let update = |pc: &mut KnownPc| {
+            name.clone_into(&mut pc.name);
+            pc.address = address.clone().or(pc.address.take());
+            if !cards.is_empty() {
+                pc.cards = cards.to_vec();
             }
+        };
+        let known = self.settings().pc(&key).cloned();
+        if let Some(mut pc) = known.clone() {
+            update(&mut pc);
+            // Most PCs come back as they were.
+            if known == Some(pc) {
+                return Ok(());
+            }
+        }
+        self.change(|settings| match settings.pc_mut(&key) {
+            Some(pc) => update(pc),
             None => {
                 settings.pcs.push(KnownPc {
                     key,
@@ -550,12 +576,9 @@ impl Shared {
                 if settings.reports.notes.is_some() {
                     settings.reports.waiting.push(key);
                 }
-                true
             }
         })?;
-        if changed {
-            self.emit(ConsoleEvent::PcChanged(key));
-        }
+        self.emit(ConsoleEvent::PcChanged(key));
         Ok(())
     }
 
@@ -669,6 +692,8 @@ impl Console {
             log,
             file,
             settings: Mutex::new(settings),
+            changes: AtomicU64::default(),
+            saved: Mutex::default(),
             sessions: Mutex::default(),
             walls: Mutex::default(),
             holds: Mutex::default(),
@@ -862,7 +887,9 @@ impl ConsoleHandle {
             // Only the first report counts, so this one matters only if the PC
             // never joined.
             let _ = report.send(Err(match ended {
-                Ok(_) => AddError::NotEnrolled,
+                Ok(Ended::Served | Ended::Refused) => AddError::NotEnrolled,
+                Ok(Ended::TimedOut) => AddError::Unreachable(LinkError::TimedOut),
+                Ok(Ended::NotSaved(error)) => AddError::NotSaved(error),
                 Err(error) => AddError::Unreachable(error),
             }));
         });
@@ -1159,7 +1186,7 @@ async fn dial(
     address: &str,
     expected: Option<&PublicKey>,
     proven: impl FnOnce(),
-) -> Result<bool, LinkError> {
+) -> Result<Ended, LinkError> {
     let stream = timeout(DIAL_LIMIT, TcpStream::connect(address))
         .await
         .map_err(|_| LinkError::TimedOut)??;
@@ -1179,8 +1206,8 @@ async fn dial_forever(shared: Arc<Shared>, key: PublicKey) {
             return;
         };
         match dial(&shared, &address, Some(&key), || {}).await {
-            Ok(true) => backoff.reset(),
-            Ok(false) => {}
+            Ok(Ended::Served) => backoff.reset(),
+            Ok(_) => {}
             Err(error) => tracing::debug!(%error, address, "PC not reachable"),
         }
         tokio::time::sleep(backoff.next_delay()).await;
@@ -1190,6 +1217,34 @@ async fn dial_forever(shared: Arc<Shared>, key: PublicKey) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn everything_that_is_changed_at_the_same_time_is_in_the_file() {
+        let folder = tempfile::TempDir::new().unwrap();
+        let config = ConsoleConfig::new(folder.path().into());
+        let identity = Identity::generate().unwrap();
+        let (console, _events) =
+            Console::start(config, identity, Arc::new(|_, _, _| ())).await.unwrap();
+        let shared = &console.shared;
+        let in_file = || {
+            let file = SettingsFile::<ConsoleSettings>::new(folder.path().join("console.toml"));
+            file.load().unwrap().value.pcs.len()
+        };
+        std::thread::scope(|scope| {
+            for number in 1..=30 {
+                scope.spawn(move || {
+                    shared.remember(PublicKey([number; 32]), "LAB", None, &[]).unwrap();
+                });
+            }
+        });
+        assert_eq!((shared.settings().pcs.len(), in_file()), (30, 30));
+        assert_eq!(*lock(&shared.saved), 30);
+        // One that comes back as it was changes nothing.
+        shared.remember(PublicKey([1; 32]), "LAB", None, &[]).unwrap();
+        assert_eq!(shared.changes.load(Ordering::Relaxed), 30);
+        shared.remember(PublicKey([1; 32]), "LAB-01", None, &[]).unwrap();
+        assert_eq!(shared.changes.load(Ordering::Relaxed), 31);
+    }
 
     #[tokio::test]
     async fn a_connection_that_finishes_late_cannot_reopen_a_closed_console() {

@@ -17,7 +17,7 @@ use rw_proto::{
     Rules, ScreenState, SealedCommand, StudentEvent, ToConsole, ToStudent, agree_version, decode,
     encode, frame::Channel,
 };
-use rw_store::{ActionRecord, Outcome};
+use rw_store::{ActionRecord, Outcome, StoreError};
 use tokio::{
     net::TcpStream,
     sync::{mpsc, oneshot},
@@ -264,21 +264,37 @@ fn limit(command: &Command) -> Duration {
     if matches!(command, Command::Files(_)) { FILE_LIMIT } else { REPLY_LIMIT }
 }
 
-/// Checks who connected and serves them until the connection ends. Returns
-/// whether the PC was accepted. `proven` runs once it has been.
+/// How a connection came to its end.
+pub(crate) enum Ended {
+    /// It was accepted and served.
+    Served,
+    /// One side doesn't know the other, or they speak different versions.
+    Refused,
+    /// The PC took too long to introduce itself.
+    TimedOut,
+    /// The PC belongs here, but that couldn't be saved.
+    NotSaved(StoreError),
+}
+
+/// Checks who connected and serves them until the connection ends. `proven` runs once
+/// the PC has been accepted.
 pub(crate) async fn serve(
     shared: &Arc<Shared>,
     secured: Secured<TcpStream>,
     address: Option<String>,
     proven: impl FnOnce(),
-) -> bool {
+) -> Ended {
     let (key, binding) = (secured.peer(), *secured.binding());
     let (sender, mut receiver) = rw_link::start(secured, LinkOptions::default());
 
-    let first = timeout(HELLO_LIMIT, receiver.recv()).await.ok().flatten();
+    let Ok(first) = timeout(HELLO_LIMIT, receiver.recv()).await else {
+        sender.close();
+        return Ended::TimedOut;
+    };
+    // A PC that doesn't know this console hangs up without a word.
     let Some(ToConsole::Hello(hello)) = first.and_then(|(_, bytes)| decode(&bytes).ok()) else {
         sender.close();
-        return false;
+        return Ended::Refused;
     };
     let known = shared.settings().pc(&key).is_some();
     let admitted = known
@@ -289,13 +305,13 @@ pub(crate) async fn serve(
         tracing::warn!(pc = %hello.name, "refused a PC that isn't enrolled");
         shared.emit(ConsoleEvent::Refused { name: hello.name });
         sender.close();
-        return false;
+        return Ended::Refused;
     }
     // Save the PC before greeting it: the greeting makes it delete its token.
     if let Err(error) = shared.remember(key, &hello.name, address, &hello.cards) {
         tracing::error!(%error, "the PC could not be saved");
         sender.close();
-        return false;
+        return Ended::NotSaved(error);
     }
     proven();
 
@@ -313,17 +329,17 @@ pub(crate) async fn serve(
         let _ = timeout(HELLO_LIMIT, sender.closed()).await;
         sender.close();
         shared.keep_dialling(key);
-        return false;
+        return Ended::Refused;
     }
     if !greeted {
         shared.keep_dialling(key);
-        return false;
+        return Ended::TimedOut;
     }
 
     let session = Session::new(&hello, sender);
     if !shared.register(key, &session) {
         session.close();
-        return false;
+        return Ended::Refused;
     }
     let connection = session.id;
     shared.emit(ConsoleEvent::Link { pc: key, state: LinkState::Online, connection });
@@ -350,7 +366,8 @@ pub(crate) async fn serve(
                     (shared.media)(key, connection, packet);
                 }
             }
-            Ok(ToConsole::Event(StudentEvent::Status(status))) => {
+            Ok(ToConsole::Event(StudentEvent::Status(mut status))) => {
+                status.teachers.retain(|teacher| teacher.console != shared.identity.public());
                 let has_user = status.screen != ScreenState::NoUser;
                 let user = has_user.then(|| status.user.clone().unwrap_or_default());
                 let mut known = session.user.lock().unwrap_or_else(PoisonError::into_inner);
@@ -412,5 +429,5 @@ pub(crate) async fn serve(
         shared.left_recording(&key);
         shared.emit(ConsoleEvent::Link { pc: key, state: LinkState::Offline, connection });
     }
-    true
+    Ended::Served
 }
