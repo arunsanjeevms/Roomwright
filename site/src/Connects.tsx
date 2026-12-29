@@ -1,4 +1,5 @@
 import { Icon } from "./Icon";
+import { Title } from "./Title";
 import { useSeen } from "./hooks";
 
 const facts: [title: string, text: string][] = [
@@ -25,7 +26,7 @@ export function Connects() {
   return (
     <section className="connects" aria-labelledby="connects-title">
       <div className="heading">
-        <h2 id="connects-title">How a console reaches a screen</h2>
+        <Title id="connects-title" text="How a console reaches a screen" />
       </div>
       <div className="wire" ref={ref} data-on={seen}>
         <div className="stop">
@@ -57,7 +58,7 @@ export function Connects() {
       </div>
       <dl className="facts">
         {facts.map(([title, text]) => (
-          <div key={title}>
+          <div key={title} data-rise>
             <dt>{title}</dt>
             <dd>{text}</dd>
           </div>
