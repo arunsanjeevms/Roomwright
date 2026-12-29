@@ -1,7 +1,7 @@
 //! What the PC's firmware says about its parts: the PC itself, the mainboard,
 //! processors and memory. The tables follow the SMBIOS standard of the DMTF.
 
-use rw_proto::{Part, PartKind};
+use rw_proto::{Day, Part, PartKind};
 use windows::Win32::System::SystemInformation::{GetSystemFirmwareTable, RSMB};
 
 use super::{part, tidy};
@@ -11,15 +11,50 @@ const MB: u64 = 1024 * 1024;
 
 /// `None` if the firmware can't be asked.
 pub(super) fn read() -> Option<Vec<Part>> {
+    let parts = parts(&table()?);
+    (!parts.is_empty()).then_some(parts)
+}
+
+/// What the firmware says about itself: who made it, which one it is, and from when.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Firmware {
+    pub name: Option<String>,
+    pub from: Option<Day>,
+}
+
+/// The PC itself, and its firmware. `None` if that can't be asked.
+pub(crate) fn about() -> Option<(Part, Firmware)> {
+    described_pc(&table()?)
+}
+
+fn described_pc(table: &[u8]) -> Option<(Part, Firmware)> {
+    let entries = entries(table);
+    let find = |kind| entries.iter().find(|entry| entry.kind == kind);
+    let firmware = find(0).map_or_else(Firmware::default, |entry| {
+        let name = joined(entry.text(4), entry.text(5), "");
+        let from = entry.text(8).and_then(|day| day_in(&day));
+        Firmware { name: (!name.is_empty()).then_some(name), from }
+    });
+    Some((described(find(1)?)?, firmware))
+}
+
+/// Firmware writes the month first, then the day and the year.
+fn day_in(text: &str) -> Option<Day> {
+    let mut numbers = text.split('/').map(|number| number.trim().parse::<i16>());
+    let (month, day, year) = (numbers.next()?.ok()?, numbers.next()?.ok()?, numbers.next()?.ok()?);
+    let year = if year < 100 { 2000 + year } else { year };
+    let is_day = (1..=12).contains(&month) && (1..=31).contains(&day) && year >= 1980;
+    is_day.then_some((year, month as i8, day as i8))
+}
+
+fn table() -> Option<Vec<u8>> {
     // SAFETY: without a buffer it only says how much there is.
     let size = unsafe { GetSystemFirmwareTable(RSMB, 0, None) };
     let mut buffer = vec![0u8; size as usize];
     // SAFETY: the buffer knows its own size.
     let filled = unsafe { GetSystemFirmwareTable(RSMB, 0, Some(&mut buffer)) } as usize;
     // Eight bytes about the tables come first, the last four of them their length.
-    let table = buffer.get(8..filled.min(buffer.len()))?;
-    let parts = parts(table);
-    (!parts.is_empty()).then_some(parts)
+    buffer.get(8..filled.min(buffer.len())).map(<[u8]>::to_vec)
 }
 
 /// One entry of the table: fixed fields, and texts that these refer to by number.
@@ -161,6 +196,31 @@ fn memory_type(number: u8) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pc_and_its_firmware_are_known_by_name() {
+        let mut table = entry(
+            0,
+            0x18,
+            &[(4, &[1]), (5, &[2]), (8, &[3])],
+            &["Halden Firmware", "1.42", "09/03/2025"],
+        );
+        let pc: &[(usize, &[u8])] = &[(4, &[1]), (5, &[2]), (6, &[3]), (7, &[4])];
+        table.extend(entry(1, 0x1B, pc, &["Lenovo", "21XX0001", "ThinkBook 14", "PF0TEST1"]));
+        let (found, firmware) = described_pc(&table).unwrap();
+        assert_eq!(found.name, "Lenovo ThinkBook 14");
+        assert_eq!(found.serial.as_deref(), Some("PF0TEST1"));
+        assert_eq!(firmware.name.as_deref(), Some("Halden Firmware 1.42"));
+        assert_eq!(firmware.from, Some((2025, 9, 3)));
+        let alone = entry(1, 0x1B, pc, &["Orbex", "Desk 5", "v2", "OX-55-1"]);
+        let (found, firmware) = described_pc(&alone).unwrap();
+        assert_eq!((found.name.as_str(), firmware), ("Orbex Desk 5", Firmware::default()));
+        assert_eq!(described_pc(&[]), None);
+        assert_eq!(day_in("03/21/24"), Some((2024, 3, 21)));
+        assert!(
+            ["", "2024-03-21", "21/03/2024", "a/b/c"].iter().all(|text| day_in(text).is_none())
+        );
+    }
 
     /// Builds an entry with these fields after the usual four bytes.
     fn entry(kind: u8, length: u8, fields: &[(usize, &[u8])], texts: &[&str]) -> Vec<u8> {
