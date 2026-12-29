@@ -212,6 +212,11 @@ impl UsageHistory {
         Ok(first.map(|(place, _)| place.value().0))
     }
 
+    /// Deletes everything, but still knows what has been read.
+    pub fn delete_all(&self) -> Result<usize, StoreError> {
+        self.delete_before(i64::MAX)
+    }
+
     /// Deletes what began before this moment.
     pub fn delete_before(&self, moment: i64) -> Result<usize, StoreError> {
         let write = self.db.begin_write().map_err(failed)?;
@@ -326,6 +331,7 @@ mod tests {
         assert_eq!(history.oldest().unwrap(), Some(HOUR));
         assert_eq!(history.delete_before(2 * HOUR + 1).unwrap(), 2);
         assert_eq!(seen(0..4 * HOUR), [amira]);
+        assert_eq!((history.delete_all().unwrap(), history.oldest().unwrap()), (1, None));
         // What was deleted here isn't fetched again.
         assert_eq!(history.read_until(&one).unwrap(), (7, 2));
     }
