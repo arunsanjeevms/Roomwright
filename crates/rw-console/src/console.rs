@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use jiff::{Timestamp, ToSpan};
+use jiff::{Timestamp, ToSpan, tz::TimeZone};
 use rw_link::{Backoff, EnrolmentFile, Identity, LinkError};
 use rw_policy::password::PasswordError;
 use rw_proto::{
@@ -31,6 +31,7 @@ use tokio::{
 use crate::{
     ConsoleSettings, Enrolment, KnownPc, Seat, ShareLook, ShareSource, Sharing,
     files::Moves,
+    recording::{Recordings, Room},
     session::{self, Session},
     share::Show,
     wake,
@@ -162,6 +163,9 @@ pub enum ConsoleEvent {
         pc: PublicKey,
         event: InputEvent,
     },
+    /// A recording began or ended, or something keeps it from being written.
+    /// [`ConsoleHandle::recording_now`] says how things stand.
+    RecordingChanged,
     /// A PC tried to connect but isn't enrolled with this console.
     Refused {
         name: String,
@@ -181,6 +185,25 @@ pub struct ConsoleConfig {
     pub folder: PathBuf,
     /// Overrides the address in the settings. Port 0 picks a free one.
     pub listen: Option<SocketAddr>,
+    /// Where recordings go, unless the teacher has chosen another folder.
+    pub recordings: PathBuf,
+    /// Recording stops before a drive is full.
+    pub room: Room,
+    /// Files are named after the time here.
+    pub zone: TimeZone,
+}
+
+impl ConsoleConfig {
+    /// Keeps everything in one folder and listens as the settings say.
+    pub fn new(folder: PathBuf) -> Self {
+        Self {
+            recordings: folder.join("Recordings"),
+            folder,
+            listen: None,
+            room: Arc::new(|_| None),
+            zone: TimeZone::system(),
+        }
+    }
 }
 
 /// What a PC has to hear about messages and questions when it comes back.
@@ -215,6 +238,7 @@ pub(crate) struct Shared {
     share: Mutex<Option<Show>>,
     next_share: AtomicU32,
     pub(crate) moves: Moves,
+    pub(crate) recordings: Recordings,
     dialling: Mutex<HashMap<PublicKey, AbortHandle>>,
     listening: Mutex<Option<(SocketAddr, AbortHandle)>>,
     /// Set before the lists above are emptied, and checked while they are locked.
@@ -526,6 +550,11 @@ impl Shared {
         Ok(())
     }
 
+    /// To be held by whatever has to end before the console is closed.
+    pub(crate) fn whole(&self) -> Arc<()> {
+        Arc::clone(&self.whole)
+    }
+
     pub(crate) fn is_closing(&self) -> bool {
         self.closing.load(Ordering::Relaxed)
     }
@@ -586,6 +615,8 @@ impl Console {
         let file = SettingsFile::new(config.folder.join("console.toml"));
         let settings: ConsoleSettings = file.load()?.value;
         let log = ActionWriter::open(config.folder.join("actions.redb"))?;
+        let index = config.folder.join("recordings.redb");
+        let recordings = Recordings::open(index, config.recordings, config.room, config.zone)?;
 
         let wanted = config
             .listen
@@ -609,6 +640,7 @@ impl Console {
             share: Mutex::default(),
             next_share: AtomicU32::new(FIRST_SHARE),
             moves: Moves::new(speed_limit),
+            recordings,
             dialling: Mutex::default(),
             listening: Mutex::default(),
             closing: AtomicBool::new(false),
@@ -618,6 +650,7 @@ impl Console {
         for key in known {
             shared.keep_dialling(key);
         }
+        shared.keep_recording();
         let console = Self { shared };
         if let Err(error) = console.handle().listen_on(wanted) {
             tracing::error!(%error, "PCs can't connect to this console");
@@ -663,6 +696,7 @@ impl Drop for Console {
             task.abort();
         }
         self.shared.moves.close();
+        self.shared.recordings.close();
         for (_, task) in lock(&self.shared.dialling).drain() {
             task.abort();
         }
@@ -806,6 +840,7 @@ impl ConsoleHandle {
         lock(&self.shared.limits).remove(pc);
         lock(&self.shared.in_place).remove(pc);
         self.shared.moves.forget(pc);
+        self.shared.recordings.forget(pc);
         if let Some(show) = &*lock(&self.shared.share) {
             show.audience.remove(pc);
         }
@@ -1111,7 +1146,7 @@ mod tests {
     #[tokio::test]
     async fn a_connection_that_finishes_late_cannot_reopen_a_closed_console() {
         let folder = tempfile::TempDir::new().unwrap();
-        let config = ConsoleConfig { folder: folder.path().into(), listen: None };
+        let config = ConsoleConfig::new(folder.path().into());
         let identity = Identity::generate().unwrap();
         let (console, _events) =
             Console::start(config, identity, Arc::new(|_, _, _| ())).await.unwrap();

@@ -7,6 +7,8 @@
 
 mod console;
 mod files;
+mod recorder;
+mod recording;
 mod rules;
 mod session;
 mod settings;
@@ -21,8 +23,12 @@ pub use files::{
     Collection, Direction, HandOut, Pickup, Progress, SearchEnd, Sorting, Transfer, TransferState,
     measure,
 };
+pub use recording::{
+    RecordWhen, RecordWhom, Recorded, RecordingFormat, RecordingNow, RecordingSettings,
+    RecordingSize, Room,
+};
 pub use rules::{Delivery, RulesOrder, RulesSettings, WaitingOrder};
-pub use rw_store::{ActionRecord, LoggedAction, Outcome};
+pub use rw_store::{ActionRecord, LoggedAction, Outcome, RecordingEntry};
 pub use settings::{
     Colours, ConsoleSettings, Enrolment, FileSettings, KeySequence, KnownPc, LessonSettings,
     OpenedThing, Place, RunSettings, SavedQuestion, ViewSettings, WindowPlace,
