@@ -124,9 +124,8 @@ async fn whoever_comes_later_still_gets_a_complete_picture() {
 
     // After a dropout as well.
     late.pc.forget_shown();
-    teacher.handle.reconnect();
     let was_gone = || late.pc.has_shown(|scene| scene.shared.is_none());
-    eventually("it is gone meanwhile", was_gone).await;
+    teacher.break_links_until("it is gone meanwhile", was_gone).await;
     for student in [&students[0], &late] {
         eventually("it is back", || sees(student, TEACHERS)).await;
     }
@@ -160,6 +159,40 @@ async fn a_student_may_close_it_only_if_the_teacher_says_so() {
     assert_eq!(student.pc.scene().shared, None);
     teacher.handle.share_with(&pc);
     eventually("the picture is back", || sees(student, TEACHERS)).await;
+}
+
+/// Their PC says "it's open" and "it's closed" almost in one breath, while the teacher's
+/// PC is busy with something else.
+#[test]
+fn closing_it_at_once_is_not_overtaken_by_opening_it() {
+    let elsewhere = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+    let here = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let mut teacher = here.block_on(Teacher::start(None));
+    let consoles = vec![teacher.enrolment(Role::Teacher).into()];
+    let student = SimulatedPc::still(1);
+    let student =
+        elsewhere.block_on(Student::start_as(student, 1, consoles, Capabilities::default()));
+    let pc = student.node.public_key();
+    here.block_on(async {
+        teacher.handle.add_by_address(student.address()).await.unwrap();
+        teacher.wait_for_link(pc, LinkState::Online).await;
+        // It takes a few tries to hit the right moment.
+        for round in 0..20 {
+            teacher.handle.share(own(still()), &[pc], window()).unwrap();
+            while student.pc.scene().shared.is_none() {
+                tokio::task::yield_now().await;
+            }
+            student.desk.student(StudentAction::CloseShared);
+            // Nothing of the console runs until both have arrived.
+            std::thread::sleep(Duration::from_millis(20));
+            has_seat(&teacher, pc, Seat::Closed).await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let seat = teacher.handle.sharing().unwrap().seats[&pc];
+            assert_eq!(seat, Seat::Closed, "round {round}");
+        }
+        drop(teacher);
+    });
+    elsewhere.shutdown_background();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
