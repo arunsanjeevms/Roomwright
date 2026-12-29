@@ -246,6 +246,8 @@ fn surroundings(practice: bool, keys: KeyChain) -> anyhow::Result<Surroundings> 
                 }
                 NewFile::List => ("Save the list", "Text file", "txt"),
                 NewFile::Film => ("Save a copy of the recording", "MP4 film", "mp4"),
+                NewFile::Workbook => ("Save the report", "Excel workbook", "xlsx"),
+                NewFile::Csv => ("Save the report", "CSV table", "csv"),
             };
             let dialog = FileDialog {
                 pick: Pick::Save { suggested_name },
