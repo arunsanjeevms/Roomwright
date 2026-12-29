@@ -181,6 +181,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let whose = (!can_control).then(|| "Amira Khan".to_owned());
             show(&|scene| {
                 let options = ShareOptions {
+                    offer: 1,
                     stream: StreamId(1000),
                     whose: whose.clone(),
                     full_screen: false,

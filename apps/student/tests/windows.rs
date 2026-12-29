@@ -140,6 +140,7 @@ fn letter(id: u64, kind: LetterKind) -> Received {
 /// A teacher's screen in a window that the student can close.
 fn shared() -> SharedScreen {
     let options = ShareOptions {
+        offer: 1,
         stream: StreamId(1000),
         whose: None,
         full_screen: false,

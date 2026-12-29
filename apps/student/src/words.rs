@@ -481,6 +481,7 @@ mod tests {
     #[test]
     fn a_shared_screen_says_whose_it_is() {
         let options = ShareOptions {
+            offer: 1,
             stream: StreamId(1000),
             whose: None,
             full_screen: true,
