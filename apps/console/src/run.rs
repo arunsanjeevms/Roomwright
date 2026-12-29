@@ -304,7 +304,7 @@ impl App {
 }
 
 /// "Priya's PC", "LAB-07" or "24 PCs".
-fn pcs_in_words(room: &Room, pcs: &[PublicKey]) -> String {
+pub(crate) fn pcs_in_words(room: &Room, pcs: &[PublicKey]) -> String {
     match pcs {
         [only] => room.name_of_pc(only),
         many => format!("{} PCs", many.len()),
@@ -316,7 +316,7 @@ fn as_percent(value: i32) -> Option<u8> {
 }
 
 /// Without programs that a PC lists with neither a name nor a file.
-fn sensible(programs: Vec<RunningProgram>) -> Vec<RunningProgram> {
+pub(crate) fn sensible(programs: Vec<RunningProgram>) -> Vec<RunningProgram> {
     programs.into_iter().filter(|program| !program.file.trim().is_empty()).collect()
 }
 

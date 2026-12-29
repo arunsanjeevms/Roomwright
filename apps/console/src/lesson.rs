@@ -51,8 +51,9 @@ impl App {
     }
 
     /// Fills in whom the actions reach, and the bar about whoever can't work.
-    pub(crate) fn show_audience(&self, room: &Room) {
+    pub(crate) fn show_audience(&self, room: &Room, now: Timestamp) {
         let audience = room.audience();
+        let rules = self.show_rules(room, now);
         let all = |held: fn(&Hold) -> bool| {
             !audience.is_empty() && audience.iter().all(|pc| held(&self.console.hold(pc)))
         };
@@ -63,6 +64,10 @@ impl App {
             locked: all(|hold| hold.lock_input),
             hands: audience.iter().filter(|pc| room.has_hand_up(pc)).count() as i32,
             loudest: self.loudest_of(&audience),
+            pcs: room.viewers().len() as i32,
+            rules: rules.label.into(),
+            rules_paused: rules.paused,
+            limited: audience.iter().filter_map(|pc| room.minutes_left(pc)).count() as i32,
         });
 
         let holding = |held: fn(&Hold) -> bool| -> Vec<String> {
