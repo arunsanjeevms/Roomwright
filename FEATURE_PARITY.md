@@ -129,7 +129,7 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | MAN-02 | Connect either way round, across subnets and VPN | 1 | Tested | [lesson tests](crates/rw-console/tests/lesson.rs) |
 | MAN-03 | Encrypted, mutually authenticated links | 1 | Tested | Differs: a key for each device instead of a shared password. `cargo xtask e2e --students 30` |
 | MAN-04 | Nested groups; roster import and export | 2, 7 | Next | Lists are CSV files, as Excel saves them, with a column for the PC and one for the name or the group. The teacher sees what would change first. [roster tests](apps/console/src/roster.rs), [interface tests](apps/console/tests/interface/names.rs) |
-| MAN-05 | Several teachers per PC | 7 | Planned | One holds control at a time |
+| MAN-05 | Several teachers per PC | 7 | Next | One has the mouse at a time, and one shows a screen. Each sees who else is there and who keeps a PC locked. [help tests](crates/rw-console/tests/help.rs), [share tests](crates/rw-console/tests/share.rs), [interface tests](apps/console/tests/interface/colleague.rs) |
 | MAN-06 | Roles: Viewer, Teacher, Admin | 1, 7 | Tested | The student PC checks them. [lesson tests](crates/rw-console/tests/lesson.rs) |
 | MAN-07 | Console password and a profile per teacher | 7 | Planned | |
 | MAN-08 | System report: network settings, user accounts, installed programs, Wi-Fi network names, nearby devices | 7 | Planned | Differs: No Wi-Fi passwords or mail profiles. Lists devices the PC already knows, without scanning |
