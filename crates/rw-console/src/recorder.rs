@@ -475,11 +475,14 @@ impl Desk {
             bytes = fs::metadata(&film.path).map_or(bytes, |file| file.len());
         }
         self.converter = None;
+        let finished = self.order.index.finish(film.mark.id, length, bytes);
+        // Whoever hears of the change finds a finished recording that can be deleted.
+        drop(film.mark);
         self.change(|tape| {
             tape.since = None;
             tape.bytes = film.before + bytes;
         });
-        self.order.index.finish(film.mark.id, length, bytes).map_err(|error| error.to_string())
+        finished.map_err(|error| error.to_string())
     }
 }
 
