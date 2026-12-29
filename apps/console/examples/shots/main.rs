@@ -22,7 +22,7 @@ type Scene = (&'static str, fn(&Show) -> Done);
 /// The alarm goes off when the class starts, so this comes first.
 const ALARM: &str = "equipment";
 
-const CLASS: [Scene; 30] = [
+const CLASS: [Scene; 31] = [
     (ALARM, equipment),
     ("room", room),
     ("chosen", chosen),
@@ -49,6 +49,7 @@ const CLASS: [Scene; 30] = [
     ("recordings", recordings),
     ("how-to-record", how_to_record),
     ("reports", reports),
+    ("pc-report", pc_report),
     ("power", power),
     ("places", places),
     ("settings", settings),
@@ -652,6 +653,32 @@ fn write_rules(show: &Show) -> Done {
     show.type_text("x");
     show.click("Save");
     show.save("write-rules-wrong")?;
+    show.escape();
+    show.escape();
+    Ok(())
+}
+
+fn pc_report(show: &Show) -> Done {
+    show.escape();
+    show.menu("PC report…");
+    show.wait(A_MOMENT);
+    show.save("pc-report")?;
+    show.colours(ColorScheme::Dark);
+    show.save("pc-report-dark")?;
+    show.colours(ColorScheme::Light);
+    show.click("Programs");
+    show.save("pc-report-programs")?;
+    show.click("Network");
+    show.save("pc-report-network")?;
+    show.click("Accounts");
+    show.save("pc-report-accounts")?;
+    show.escape();
+    show.click("Ella Novak");
+    show.click("PC report…");
+    show.wait(A_MOMENT);
+    show.save("pc-report-one")?;
+    show.click("Network");
+    show.save("pc-report-one-network")?;
     show.escape();
     show.escape();
     Ok(())

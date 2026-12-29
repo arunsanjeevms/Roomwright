@@ -223,6 +223,7 @@ impl Show {
             "Add student PCs…" => SheetKind::AddPcs,
             "Settings…" => SheetKind::Settings,
             "Action log…" => SheetKind::ActionLog,
+            "PC report…" => SheetKind::System,
             "About Roomwright" => SheetKind::About,
             "Eyes up in other words…" => SheetKind::EyesUp,
             other => panic!("there is no menu entry {other:?}"),
