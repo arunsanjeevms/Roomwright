@@ -4,8 +4,9 @@ use std::time::{Duration, Instant};
 
 use crate::{
     Command, HelpCommand, LetterKind, LookCommand, PowerAction, RulesCommand, RunCommand,
-    ShareCommand, TalkCommand, TerminalCommand,
+    ShareCommand, TalkCommand, TerminalCommand, UsageCommand,
     files::{FileCommand, first_of, summary},
+    usage,
 };
 
 /// How long looking at the list of programs counts as one action. The console
@@ -18,6 +19,7 @@ const ONE_LOOK: Duration = Duration::from_secs(60);
 pub struct LogFilter {
     wall: bool,
     programs: Option<Instant>,
+    usage: bool,
 }
 
 impl LogFilter {
@@ -42,6 +44,8 @@ impl LogFilter {
             Command::Terminal(terminal) => {
                 matches!(terminal, TerminalCommand::Open { .. } | TerminalCommand::Close(_))
             }
+            // The console asks every few minutes, so that reports are never far behind.
+            Command::Usage(UsageCommand::Read { .. }) => !std::mem::replace(&mut self.usage, true),
             _ => true,
         }
     }
@@ -81,6 +85,7 @@ impl Command {
                 Some(rules.set.name.clone())
             }
             Command::Rules(RulesCommand::MoreTime(minutes)) => Some(format!("{minutes} minutes")),
+            Command::Usage(UsageCommand::Configure(settings)) => Some(usage::in_words(settings)),
             _ => None,
         };
         let words = words.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -179,6 +184,11 @@ impl Command {
                 RulesCommand::Pause(false) => "rules.resume",
                 RulesCommand::MoreTime(_) => "rules.more-time",
             },
+            Command::Usage(usage) => match usage {
+                UsageCommand::Configure(_) => "usage.configure",
+                UsageCommand::Read { .. } => "usage.read",
+                UsageCommand::Forget => "usage.forget",
+            },
         }
     }
 }
@@ -214,6 +224,9 @@ mod tests {
         assert!(!filter.wants(&programs, now + Duration::from_secs(50)));
         assert!(!filter.wants(&programs, now + Duration::from_secs(100)));
         assert!(filter.wants(&programs, now + Duration::from_secs(300)));
+
+        let read = |after| Command::Usage(UsageCommand::Read { log: 1, after });
+        assert!(filter.wants(&read(0), now) && !filter.wants(&read(9), now));
 
         let desktop = Command::Run(RunCommand::ShowDesktop);
         assert!(filter.wants(&desktop, now) && filter.wants(&desktop, now));
