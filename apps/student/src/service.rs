@@ -14,7 +14,8 @@ use rw_media::h264;
 use rw_proto::Capabilities;
 use rw_store::SettingsFile;
 use rw_student::{
-    Desk, DeskHandle, Machine, Node, NodeConfig, SimulatedPc, StudentSettings, Switchboard,
+    Desk, DeskHandle, EnrolledConsole, Machine, Node, NodeConfig, SimulatedPc, StudentSettings,
+    Switchboard,
 };
 use rw_win::{
     folders,
@@ -251,16 +252,16 @@ pub fn installed_folder() -> anyhow::Result<PathBuf> {
     Ok(folder)
 }
 
-/// Lets a console see this PC, as its enrolment file allows. Returns the
-/// console's name. A running service has to be restarted to notice.
-pub fn enrol(folder: &Path, file: &Path) -> anyhow::Result<String> {
+/// Lets a console see this PC, as its enrolment file allows, and returns it. A running
+/// service has to be restarted to notice.
+pub fn enrol(folder: &Path, file: &Path) -> anyhow::Result<EnrolledConsole> {
     let text = std::fs::read_to_string(file)
         .with_context(|| format!("{} could not be read", file.display()))?;
     let enrolment = EnrolmentFile::from_text(&text, jiff::Timestamp::now())?;
-    let name = enrolment.console_name.clone();
+    let console = EnrolledConsole::from(enrolment);
     let settings_file = SettingsFile::new(folder.join("student.toml"));
     let mut settings: StudentSettings = settings_file.load()?.value;
-    settings.enrol(enrolment.into());
+    settings.enrol(console.clone());
     settings_file.save(&settings)?;
-    Ok(name)
+    Ok(console)
 }

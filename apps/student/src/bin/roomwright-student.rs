@@ -71,7 +71,14 @@ fn main() -> ExitCode {
         Command::Service => as_service(),
         Command::Enrol { file } => {
             installed_folder().and_then(|folder| enrol(&folder, &file)).map(|console| {
-                println!("{console} can see this PC once the service has been restarted.");
+                let name = &console.name;
+                println!("{name} can see this PC once the service has been restarted.");
+                if console.may_note_pages {
+                    println!(
+                        "It may have this PC note the title and address of each web page. The \
+                         student is told."
+                    );
+                }
             })
         }
         Command::Undo => installed_folder().and_then(|folder| {
