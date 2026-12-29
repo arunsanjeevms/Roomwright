@@ -5,8 +5,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    io::Read,
-    path::{Path, PathBuf},
+    path::PathBuf,
     rc::Rc,
 };
 
@@ -27,6 +26,7 @@ use crate::{
     rules_form::{Draft, Problem, Tab, add_programs, add_websites, summary},
     rules_words::{Overview, moment, time_left},
     run::{pcs_in_words, sensible},
+    text_file::read_text,
     times::{TypedTime, in_rows},
     ui::{RulesRow, SheetKind, TimeRow},
 };
@@ -40,8 +40,6 @@ const LASTING: [(i64, &str); 5] = [
     (90, "1 hour 30 minutes"),
     (120, "2 hours"),
 ];
-/// Whatever is longer isn't a list that somebody made for a class.
-const LARGEST_LIST: u64 = 2 << 20;
 
 /// What the dialogs about rules are about.
 #[derive(Default)]
@@ -586,25 +584,6 @@ fn lasting(now: Timestamp, zone: &TimeZone) -> Vec<(Option<i64>, SharedString)> 
     choices
 }
 
-/// Reads a text file from whatever program wrote it.
-fn read_text(path: &Path) -> Result<String, String> {
-    let mut bytes = Vec::new();
-    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    file.take(LARGEST_LIST + 1).read_to_end(&mut bytes).map_err(|error| error.to_string())?;
-    if bytes.len() as u64 > LARGEST_LIST {
-        return Err("it is too large for a list".into());
-    }
-    let wide = |pair: fn([u8; 2]) -> u16| {
-        let (pairs, _) = bytes[2..].as_chunks::<2>();
-        String::from_utf16_lossy(&pairs.iter().copied().map(pair).collect::<Vec<_>>())
-    };
-    Ok(match bytes.as_slice() {
-        [0xFF, 0xFE, ..] => wide(u16::from_le_bytes),
-        [0xFE, 0xFF, ..] => wide(u16::from_be_bytes),
-        text => String::from_utf8_lossy(text).into_owned(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -635,26 +614,5 @@ mod tests {
         // A full minute stays as it is.
         let sharp: Timestamp = "2026-09-07T09:15:00Z".parse().unwrap();
         assert_eq!(lasting(sharp, &zone)[1].0, at("2026-09-07T09:45:00Z"));
-    }
-
-    #[test]
-    fn lists_can_come_from_any_program() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("list.txt");
-        let read = |bytes: &[u8]| {
-            std::fs::write(&path, bytes).unwrap();
-            read_text(&path)
-        };
-        let text = "bücher.example\r\nspiele.example";
-        assert_eq!(read(text.as_bytes()).as_deref(), Ok(text));
-        let wide = |bytes: fn(u16) -> [u8; 2]| {
-            "\u{FEFF}".encode_utf16().chain(text.encode_utf16()).flat_map(bytes).collect::<Vec<_>>()
-        };
-        assert_eq!(read(&wide(u16::to_le_bytes)).as_deref(), Ok(text));
-        assert_eq!(read(&wide(u16::to_be_bytes)).as_deref(), Ok(text));
-        assert_eq!(read(b"").as_deref(), Ok(""));
-        assert_eq!(read(&[0xFF, 0xFE, b'a']).as_deref(), Ok(""));
-        assert!(read(&vec![b'a'; LARGEST_LIST as usize + 1]).unwrap_err().contains("too large"));
-        assert!(read_text(&folder.path().join("gone.txt")).is_err());
     }
 }
