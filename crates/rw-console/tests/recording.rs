@@ -124,7 +124,7 @@ async fn what_is_encrypted_opens_only_with_the_password() {
     }
     let (teacher, _student, key) = connected(Role::Teacher).await;
     let secret = RecordingKey::new("blue whale 7").unwrap();
-    teacher.handle.set_recording_keys(vec![secret.clone()]);
+    teacher.handle.set_recording_keys(Some(secret.clone()), Vec::new());
     let settings = RecordingSettings { encrypt: true, format: RecordingFormat::Mkv, ..often() };
     teacher.handle.set_recording(settings).unwrap();
     teacher.handle.record(&[key], true);
@@ -204,17 +204,21 @@ async fn nothing_is_recorded_openly_while_the_password_is_missing() {
     }
     let (teacher, _student, key) = connected(Role::Teacher).await;
     teacher.handle.set_recording(RecordingSettings { encrypt: true, ..often() }).unwrap();
+    // One that can only open older recordings doesn't count.
+    let older = RecordingKey::new("red squirrel 6").unwrap();
+    teacher.handle.set_recording_keys(None, vec![older]);
+    assert!(!teacher.handle.has_recording_key());
     teacher.handle.record(&[key], true);
     let problem = || teacher.handle.recording_now()[&key].problem.clone();
     eventually("it says why not", || problem().is_some_and(|it| it.contains("password"))).await;
     assert!(all(&teacher).is_empty());
 
     let first = RecordingKey::new("blue whale 7").unwrap();
-    teacher.handle.set_recording_keys(vec![first.clone()]);
+    teacher.handle.set_recording_keys(Some(first.clone()), Vec::new());
     eventually("it has begun", || has_begun(&teacher, key)).await;
     // From now on, only the new password opens what is recorded.
-    let second = first.with_password("green turtle 8").unwrap();
-    teacher.handle.set_recording_keys(vec![second, first]);
+    let second = RecordingKey::new("green turtle 8").unwrap();
+    teacher.handle.set_recording_keys(Some(second), vec![first]);
     eventually("another film has begun", || all(&teacher).len() == 2).await;
     eventually("with pictures", || has_begun(&teacher, key)).await;
     teacher.handle.record(&[key], false);
