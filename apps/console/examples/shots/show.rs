@@ -18,15 +18,15 @@ use roomwright_console::{
     pictures::Pictures,
     practice::PracticeClass,
     ui::{
-        DeskState, DeskView, LookWindow, MainWindow, PlayerState, PlayerWindow, SheetKind,
-        TerminalWindow, Theme,
+        DeskState, DeskView, LookWindow, MainWindow, PlayerState, PlayerWindow, ReportsWindow,
+        SheetKind, TerminalWindow, Theme,
     },
 };
 use rw_console::{Console, ConsoleConfig};
 use rw_link::Identity;
 use rw_ui::offscreen::{Actor, Stage};
 use slint::{
-    ComponentHandle, Global, Model,
+    ComponentHandle, Global, Model, ModelRc, SharedString,
     language::ColorScheme,
     platform::{Key, WindowEvent},
 };
@@ -40,6 +40,7 @@ const SIZE: (f32, f32) = (1280.0, 800.0);
 const LOOK_SIZE: (f32, f32) = (1120.0, 760.0);
 const COMMAND_LINE_SIZE: (f32, f32) = (940.0, 620.0);
 const PLAYER_SIZE: (f32, f32) = (1040.0, 760.0);
+const REPORTS_SIZE: (f32, f32) = (1120.0, 780.0);
 /// Pictures are this much larger than on an ordinary screen, so that they stay
 /// sharp on others.
 const SCALE: f32 = 1.5;
@@ -302,6 +303,21 @@ impl Show {
         self.wait(Duration::from_millis(50));
     }
 
+    /// Looks at reports for a while.
+    pub fn reports(&self, action: impl FnOnce(&Reports) -> Done) -> Done {
+        self.window().invoke_open_reports();
+        self.wait(Duration::from_millis(50));
+        let window = self.app.reports_window().ok_or("no window for reports")?;
+        self.stage.show(&window, REPORTS_SIZE.0, REPORTS_SIZE.1, SCALE)?;
+        // Every PC has a lot to tell when the class begins.
+        self.wait(Duration::from_secs(3));
+        let reports = Reports { show: self, window };
+        let done = action(&reports);
+        reports.window.window().dispatch_event(WindowEvent::CloseRequested);
+        self.wait(Duration::from_millis(100));
+        done
+    }
+
     /// Where the newest recording of a student is in the open dialog.
     fn recording_of(&self, name: &str) -> i32 {
         let all = self.window().get_recordings();
@@ -485,6 +501,49 @@ impl Playing<'_> {
         let actor = self.show.stage.on(&self.window);
         actor.picture()?;
         self.show.wait(Duration::from_millis(250));
+        actor.save(&self.show.out.join(format!("{name}.png")))
+    }
+}
+
+/// The window with reports.
+pub struct Reports<'a> {
+    show: &'a Show,
+    window: ReportsWindow,
+}
+
+impl Reports<'_> {
+    /// Asks for something by the words of the lists.
+    pub fn ask(&self, subject: &str, way: &str, period: &str, words: &str) {
+        let place = |list: ModelRc<SharedString>, wanted: &str| {
+            list.iter().position(|option| option == wanted).expect("there is such an option") as i32
+        };
+        let window = &self.window;
+        window.set_subject(place(window.get_subjects(), subject));
+        window.invoke_other_subject();
+        window.set_way(place(window.get_ways(), way));
+        window.set_period(place(window.get_periods(), period));
+        window.set_words(words.into());
+        window.invoke_ask();
+        self.show.wait(Duration::from_millis(400));
+        self.show.until("the report is there", || !window.get_busy());
+    }
+
+    pub fn point_at_the_chart(&self) {
+        self.show.stage.on(&self.window).move_to(REPORTS_SIZE.0 * 0.55, 260.0);
+    }
+
+    pub fn choose_notes(&self) {
+        self.window.invoke_choose_notes();
+    }
+
+    pub fn colours(&self, scheme: ColorScheme) {
+        Theme::get(&self.window).invoke_choose(scheme);
+    }
+
+    pub fn save(&self, name: &str) -> Done {
+        let actor = self.show.stage.on(&self.window);
+        actor.picture()?;
+        self.show.wait(Duration::from_millis(400));
         actor.save(&self.show.out.join(format!("{name}.png")))
     }
 }

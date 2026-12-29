@@ -19,7 +19,7 @@ type Done = Result<(), Box<dyn Error>>;
 /// A name and what to photograph. Scenes leave the lesson as they found it.
 type Scene = (&'static str, fn(&Show) -> Done);
 
-const CLASS: [Scene; 27] = [
+const CLASS: [Scene; 28] = [
     ("room", room),
     ("chosen", chosen),
     ("eyes-up", eyes_up),
@@ -44,6 +44,7 @@ const CLASS: [Scene; 27] = [
     ("record", record),
     ("recordings", recordings),
     ("how-to-record", how_to_record),
+    ("reports", reports),
     ("power", power),
     ("places", places),
     ("settings", settings),
@@ -509,6 +510,34 @@ fn recordings(show: &Show) -> Done {
     show.escape();
     show.escape();
     Ok(())
+}
+
+fn reports(show: &Show) -> Done {
+    show.reports(|reports| {
+        // Everything of the last two weeks, however many holidays there were.
+        reports.ask("Programs", "By program", "Last 30 days", "");
+        reports.save("reports-programs")?;
+        reports.colours(ColorScheme::Dark);
+        reports.save("reports-programs-dark")?;
+        reports.colours(ColorScheme::Light);
+        reports.ask("Programs", "By student", "Last 30 days", "star hopper");
+        reports.save("reports-looked-for")?;
+        reports.ask("Websites", "By page", "Last 30 days", "");
+        reports.save("reports-pages")?;
+        reports.ask("Websites", "One by one", "Last 30 days", "");
+        reports.save("reports-one-by-one")?;
+        reports.ask("Time at the PC", "By day", "Last 30 days", "");
+        reports.save("reports-days")?;
+        reports.point_at_the_chart();
+        reports.save("reports-day")?;
+        reports.colours(ColorScheme::Dark);
+        reports.save("reports-days-dark")?;
+        reports.colours(ColorScheme::Light);
+        reports.ask("Programs", "By program", "Yesterday", "nothing like this");
+        reports.save("reports-empty")?;
+        reports.choose_notes();
+        reports.save("reports-notes")
+    })
 }
 
 fn how_to_record(show: &Show) -> Done {
