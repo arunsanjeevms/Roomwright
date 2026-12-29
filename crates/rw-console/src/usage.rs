@@ -43,7 +43,7 @@ pub struct ReportSettings {
 
 impl Default for ReportSettings {
     fn default() -> Self {
-        Self { notes: None, keep_days: 366, waiting: Vec::new(), to_forget: Vec::new() }
+        Self { notes: None, keep_days: 90, waiting: Vec::new(), to_forget: Vec::new() }
     }
 }
 
@@ -173,6 +173,10 @@ impl Shared {
             (notes.filter(|_| waiting.contains(pc)), to_forget.contains(pc))
         };
         let Some(session) = self.sessions().get(pc).cloned() else { return };
+        // It would refuse. Perhaps it is enrolled anew one day, and then it hears of it.
+        if session.role() != Some(Role::Admin) {
+            return;
+        }
         let forget = forget.then_some(UsageCommand::Forget);
         let configure = notes.map(UsageCommand::Configure);
         for wish in forget.into_iter().chain(configure) {
@@ -235,6 +239,11 @@ impl ConsoleHandle {
     /// What a PC notes, as far as it has told since this console started.
     pub fn usage_state(&self, pc: &PublicKey) -> Option<UsageState> {
         lock(&self.shared.usage.states).get(pc).cloned()
+    }
+
+    /// Whether there is any note at all.
+    pub fn has_usage(&self) -> bool {
+        self.shared.usage.history.oldest().is_ok_and(|oldest| oldest.is_some())
     }
 
     /// Reads what is new right away. [`ConsoleEvent::UsageChanged`] tells when some has

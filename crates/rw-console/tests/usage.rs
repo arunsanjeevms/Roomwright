@@ -141,14 +141,14 @@ async fn pages_are_noted_only_if_the_enrolment_allows_it() {
 async fn only_an_administrator_decides_and_a_viewer_reads_nothing() {
     let (mut teacher, _student, key) = connected(Role::Teacher).await;
     wait_for_state(&mut teacher, key, "the first news", |_| true).await;
+    // It doesn't even ask, but would once the PC has another enrolment.
     teacher.handle.set_usage(NAMES, 100).unwrap();
-    let is_refused = |event: &ConsoleEvent| {
-        matches!(event, ConsoleEvent::Failed { pc, action: "usage.configure", reason }
-            if *pc == key && reason.contains("Admin"))
-    };
-    teacher.wait_for("a refusal", is_refused).await;
-    let forget = teacher.handle.request(&key, Command::Usage(UsageCommand::Forget)).await;
-    assert_eq!(forget, Err(RequestError::Refused(Refusal::NeedsRole(Role::Admin))));
+    assert_eq!(teacher.handle.settings().reports.waiting, [key]);
+    for command in [UsageCommand::Configure(NAMES), UsageCommand::Forget] {
+        let refused = teacher.handle.request(&key, Command::Usage(command)).await;
+        assert_eq!(refused, Err(RequestError::Refused(Refusal::NeedsRole(Role::Admin))));
+    }
+    assert!(teacher.handle.usage_state(&key).unwrap().settings.is_off());
     let read = Command::Usage(UsageCommand::Read { log: 0, after: 0 });
     assert!(teacher.handle.request(&key, read.clone()).await.is_ok());
 
