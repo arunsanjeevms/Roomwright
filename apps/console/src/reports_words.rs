@@ -157,7 +157,7 @@ pub fn sum_in_words(table: &Table, about: About, by: By, zone: &TimeZone) -> (St
         (By::Student, _) => ("student", "students"),
         (By::Pc, _) => ("PC", "PCs"),
         (By::Day, _) => ("day", "days"),
-        (By::Each, _) => ("time", "times"),
+        (By::Each, _) => ("entry", "entries"),
     };
     let rows = table.rows.len();
     let count = if rows == 1 { format!("1 {one}") } else { format!("{} {many}", grouped(rows)) };
@@ -190,7 +190,7 @@ fn has_bars(by: By) -> bool {
 
 /// The columns, how wide they are at least, and how many shares of the rest there are.
 pub fn columns(table: &Table, by: By) -> (Vec<ReportColumn>, f32, f32) {
-    let columns: Vec<ReportColumn> = table
+    let mut columns: Vec<ReportColumn> = table
         .columns
         .iter()
         .enumerate()
@@ -199,11 +199,11 @@ pub fn columns(table: &Table, by: By) -> (Vec<ReportColumn>, f32, f32) {
             // With room for the mark that says how the table is sorted.
             let title = column.title.chars().count() as f32 * 7.6 + 20.0;
             let (width, share) = match column.width {
-                _ if has_bar => (210.0, 1.0),
-                Width::Small => (title.max(82.0), 0.0),
+                _ if has_bar => (224.0, 1.0),
+                Width::Small => (title.max(90.0), 0.0),
                 Width::Medium => (146.0, 0.0),
                 Width::Name => (130.0, 1.0),
-                Width::Wide => (190.0, 2.0),
+                Width::Wide => (170.0, 2.0),
             };
             ReportColumn {
                 title: column.title.into(),
@@ -214,6 +214,10 @@ pub fn columns(table: &Table, by: By) -> (Vec<ReportColumn>, f32, f32) {
             }
         })
         .collect();
+    // Numbers alone spread out evenly.
+    if columns.iter().all(|column| column.share == 0.0) {
+        columns.iter_mut().for_each(|column| column.share = 1.0);
+    }
     let width = columns.iter().map(|column| column.width).sum();
     let share = columns.iter().map(|column| column.share).sum();
     (columns, width, share)
@@ -505,7 +509,8 @@ mod tests {
     #[test]
     fn only_ranked_rows_have_bars() {
         let table = by_day(&[(day(2026, 12, 4), 95)]);
-        assert!(columns(&table, By::Day).0.iter().all(|column| !column.has_bar));
+        let (days, _, share) = columns(&table, By::Day);
+        assert!(days.iter().all(|column| !column.has_bar) && share == 3.0);
         let (ranked, width, share) = columns(&table, By::Student);
         assert_eq!(ranked.iter().filter(|column| column.has_bar).count(), 1);
         assert!(ranked[1].has_bar && width > 210.0 && share == 1.0);
