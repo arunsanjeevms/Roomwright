@@ -150,7 +150,7 @@ impl Teacher {
             count.fetch_add(1, Ordering::Relaxed);
             decode(pc, connection, packet);
         });
-        let config = ConsoleConfig { folder, listen: None };
+        let config = ConsoleConfig::new(folder);
         let (console, events) = Console::start(config, Identity::generate()?, media).await?;
         let handle = console.handle();
         Ok(Self { console, handle, events, links: HashMap::new(), arrived, pictures })
