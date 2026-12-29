@@ -8,9 +8,9 @@
 mod show;
 mod slide;
 
-use std::{error::Error, path::PathBuf, time::Duration};
+use std::{error::Error, path::PathBuf, process::Command, time::Duration};
 
-use roomwright_console::ui::DeskState;
+use roomwright_console::ui::{DeskState, DeskView, SheetKind, TapeState};
 use show::{Show, click_in};
 use slint::{Model, language::ColorScheme, platform::Key};
 
@@ -19,7 +19,7 @@ type Done = Result<(), Box<dyn Error>>;
 /// A name and what to photograph. Scenes leave the lesson as they found it.
 type Scene = (&'static str, fn(&Show) -> Done);
 
-const CLASS: [Scene; 24] = [
+const CLASS: [Scene; 27] = [
     ("room", room),
     ("chosen", chosen),
     ("eyes-up", eyes_up),
@@ -41,6 +41,9 @@ const CLASS: [Scene; 24] = [
     ("rules", rules),
     ("time-limit", time_limit),
     ("write-rules", write_rules),
+    ("record", record),
+    ("recordings", recordings),
+    ("how-to-record", how_to_record),
     ("power", power),
     ("places", places),
     ("settings", settings),
@@ -50,6 +53,13 @@ const CLASS: [Scene; 24] = [
 const A_MOMENT: Duration = Duration::from_millis(1_400);
 
 fn main() -> Done {
+    // The pictures shouldn't tell where they were made. A program can't safely change
+    // its own time zone, but it can start itself again.
+    if std::env::var_os("TZ").is_none() {
+        let mut again = Command::new(std::env::current_exe()?);
+        let ended = again.args(std::env::args_os().skip(1)).env("TZ", "Europe/London").status()?;
+        return if ended.success() { Ok(()) } else { Err("some pictures are missing".into()) };
+    }
     let mut args = std::env::args().skip(1);
     let folder = PathBuf::from(args.next().unwrap_or_else(|| "target/shots".into()));
     let filter = args.next().unwrap_or_default();
@@ -449,6 +459,84 @@ fn time_limit(show: &Show) -> Done {
     Ok(())
 }
 
+fn record(show: &Show) -> Done {
+    show.click("Dev Patel");
+    show.main().holding(Key::Control, |_| {
+        ["Amira Khan", "Ben Otieno"].iter().for_each(|name| show.click(name));
+    });
+    show.click("Record");
+    show.until("their screens are recorded", || show.desks().iter().any(is_recorded));
+    show.save("record")?;
+    show.look_at("Dev Patel", |look| look.save("record-student"))?;
+    show.wait(Duration::from_secs(6));
+    show.with_control("2");
+    show.save("record-grid")?;
+    show.with_control("1");
+    show.click("Recording 3 screens");
+    show.click("Stop recording");
+    show.escape();
+    show.escape();
+    Ok(())
+}
+
+fn is_recorded(desk: &DeskView) -> bool {
+    desk.tape == TapeState::Running
+}
+
+fn recordings(show: &Show) -> Done {
+    // One is still being made.
+    show.click("Grace Lin");
+    show.click("Record");
+    show.until("the screen is recorded", || show.desks().iter().any(is_recorded));
+    show.wait(Duration::from_secs(3));
+    show.dialog(SheetKind::Recordings);
+    show.save("recordings")?;
+    show.play("Dev Patel", |player| {
+        player.jump_to_the_middle();
+        player.at(r"C:\Users\Ms Okonkwo\Videos\Roomwright");
+        player.save("watch-recording")?;
+        player.colours(ColorScheme::Dark);
+        player.save("watch-recording-dark")
+    })?;
+    show.choose_recording("Amira Khan");
+    show.click("Delete…");
+    show.save("recordings-delete")?;
+    show.colours(ColorScheme::Dark);
+    show.save("recordings-dark")?;
+    show.colours(ColorScheme::Light);
+    show.click("Keep");
+    show.click("Stop recording");
+    show.escape();
+    show.escape();
+    Ok(())
+}
+
+fn how_to_record(show: &Show) -> Done {
+    show.dialog(SheetKind::RecordSettings);
+    show.window().set_record_folder(r"C:\Users\Ms Okonkwo\Videos\Roomwright".into());
+    show.save("how-to-record")?;
+    show.click("When");
+    show.save("how-to-record-when")?;
+    show.click("At certain times");
+    show.save("how-to-record-times")?;
+    show.colours(ColorScheme::Dark);
+    show.save("how-to-record-times-dark")?;
+    show.colours(ColorScheme::Light);
+    show.click("Always");
+    show.save("how-to-record-always")?;
+    show.click("Files");
+    show.save("how-to-record-files")?;
+    show.click("Begin a new file after");
+    show.click("Encrypt recordings");
+    show.click("Password for recordings");
+    show.type_text("river");
+    show.click("Save");
+    show.save("how-to-record-password")?;
+    show.escape();
+    show.escape();
+    Ok(())
+}
+
 fn write_rules(show: &Show) -> Done {
     show.click("Rules…");
     show.click("Change Exam…");
@@ -458,8 +546,6 @@ fn write_rules(show: &Show) -> Done {
     }
     show.click("At certain times of the week");
     show.click("Another time");
-    // Wherever these pictures are made.
-    show.window().set_rules_zone("Europe/London".into());
     show.save("write-rules-times")?;
     show.colours(ColorScheme::Dark);
     show.save("write-rules-times-dark")?;
