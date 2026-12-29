@@ -1,0 +1,899 @@
+// What students may use, and for how long: choosing rules and writing them.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Fine, Glyph, Rule, PushButton, IconButton, Tone, TextField, TextArea, CheckRow, Segmented,
+    Select, SliderBar, Field, Notice, Sheet, FocusRing
+} from "@rw/controls.slint";
+
+// One set of rules in the list.
+export struct RulesRow {
+    name: string,
+    // What they do, such as "No internet · Silent".
+    summary: string,
+    // Who has them, such as "3 PCs". Empty if nobody does.
+    users: string,
+}
+
+// A set of rules while it is being written. The times are a list of their own.
+export struct RulesForm {
+    name: string,
+
+    // 0: all, 1: all except the listed ones, 2: only those, 3: none
+    apps-mode: int,
+    apps: string,
+
+    no-internet: bool,
+    sites-mode: int,
+    sites: string,
+    words: string,
+    // 0: a blocked page closes, 1: with a notice, 2: another page takes its place
+    on-block: int,
+    notice: string,
+    instead: string,
+
+    no-usb: bool,
+    no-discs: bool,
+    no-printing: bool,
+    no-task-manager: bool,
+    no-lock: bool,
+    no-switching: bool,
+    no-sign-out: bool,
+    no-password-change: bool,
+    // 0: as loud as they like, 1: no louder than this, 2: silent
+    sound: int,
+    loudest: float,
+
+    limited: bool,
+    minutes: string,
+    // What happens when the time is up, in the order of the dialog.
+    then: int,
+    // How many seconds of warning they get.
+    countdown: float,
+    warning: string,
+    administrators: bool,
+
+    timed: bool,
+}
+
+// A time of the week, over and over.
+export struct TimeRow {
+    // Monday to Sunday.
+    days: [bool],
+    from: string,
+    to: string,
+}
+
+component RulesLine {
+    in property <RulesRow> rules;
+    in property <bool> chosen;
+    in property <bool> has-keyboard;
+    callback choose;
+    callback use;
+    callback change;
+
+    height: 54px;
+    accessible-role: radio-button;
+    accessible-label: root.rules.name;
+    accessible-description: root.rules.summary + (root.rules.users != "" ? ". " + root.rules.users : "");
+    accessible-checkable: true;
+    accessible-checked: root.chosen;
+    accessible-action-default => { root.choose(); }
+
+    Rectangle {
+        background: root.chosen ? Theme.blue-wash : touch.has-hover ? Theme.sunken : transparent;
+    }
+
+    touch := TouchArea {
+        clicked => { root.choose(); }
+        double-clicked => { root.use(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 12px;
+        cross-axis-alignment: center;
+
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            border-width: root.chosen ? 5px : 1.5px;
+            border-color: root.chosen ? Theme.blue : Theme.edge;
+            background: Theme.panel;
+            if root.has-keyboard: FocusRing { radius: 9px; }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Words { text: root.rules.name; font-weight: 600; overflow: elide; }
+            Fine { text: root.rules.summary; overflow: elide; }
+        }
+
+        if root.rules.users != "": Fine { text: root.rules.users; }
+
+        IconButton {
+            icon: Icons.rename;
+            tint: Theme.soft;
+            label: @tr("Change {}…", root.rules.name);
+            clicked => { root.change(); }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.frame;
+    }
+}
+
+export component RulesSheet inherits Sheet {
+    in property <string> audience;
+    // What applies there now, in a sentence. Empty if nothing does.
+    in property <string> now;
+    in property <[RulesRow]> sets;
+    in-out property <int> current;
+    // "Until I end them", "1 hour" and so on.
+    in property <[string]> lasting;
+    in-out property <int> lasts;
+    callback use;
+    callback end;
+    callback change(index: int);
+    callback new;
+    title: @tr("Rules for {}", root.audience);
+    sheet-width: 540px;
+
+    function pick(index: int) {
+        if (index >= 0 && index < root.sets.length) { root.current = index; }
+    }
+
+    if root.now != "": Notice {
+        text: root.now;
+        icon: Icons.rules;
+        marker: Theme.blue;
+        wash: Theme.blue-wash;
+    }
+
+    Rectangle {
+        height: min(5 * 54px, max(1, root.sets.length) * 54px);
+        border-width: 1px;
+        border-color: keys.has-focus ? Theme.blue : Theme.frame;
+        border-radius: Theme.corner;
+        clip: true;
+        accessible-role: radio-group;
+        accessible-label: @tr("Rules");
+
+        if root.sets.length == 0: Fine {
+            text: @tr("There are no rules yet.");
+            font-size: Theme.body;
+            horizontal-alignment: center;
+        }
+
+        list := ScrollView {
+            VerticalLayout {
+                alignment: start;
+                for rules[index] in root.sets: RulesLine {
+                    rules: rules;
+                    chosen: index == root.current;
+                    has-keyboard: index == root.current && keys.has-focus;
+                    choose => { root.pick(index); keys.focus(); }
+                    use => { root.pick(index); root.use(); }
+                    change => { root.change(index); }
+                }
+            }
+        }
+
+        keys := FocusScope {
+            width: 0px;
+            height: 0px;
+            key-pressed(event) => {
+                if (event.text == Key.UpArrow) {
+                    root.pick(root.current - 1);
+                    return accept;
+                }
+                if (event.text == Key.DownArrow) {
+                    root.pick(root.current + 1);
+                    return accept;
+                }
+                if (event.text == Key.Return && root.sets.length > 0) {
+                    root.use();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        PushButton { text: @tr("New rules…"); icon: Icons.plus; clicked => { root.new(); } }
+    }
+
+    Field {
+        title: @tr("How long");
+        note: @tr("PCs keep to the rules by themselves, also after a restart and without this console. Those that are off get them when they are back.");
+        Select { label: parent.title; options: root.lasting; current <=> root.lasts; }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        if root.now != "": PushButton { text: @tr("End the rules"); clicked => { root.end(); } }
+        Rectangle { horizontal-stretch: 1; }
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton {
+            text: root.sets.length > 0 ? @tr("Use “{}”", root.sets[root.current].name) : @tr("Use");
+            icon: Icons.rules;
+            tone: Tone.primary;
+            enabled: root.sets.length > 0;
+            clicked => { root.use(); }
+        }
+    }
+
+    init => { keys.focus(); }
+}
+
+// All, all except some, only some, or none.
+component ModeChoice inherits HorizontalLayout {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in-out property <int> mode;
+    alignment: start;
+
+    Segmented {
+        label: root.label;
+        enabled: root.enabled;
+        options: [@tr("All"), @tr("All except these"), @tr("Only these"), @tr("None")];
+        current <=> root.mode;
+    }
+}
+
+component ListButtons inherits HorizontalLayout {
+    in property <bool> enabled: true;
+    callback import;
+    callback export;
+    spacing: 8px;
+    alignment: start;
+
+    PushButton { text: @tr("Add from a file…"); enabled: root.enabled; clicked => { root.import(); } }
+    PushButton { text: @tr("Save to a file…"); enabled: root.enabled; clicked => { root.export(); } }
+}
+
+component ProgramsTab inherits VerticalLayout {
+    in-out property <RulesForm> form;
+    // Those that are open on the PCs, once someone has asked for them.
+    in property <[string]> open-now;
+    callback look-for-open;
+    callback add-open(index: int);
+    callback import;
+    callback export;
+    property <bool> uses-list: root.form.apps-mode == 1 || root.form.apps-mode == 2;
+    spacing: 12px;
+    alignment: start;
+
+    ModeChoice { label: @tr("Programs that students may use"); mode <=> root.form.apps-mode; }
+
+    lines := TextArea {
+        height: 190px;
+        label: @tr("Programs, one on each line");
+        placeholder: @tr("One on each line, such as game.exe, game*.exe or C:\\Games");
+        enabled: root.uses-list;
+        text <=> root.form.apps;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        if root.open-now.length == 0: PushButton {
+            text: @tr("Choose from what is open…");
+            enabled: root.uses-list;
+            // The button goes away, and mustn't take the keyboard with it.
+            clicked => { lines.focus(); root.look-for-open(); }
+        }
+
+        if root.open-now.length > 0: Select {
+            horizontal-stretch: 1;
+            label: @tr("Add one that is open");
+            placeholder: self.label;
+            enabled: root.uses-list;
+            options: root.open-now;
+            current: -1;
+            chosen(index) => { root.add-open(index); self.current = -1; }
+        }
+
+        ListButtons { enabled: root.uses-list; import => { root.import(); } export => { root.export(); } }
+
+        if root.open-now.length == 0: Rectangle { horizontal-stretch: 1; }
+    }
+
+    Fine {
+        text: @tr("Windows itself always works. A program that is open already gets a minute, so that students can save.");
+        wrap: word-wrap;
+    }
+}
+
+component WebsitesTab inherits VerticalLayout {
+    in-out property <RulesForm> form;
+    callback import;
+    callback export;
+    property <bool> online: !root.form.no-internet;
+    property <bool> uses-list: root.online && (root.form.sites-mode == 1 || root.form.sites-mode == 2);
+    spacing: 12px;
+    alignment: start;
+
+    CheckRow {
+        text: @tr("No internet at all");
+        note: @tr("This console and everything else in the school's own network can still be reached.");
+        checked <=> root.form.no-internet;
+    }
+
+    ModeChoice { label: @tr("Websites that students may open"); enabled: root.online; mode <=> root.form.sites-mode; }
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        VerticalLayout {
+            horizontal-stretch: 3;
+            preferred-width: 0px;
+            spacing: 8px;
+            alignment: start;
+
+            TextArea {
+                height: 172px;
+                label: @tr("Websites, one on each line");
+                placeholder: @tr("One on each line, such as example.com or example.com/games");
+                enabled: root.uses-list;
+                text <=> root.form.sites;
+            }
+
+            ListButtons { enabled: root.uses-list; import => { root.import(); } export => { root.export(); } }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 2;
+            preferred-width: 0px;
+            spacing: 12px;
+            alignment: start;
+
+            Field {
+                title: @tr("Also blocked: words in the title");
+                TextArea {
+                    height: 62px;
+                    label: parent.title;
+                    placeholder: @tr("One on each line");
+                    enabled: root.online;
+                    text <=> root.form.words;
+                }
+            }
+
+            Field {
+                title: @tr("A blocked page");
+                Select {
+                    label: parent.title;
+                    enabled: root.online;
+                    options: [@tr("Closes"), @tr("Closes with a notice"), @tr("Makes way for another")];
+                    current <=> root.form.on-block;
+                }
+
+                if root.form.on-block == 1: TextField {
+                    label: @tr("What the notice says");
+                    placeholder: @tr("Such as “Not now, please.”");
+                    enabled: root.online;
+                    text <=> root.form.notice;
+                }
+
+                if root.form.on-block == 2: TextField {
+                    label: @tr("The page that opens instead");
+                    placeholder: "example.com/lesson";
+                    enabled: root.online;
+                    text <=> root.form.instead;
+                }
+            }
+        }
+    }
+}
+
+component PcTab inherits VerticalLayout {
+    in-out property <RulesForm> form;
+    spacing: 14px;
+    alignment: start;
+
+    Field {
+        title: @tr("Not allowed");
+        HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                CheckRow { text: @tr("USB drives"); checked <=> root.form.no-usb; }
+                CheckRow { text: @tr("CDs and DVDs"); checked <=> root.form.no-discs; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                CheckRow { text: @tr("Printing"); checked <=> root.form.no-printing; }
+                CheckRow { text: @tr("Task Manager"); checked <=> root.form.no-task-manager; }
+            }
+        }
+    }
+
+    Field {
+        title: @tr("Missing after Ctrl+Alt+Del");
+        note: @tr("The keys themselves always work.");
+        HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                CheckRow { text: @tr("Lock"); checked <=> root.form.no-lock; }
+                CheckRow { text: @tr("Switch user"); checked <=> root.form.no-switching; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                CheckRow { text: @tr("Sign out"); checked <=> root.form.no-sign-out; }
+                CheckRow { text: @tr("Change a password"); checked <=> root.form.no-password-change; }
+            }
+        }
+    }
+
+    Field {
+        title: @tr("Sound");
+        HorizontalLayout {
+            spacing: 14px;
+            cross-axis-alignment: center;
+            Segmented {
+                label: @tr("Sound");
+                options: [@tr("As they like"), @tr("No louder than"), @tr("Silent")];
+                current <=> root.form.sound;
+            }
+            SliderBar {
+                horizontal-stretch: 1;
+                label: @tr("The loudest it may be, in percent");
+                enabled: root.form.sound == 1;
+                minimum: 5;
+                maximum: 95;
+                step: 5;
+                value <=> root.form.loudest;
+            }
+            Words {
+                width: 40px;
+                horizontal-alignment: right;
+                color: root.form.sound == 1 ? Theme.ink : Theme.soft;
+                text: round(root.form.loudest) + "%";
+            }
+        }
+    }
+}
+
+component TimeTab inherits VerticalLayout {
+    in-out property <RulesForm> form;
+    in-out property <string> password;
+    in property <bool> has-password;
+    // The one there is goes as soon as the rules are saved.
+    in-out property <bool> forget;
+    property <bool> on: root.form.limited;
+    spacing: 12px;
+    alignment: start;
+
+    CheckRow {
+        text: @tr("Limit how long each student can use the PC in a day");
+        note: @tr("It counts while they are working, for each student by name.");
+        checked <=> root.form.limited;
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        Field {
+            title: @tr("Minutes a day");
+            TextField { width: 110px; label: parent.title; enabled: root.on; text <=> root.form.minutes; }
+        }
+
+        Field {
+            horizontal-stretch: 1;
+            title: @tr("When the time is up");
+            Select {
+                label: parent.title;
+                enabled: root.on;
+                options: [
+                    @tr("They are signed out"), @tr("Windows locks"), @tr("The PC shuts down"),
+                    @tr("The PC restarts"), @tr("The PC goes to sleep"), @tr("The PC hibernates")
+                ];
+                current <=> root.form.then;
+            }
+        }
+
+        Field {
+            horizontal-stretch: 1;
+            title: @tr("Countdown before that");
+            HorizontalLayout {
+                spacing: 8px;
+                height: 34px;
+                cross-axis-alignment: center;
+                SliderBar {
+                    horizontal-stretch: 1;
+                    label: @tr("Countdown in seconds");
+                    enabled: root.on;
+                    minimum: 15;
+                    maximum: 300;
+                    step: 15;
+                    value <=> root.form.countdown;
+                }
+                Words {
+                    width: 44px;
+                    horizontal-alignment: right;
+                    color: root.on ? Theme.ink : Theme.soft;
+                    property <int> seconds: round(root.form.countdown);
+                    text: floor(self.seconds / 60) + ":" + (mod(self.seconds, 60) < 10 ? "0" : "") + mod(self.seconds, 60);
+                }
+            }
+        }
+    }
+
+    Field {
+        title: @tr("What they read five minutes before");
+        TextField {
+            label: parent.title;
+            placeholder: @tr("Leave it empty if they needn't be warned");
+            enabled: root.on;
+            text <=> root.form.warning;
+        }
+    }
+
+    CheckRow { text: @tr("It counts for administrators too"); enabled: root.on; checked <=> root.form.administrators; }
+
+    Rule { }
+
+    Field {
+        title: @tr("Your password for more time");
+        note: @tr("Type it at a student's PC, and they can finish. It is the same for all rules, and every PC gets it as soon as you save.");
+        HorizontalLayout {
+            spacing: 8px;
+            secret := TextField {
+                horizontal-stretch: 1;
+                label: @tr("Your password for more time");
+                secret: true;
+                placeholder: !root.has-password ? @tr("None yet, so more time only comes from here")
+                    : root.forget ? @tr("It goes when you save")
+                    : @tr("There is one. Type a new one to change it");
+                text <=> root.password;
+            }
+            if root.has-password && !root.forget: PushButton {
+                text: @tr("Forget it");
+                // The button goes away, and mustn't take the keyboard with it.
+                clicked => { secret.focus(); root.forget = true; }
+            }
+        }
+    }
+}
+
+component DayButton {
+    in property <string> text;
+    in property <string> label;
+    in property <bool> on;
+    callback clicked;
+    width: 36px;
+    height: 34px;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        border-radius: Theme.corner;
+        border-width: root.on ? 0px : 1px;
+        border-color: Theme.edge;
+        background: root.on ? Theme.blue : area.has-hover ? Theme.sunken : Theme.panel;
+        Words { text: root.text; color: root.on ? Theme.on-marker : Theme.ink; font-weight: root.on ? 600 : 500; }
+    }
+
+    if keys.has-focus: FocusRing { }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        area := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    }
+}
+
+component WhenTab inherits VerticalLayout {
+    in-out property <RulesForm> form;
+    in property <[TimeRow]> times;
+    // Where the school is, such as "Europe/Berlin".
+    in property <string> zone;
+    callback add;
+    callback take-out(index: int);
+    spacing: 12px;
+    alignment: start;
+
+    property <[string]> short: [@tr("Mo"), @tr("Tu"), @tr("We"), @tr("Th"), @tr("Fr"), @tr("Sa"), @tr("Su")];
+    property <[string]> long: [
+        @tr("Monday"), @tr("Tuesday"), @tr("Wednesday"), @tr("Thursday"), @tr("Friday"), @tr("Saturday"), @tr("Sunday")
+    ];
+
+    HorizontalLayout {
+        alignment: start;
+        Segmented {
+            label: @tr("When the rules apply");
+            options: [@tr("Always"), @tr("At certain times of the week")];
+            current: root.form.timed ? 1 : 0;
+            chosen(index) => { root.form.timed = index == 1; }
+        }
+    }
+
+    if !root.form.timed: Words {
+        text: @tr("They apply from the moment you use them until you end them.");
+        color: Theme.soft;
+        wrap: word-wrap;
+    }
+
+    if root.form.timed: VerticalLayout {
+        spacing: 10px;
+
+        for time[index] in root.times: HorizontalLayout {
+            spacing: 4px;
+            cross-axis-alignment: center;
+
+            for on[day] in time.days: DayButton {
+                text: root.short[day];
+                label: root.long[day] + ", " + @tr("time {}", index + 1);
+                on: on;
+                clicked => { on = !on; }
+            }
+
+            Rectangle { width: 10px; }
+            TextField {
+                width: 72px;
+                label: @tr("From, time {}", index + 1);
+                placeholder: "08:00";
+                text: time.from;
+                edited(text) => { time.from = text; }
+            }
+            Words { text: @tr("to"); }
+            TextField {
+                width: 72px;
+                label: @tr("To, time {}", index + 1);
+                placeholder: "13:00";
+                text: time.to;
+                edited(text) => { time.to = text; }
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            if root.times.length > 1: IconButton {
+                icon: Icons.close;
+                tint: Theme.soft;
+                label: @tr("Take time {} out", index + 1);
+                // The button goes away, and mustn't take the keyboard with it.
+                clicked => { another.focus(); root.take-out(index); }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            another := PushButton { text: @tr("Another time"); icon: Icons.plus; clicked => { root.add(); } }
+        }
+
+        Fine {
+            text: @tr("The clock of your school counts ({}), whatever a student's PC shows. A time may go past midnight.", root.zone);
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component EditRulesSheet inherits Sheet {
+    in-out property <RulesForm> form;
+    in-out property <int> tab;
+    in property <[TimeRow]> times;
+    in property <string> zone;
+    in property <[string]> open-now;
+    in property <bool> is-new;
+    in property <bool> has-password;
+    // Who gets the change at once. Empty if nobody uses these rules.
+    in property <string> users;
+    // What came of a file, for example.
+    in property <string> note;
+    in property <string> problem;
+    callback look-for-open;
+    callback add-open(index: int);
+    callback import(websites: bool);
+    callback export(websites: bool);
+    callback add-time;
+    callback take-time-out(index: int);
+    // With a new password for more time, or to forget the one there is.
+    callback save(password: string, forget: bool);
+    callback delete;
+    title: root.is-new ? @tr("New rules") : @tr("Change rules");
+    sheet-width: 700px;
+
+    property <string> password;
+    property <bool> forget;
+    // The first click on "Delete" only asks.
+    property <bool> asks;
+
+    name := TextField {
+        label: @tr("Name of these rules");
+        placeholder: @tr("What these rules are called, such as Exam");
+        text <=> root.form.name;
+        accepted => { root.save(root.password, root.forget); }
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        Segmented {
+            label: @tr("What they are about");
+            options: [@tr("Programs"), @tr("Websites"), @tr("The PC"), @tr("Time limit"), @tr("When")];
+            icons: [Icons.programs, Icons.web, Icons.desktop, Icons.clock, Icons.calendar];
+            current <=> root.tab;
+        }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        preferred-height: 366px;
+        min-height: 140px;
+        border-radius: Theme.corner;
+        border-width: 1px;
+        border-color: Theme.frame;
+        clip: true;
+
+        ScrollView {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+
+            VerticalLayout {
+                padding: 14px;
+                alignment: start;
+
+                if root.tab == 0: ProgramsTab {
+                    form <=> root.form;
+                    open-now: root.open-now;
+                    look-for-open => { root.look-for-open(); }
+                    add-open(index) => { root.add-open(index); }
+                    import => { root.import(false); }
+                    export => { root.export(false); }
+                }
+
+                if root.tab == 1: WebsitesTab {
+                    form <=> root.form;
+                    import => { root.import(true); }
+                    export => { root.export(true); }
+                }
+
+                if root.tab == 2: PcTab { form <=> root.form; }
+
+                if root.tab == 3: TimeTab {
+                    form <=> root.form;
+                    password <=> root.password;
+                    has-password: root.has-password;
+                    forget <=> root.forget;
+                }
+
+                if root.tab == 4: WhenTab {
+                    form <=> root.form;
+                    times: root.times;
+                    zone: root.zone;
+                    add => { root.add-time(); }
+                    take-out(index) => { root.take-time-out(index); }
+                }
+            }
+        }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+    if root.problem == "" && root.note != "": Notice {
+        text: root.note;
+        icon: Icons.check;
+        marker: Theme.blue;
+        wash: Theme.blue-wash;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        if !root.is-new: PushButton {
+            text: root.asks ? @tr("Yes, delete them") : @tr("Delete…");
+            tone: root.asks ? Tone.danger : Tone.plain;
+            clicked => {
+                if (root.asks) { root.delete(); } else { root.asks = true; }
+            }
+        }
+
+        Fine {
+            horizontal-stretch: 1;
+            text: root.asks && root.users != "" ? @tr("PCs that have them keep them until you end them there.") : root.users;
+            wrap: word-wrap;
+        }
+
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton { text: @tr("Save"); tone: Tone.primary; clicked => { root.save(root.password, root.forget); } }
+    }
+
+    init => { name.write-on(); }
+}
+
+export component MoreTimeSheet inherits Sheet {
+    in property <string> audience;
+    // How much is left, such as "12 minutes left today".
+    in property <string> left;
+    callback give(minutes: int);
+    title: @tr("More time for {}", root.audience);
+    sheet-width: 440px;
+    property <[int]> minutes: [5, 10, 15, 30, 60];
+
+    if root.left != "": Words { text: root.left; wrap: word-wrap; }
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: 10px;
+        cross-axis-alignment: center;
+        choice := Segmented {
+            label: @tr("How many minutes");
+            options: ["5", "10", "15", "30", "60"];
+            current: 2;
+        }
+        Words { text: @tr("minutes"); }
+    }
+
+    Fine {
+        text: @tr("It counts for today, and only for whoever is signed in now.");
+        wrap: word-wrap;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton {
+            text: @tr("Give {} minutes", root.minutes[choice.current]);
+            icon: Icons.clock;
+            tone: Tone.primary;
+            clicked => { root.give(root.minutes[choice.current]); }
+        }
+    }
+
+    init => { choice.focus(); }
+}
+
+// In the tray at the bottom: which rules the class has.
+export component RulesChip {
+    in property <string> text;
+    in property <bool> paused;
+    callback clicked;
+    max-width: 260px;
+    height: 28px;
+    accessible-role: button;
+    accessible-label: @tr("Rules: {}", root.text);
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        border-radius: 14px;
+        background: area.has-hover ? Theme.sunken : root.paused ? transparent : Theme.blue-wash;
+        border-width: root.paused ? 1px : 0px;
+        border-color: Theme.frame;
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 6px;
+        cross-axis-alignment: center;
+        Glyph { source: root.paused ? Icons.pause : Icons.rules; size: 16px; colorize: root.paused ? Theme.soft : Theme.blue; }
+        Words { text: root.text; font-size: 13px; overflow: elide; accessible-role: none; }
+    }
+
+    area := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
