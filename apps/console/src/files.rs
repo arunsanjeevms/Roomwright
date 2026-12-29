@@ -57,6 +57,8 @@ pub enum Wanted {
     Folders,
     /// One folder for collected files.
     Place,
+    /// A text file with programs or websites.
+    List,
 }
 
 /// Something that is about to be handed out.
