@@ -34,6 +34,9 @@ pub struct RulesSettings {
     pub password: Option<HashedPassword>,
     /// What PCs hear when they come back.
     pub waiting: Vec<WaitingOrder>,
+    /// Which rules are ours. Without one it's this console's key, but teachers who share
+    /// a console have rules of their own.
+    pub library: Option<PublicKey>,
 }
 
 /// Something to do about the rules of a PC.
@@ -154,7 +157,12 @@ impl Default for RulesSettings {
             }),
             ..named(4, "One hour a day")
         };
-        Self { sets: vec![exam, no_games, quiet, one_hour], password: None, waiting: Vec::new() }
+        Self {
+            sets: vec![exam, no_games, quiet, one_hour],
+            password: None,
+            waiting: Vec::new(),
+            library: None,
+        }
     }
 }
 
@@ -169,7 +177,7 @@ impl Shared {
     /// Gives a PC the rules that have been changed since it got them from here.
     fn update_rules(self: &Arc<Self>, pc: &PublicKey) {
         let Some(session) = self.sessions().get(pc).cloned() else { return };
-        let library = self.identity.public();
+        let library = self.library();
         for version in self.rules_of(pc).filter(|version| version.library == library) {
             let latest = self.settings().rules.rules(library, version.id, None);
             let changed = latest.filter(|rules| rules.edition != version.edition);
@@ -177,6 +185,10 @@ impl Shared {
                 self.send(pc, &Command::Rules(RulesCommand::Update(rules)));
             }
         }
+    }
+
+    fn library(&self) -> PublicKey {
+        self.settings().rules.library.unwrap_or_else(|| self.identity.public())
     }
 
     /// The rules in place on a PC, and the ones that apply again after them.
@@ -250,7 +262,7 @@ impl ConsoleHandle {
 
     /// Every PC that has these rules, whether they apply now or again later.
     pub fn who_has_rules(&self, id: u64) -> Vec<PublicKey> {
-        let library = self.public_key();
+        let library = self.shared.library();
         let mut pcs: Vec<PublicKey> = lock(&self.shared.in_place).keys().copied().collect();
         pcs.retain(|pc| {
             let mut versions = self.shared.rules_of(pc);
@@ -310,7 +322,8 @@ impl ConsoleHandle {
         order: RulesOrder,
     ) -> impl Future<Output = Result<Delivery, RequestError>> + Send + use<> {
         let shared = Arc::clone(&self.shared);
-        let command = shared.settings().rules.command(self.public_key(), &order);
+        let library = shared.library();
+        let command = shared.settings().rules.command(library, &order);
         // Whatever it was, this takes its place.
         shared.keep_order(pc, None);
         let request = command.map(|command| self.request(pc, Command::Rules(command)));
