@@ -1,5 +1,5 @@
 use rw_link::{EnrolmentFile, Token};
-use rw_proto::{PublicKey, Role};
+use rw_proto::{PublicKey, Role, SiteDetail};
 use serde::{Deserialize, Serialize};
 
 /// Where a student PC waits for its console, unless changed at install.
@@ -15,6 +15,9 @@ pub struct EnrolledConsole {
     /// Where to reach the console, if this PC has to be the one that connects.
     #[serde(default)]
     pub addresses: Vec<String>,
+    /// Whether it may have this PC note the address and title of each web page.
+    #[serde(default)]
+    pub may_note_pages: bool,
     /// Kept only until the console has recorded this PC, then deleted.
     #[serde(default)]
     pub token: Option<Token>,
@@ -28,6 +31,7 @@ impl From<EnrolmentFile> for EnrolledConsole {
             school: file.school,
             role: file.role,
             addresses: file.console_addresses,
+            may_note_pages: file.may_note_pages,
             token: Some(file.token),
         }
     }
@@ -57,6 +61,18 @@ impl StudentSettings {
         self.consoles.push(console);
     }
 
+    /// The most that this PC may note about websites.
+    pub fn most_site_detail(&self) -> SiteDetail {
+        let is_allowed = |it: &EnrolledConsole| it.may_note_pages && it.role.allows(Role::Admin);
+        if self.consoles.iter().any(is_allowed) { SiteDetail::Pages } else { SiteDetail::Names }
+    }
+
+    /// Everyone who can read notes about how this PC is used.
+    pub fn note_readers(&self) -> Vec<String> {
+        let readers = self.consoles.iter().filter(|console| console.role.allows(Role::Teacher));
+        readers.map(|console| console.name.clone()).collect()
+    }
+
     /// Forgets a console's token. Returns whether anything changed.
     pub fn confirm(&mut self, key: &PublicKey) -> bool {
         self.consoles
@@ -77,6 +93,7 @@ mod tests {
             school: "Hill Road".into(),
             role,
             addresses: vec![],
+            may_note_pages: false,
             token: Some(Token::generate().unwrap()),
         }
     }
@@ -90,6 +107,19 @@ mod tests {
         assert_eq!(settings.consoles.len(), 2);
         assert_eq!(settings.console(&PublicKey([1; 32])).unwrap().role, Role::Viewer);
         assert!(settings.console(&PublicKey([9; 32])).is_none());
+    }
+
+    #[test]
+    fn only_an_administrator_brought_in_as_one_may_note_pages() {
+        let mut settings = StudentSettings::default();
+        assert_eq!(settings.most_site_detail(), SiteDetail::Names);
+        settings.enrol(EnrolledConsole { may_note_pages: true, ..console(1, Role::Teacher) });
+        settings.enrol(console(2, Role::Admin));
+        settings.enrol(console(3, Role::Viewer));
+        assert_eq!(settings.most_site_detail(), SiteDetail::Names);
+        assert_eq!(settings.note_readers(), ["Room 1", "Room 2"]);
+        settings.enrol(EnrolledConsole { may_note_pages: true, ..console(2, Role::Admin) });
+        assert_eq!(settings.most_site_detail(), SiteDetail::Pages);
     }
 
     #[test]
