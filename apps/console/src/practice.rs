@@ -6,6 +6,7 @@
 //! nothing leaves this PC.
 
 mod files;
+mod history;
 mod pc;
 mod power;
 mod programs;
@@ -16,6 +17,7 @@ mod texts;
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::Context;
+use jiff::{Timestamp, tz::TimeZone};
 use rw_console::{ConsoleHandle, Place, RulesSettings};
 use rw_link::Identity;
 use rw_policy::{
@@ -25,11 +27,12 @@ use rw_policy::{
 };
 use rw_proto::{PowerAction, Role};
 use rw_store::SettingsFile;
-use rw_student::{Desk, Machine, StudentAction, StudentSettings};
+use rw_student::{Desk, Machine, StudentAction, StudentSettings, leave_notes};
 use tempfile::TempDir;
 use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
 
 use self::{
+    history::{NOTED, Pupil},
     pc::PracticePc,
     power::MadeUpPc,
     programs::PAGES,
@@ -104,7 +107,11 @@ impl PracticeClass {
         });
         let screens = Screens::start(work.collect(), haste)?;
         // One file enrols them all. Only administrators may delete files.
-        let enrolment = console.create_enrolment(Role::Admin, 1, vec![])?;
+        let mut enrolment = console.create_enrolment(Role::Admin, 1, vec![])?;
+        // Nobody real is behind these pages, so that everything can be tried out.
+        enrolment.may_note_pages = true;
+        let teacher = enrolment.console_name.clone();
+        let today = Timestamp::now().to_zoned_datetime(TimeZone::system()).date();
         // Each waits for the disk many times, so they do it at the same time.
         let coming = (0..CLASS.len()).map(|index| {
             let (machine, wishes) = PracticePc::new(&screens, index);
@@ -113,6 +120,9 @@ impl PracticeClass {
             screens.meet(index, desk.clone());
             let own_folder = folder.path().join(format!("{:02}", index + 1));
             let (console, file) = (console.clone(), enrolment.clone());
+            let teacher = teacher.clone();
+            let usual = CLASS[index].1;
+            let pupil = Pupil { seat: index, name: CLASS[index].0, usual, is_idle: index == IDLE };
             let here = Handle::current();
             tokio::task::spawn_blocking(move || {
                 std::fs::create_dir_all(&own_folder)?;
@@ -120,6 +130,8 @@ impl PracticeClass {
                     consoles: vec![file.into()],
                     ..StudentSettings::default()
                 })?;
+                let notes = pupil.notes_until(today, &TimeZone::system());
+                leave_notes(&own_folder, &teacher, NOTED, &notes)?;
                 let mut pc = MadeUpPc {
                     name: PracticePc::name(index),
                     folder: own_folder,
@@ -152,6 +164,7 @@ impl PracticeClass {
                 }
             }
             suit_the_class(&mut settings.rules);
+            settings.reports.notes = Some(NOTED);
         })?;
 
         let curious = class[CURIOUS].0.desk.clone();
@@ -187,6 +200,11 @@ impl PracticeClass {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
+}
+
+/// The name under which somebody signs in to Windows, such as "chloe.martin".
+fn account(name: &str) -> String {
+    name.to_lowercase().replace('é', "e").replace(' ', ".")
 }
 
 /// Rules that say something about the programs and websites that this class has.
