@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::path::PathBuf;
+use std::path::Path;
 
 use common::{Teacher, connected, eventually};
 use rw_console::{
@@ -42,7 +42,7 @@ async fn finished(teacher: &Teacher, count: usize) -> Vec<Recorded> {
 }
 
 /// Pictures, as many as there are, all of which can be shown.
-fn watch(path: &PathBuf, keys: &[RecordingKey]) -> usize {
+fn watch(path: &Path, keys: &[RecordingKey]) -> usize {
     let mut film = Film::open_path(path, keys).unwrap();
     assert!(film.is_finished());
     let (width, height) = (film.header().width, film.header().height);
