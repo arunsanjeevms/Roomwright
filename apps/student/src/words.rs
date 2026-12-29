@@ -13,24 +13,28 @@ pub fn banner(scene: &Scene) -> Option<(BannerKind, String)> {
     let watching = &scene.watching;
     let is_shown = !watching.for_class.is_empty();
     let has_command_line = !watching.command_line.is_empty();
-    // These two matter whatever else is going on.
+    let is_recorded = !watching.recording.is_empty();
+    // These matter whatever else is going on.
     let command_line = has_command_line.then_some("a command line is open");
     let class = is_shown.then_some("the class can see your screen");
+    let recording = is_recorded.then_some("your screen is being recorded");
     let also = |more: &[Option<&str>]| -> String {
         more.iter().flatten().map(|more| format!(", and {more}")).collect()
     };
     if let Some(name) = &watching.control {
         let text = format!("{name} is using your mouse and keyboard");
-        return Some((BannerKind::Control, text + &also(&[command_line, class])));
+        return Some((BannerKind::Control, text + &also(&[command_line, class, recording])));
     }
     if let Some(name) = &scene.locked_by {
         let text = format!("{name} has locked your mouse and keyboard");
-        return Some((BannerKind::Locked, text + &also(&[command_line, class])));
+        return Some((BannerKind::Locked, text + &also(&[command_line, class, recording])));
     }
     let (kind, names, what) = if has_command_line {
         (BannerKind::CommandLine, &watching.command_line, "using a command line on this PC")
     } else if is_shown {
         (BannerKind::Sharing, &watching.for_class, "showing your screen to the class")
+    } else if is_recorded {
+        (BannerKind::Recording, &watching.recording, "recording your screen")
     } else if !watching.close_up.is_empty() {
         (BannerKind::Looking, &watching.close_up, "looking at your screen")
     } else {
@@ -38,7 +42,8 @@ pub fn banner(scene: &Scene) -> Option<(BannerKind, String)> {
     };
     let verb = if names.len() == 1 { "is" } else { "are" };
     let class = class.filter(|_| has_command_line);
-    Some((kind, format!("{} {verb} {what}{}", all_of(names), also(&[class]))))
+    let recording = recording.filter(|_| has_command_line || is_shown);
+    Some((kind, format!("{} {verb} {what}{}", all_of(names), also(&[class, recording]))))
 }
 
 /// Who shows whose screen.
@@ -82,6 +87,11 @@ pub fn viewers(watching: &Watching) -> Vec<ViewerRow> {
             ("Sees your screen among the others", false)
         } else {
             ("Connected, but not showing your screen", false)
+        };
+        let (note, active) = match watching.recording.contains(name) {
+            true if active => (format!("{note}, and is recording your screen"), true),
+            true => ("Is recording your screen".to_owned(), true),
+            false => (note.to_owned(), active),
         };
         ViewerRow { name: name.into(), note: note.into(), active }
     };
@@ -368,6 +378,28 @@ mod tests {
     }
 
     #[test]
+    fn the_banner_always_tells_that_the_screen_is_recorded() {
+        let mut scene = Scene::default();
+        scene.watching.recording = names(&["Ms Okonkwo"]);
+        let recorded = (BannerKind::Recording, "Ms Okonkwo is recording your screen".into());
+        assert_eq!(banner(&scene), Some(recorded.clone()));
+        scene.watching.close_up = names(&["Mr Lind"]);
+        assert_eq!(banner(&scene), Some(recorded));
+        for (change, start) in [
+            (|it| it.watching.for_class = names(&["Mr Lind"]), "Mr Lind is showing your screen"),
+            (|it| it.watching.command_line = names(&["Mr Lind"]), "Mr Lind is using a command"),
+            (|it| it.locked_by = Some("Mr Lind".into()), "Mr Lind has locked"),
+            (|it| it.watching.control = Some("Mr Lind".into()), "Mr Lind is using your mouse"),
+        ] as [(fn(&mut Scene), &str); 4]
+        {
+            change(&mut scene);
+            let (_, text) = banner(&scene).unwrap();
+            assert!(text.starts_with(start), "{text}");
+            assert!(text.ends_with(", and your screen is being recorded"), "{text}");
+        }
+    }
+
+    #[test]
     fn a_shared_screen_says_whose_it_is() {
         let options = ShareOptions {
             stream: StreamId(1000),
@@ -460,17 +492,18 @@ mod tests {
             for_class: names(&["D"]),
             control: None,
             command_line: names(&["E"]),
+            recording: names(&["A", "E"]),
         };
         let rows = viewers(&watching);
         let notes: Vec<_> = rows.iter().map(|row| (row.note.as_str(), row.active)).collect();
         assert_eq!(
             notes,
             [
-                ("Sees your screen among the others", false),
+                ("Is recording your screen", true),
                 ("Is looking at your screen", true),
                 ("Connected, but not showing your screen", false),
                 ("Is showing your screen to the class", true),
-                ("Is using a command line on this PC", true),
+                ("Is using a command line on this PC, and is recording your screen", true),
             ]
         );
         let mut scene = Scene { watching, ..Scene::default() };
