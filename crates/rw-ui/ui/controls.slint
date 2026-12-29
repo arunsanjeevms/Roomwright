@@ -307,6 +307,12 @@ export component TextField {
         input.select-all();
     }
 
+    // Takes the keyboard, ready to write on behind what is there.
+    public function write-on() {
+        input.focus();
+        input.set-selection-offsets(1000000, 1000000);
+    }
+
     min-width: 120px;
     height: 34px;
     accessible-role: text-input;
@@ -620,7 +626,7 @@ export component ToggleSwitch {
     if press.focused: FocusRing { radius: root.height / 2; }
 }
 
-// Two to four choices, all visible.
+// A few short choices, all visible.
 export component Segmented {
     in property <[string]> options;
     in property <[image]> icons;
@@ -674,12 +680,12 @@ export component Segmented {
                 if index < root.icons.length: Glyph {
                     source: root.icons[index];
                     size: 16px;
-                    colorize: on ? Theme.ink : Theme.soft;
+                    colorize: on && root.enabled ? Theme.ink : Theme.soft;
                 }
 
                 Words {
                     text: option;
-                    color: on ? Theme.ink : Theme.soft;
+                    color: on && root.enabled ? Theme.ink : Theme.soft;
                     font-weight: on ? 600 : 500;
                 }
             }
