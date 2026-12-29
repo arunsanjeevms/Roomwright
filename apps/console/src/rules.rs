@@ -24,9 +24,10 @@ use crate::{
     lesson::NOBODY,
     programs::ProgramList,
     room::Room,
-    rules_form::{Draft, Problem, Tab, TypedTime, add_programs, add_websites, summary},
+    rules_form::{Draft, Problem, Tab, add_programs, add_websites, summary},
     rules_words::{Overview, moment, time_left},
     run::{pcs_in_words, sensible},
+    times::{TypedTime, in_rows},
     ui::{RulesRow, SheetKind, TimeRow},
 };
 
@@ -80,7 +81,7 @@ impl App {
         on!(self, on_add_open_program(index) => |app| app.add_open_program(index));
         on!(self, on_import_list(websites) => |app| app.import_list(websites));
         on!(self, on_export_list(websites) => |app| app.export_list(websites));
-        on!(self, on_add_time() => |app| app.rules.times.push(as_row(&TypedTime::default())));
+        on!(self, on_add_time() => |app| app.rules.times.push(TypedTime::default().as_row()));
         on!(self, on_take_time_out(index) => |app| {
             let index = index as usize;
             if index < app.rules.times.row_count() {
@@ -328,7 +329,7 @@ impl App {
         let (window, work) = (&self.window, &self.rules);
         let draft = Draft::of(set);
         work.id.set(set.id);
-        work.times.set_vec(draft.times.iter().map(as_row).collect::<Vec<_>>());
+        work.times.set_vec(draft.times.iter().map(TypedTime::as_row).collect::<Vec<_>>());
         work.open_now.take();
         work.asked.take();
         window.set_rules_form(draft.form.clone());
@@ -348,14 +349,7 @@ impl App {
 
     /// Everything as it is in the dialog right now.
     fn draft(&self) -> Draft {
-        let times = self.rules.times.iter().map(|row| {
-            let mut days = [false; 7];
-            for (day, on) in days.iter_mut().zip(row.days.iter()) {
-                *day = on;
-            }
-            TypedTime { days, from: row.from.into(), to: row.to.into() }
-        });
-        Draft { form: self.window.get_rules_form(), times: times.collect() }
+        Draft { form: self.window.get_rules_form(), times: in_rows(&self.rules.times) }
     }
 
     fn leave_rules(&self) {
@@ -573,14 +567,6 @@ impl App {
 /// Everyone the actions reach who can use their PC for a limited time.
 fn who_is_limited(room: &Room) -> Vec<PublicKey> {
     room.audience().into_iter().filter(|pc| room.minutes_left(pc).is_some()).collect()
-}
-
-fn as_row(time: &TypedTime) -> TimeRow {
-    TimeRow {
-        days: ModelRc::new(VecModel::from(time.days.to_vec())),
-        from: time.from.as_str().into(),
-        to: time.to.as_str().into(),
-    }
 }
 
 /// Every choice for how long rules last: when they end, and how the dialog says it.
