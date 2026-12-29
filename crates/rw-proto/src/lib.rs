@@ -17,6 +17,7 @@ mod role;
 mod rules;
 mod run;
 mod share;
+mod system;
 mod talk;
 mod terminal;
 mod usage;
@@ -45,6 +46,10 @@ pub use run::{
     LONGEST_COUNTDOWN, Launch, Power, PowerAction, PowerState, RunCommand, RunningProgram,
 };
 pub use share::{ShareCommand, ShareEvent, ShareOptions};
+pub use system::{
+    Account, Computer, Connection, ConnectionKind, Day, InstalledProgram, KnownNetwork, Membership,
+    Neighbour, People, SystemReport, Volume, WindowsFacts,
+};
 pub use talk::{Answer, LONGEST_TEXT, Letter, LetterKind, MOST_CHOICES, TalkCommand};
 pub use terminal::{
     LONGEST_INPUT, PIECE_SIZE, PIECES_AHEAD, Shell, TerminalCommand, TerminalEvent, TerminalSize,
