@@ -36,6 +36,7 @@ use crate::{
     own_screen::OwnScreen,
     pictures::{CLOSE_UP, Pictures, Signals, WALL},
     programs::ProgramList,
+    recording::{KeepKey, RecordWork},
     room::{Area, Filter, Metrics, Room, parse_group},
     rules::RulesWork,
     share::OnShow,
@@ -133,6 +134,8 @@ pub enum NewFile {
     Enrolment,
     /// Text with programs or websites.
     List,
+    /// A copy of a recording that every player opens.
+    Film,
 }
 
 /// Puts a window that is about to open where all of it can be seen: where it was
@@ -164,6 +167,8 @@ pub struct Surroundings {
     pub paste: Box<dyn Fn() -> Result<String, String>>,
     /// What the class sees when the teacher shows their own screen.
     pub screen: Box<dyn OwnScreen>,
+    /// Keeps the key of a new password for recordings.
+    pub keep_key: KeepKey,
     /// Whether this PC can play H.264.
     pub plays_video: Box<dyn Fn() -> bool>,
     /// Opens another console with a made-up class. `None` in that console.
@@ -214,6 +219,7 @@ pub struct App {
     pub(crate) programs: RefCell<ProgramList>,
     pub(crate) files: FileWork,
     pub(crate) rules: RulesWork,
+    pub(crate) recording: RecordWork,
     pub(crate) command_lines: CommandLines,
     /// Which PCs didn't do something a moment ago, and why.
     failures: RefCell<Vec<(PublicKey, String)>>,
@@ -264,6 +270,7 @@ impl App {
             programs: RefCell::default(),
             files: FileWork::default(),
             rules: RulesWork::default(),
+            recording: RecordWork::default(),
             command_lines: CommandLines::default(),
             failures: RefCell::default(),
             view_timer: Timer::default(),
@@ -311,13 +318,14 @@ impl App {
         self.connect_run();
         self.connect_files();
         self.connect_rules();
+        self.connect_recording();
         self.connect_command_lines();
         {
             let mut room = self.room.borrow_mut();
             room.set_grid(settings.view.grid);
             room.sync(&settings);
         }
-        self.redraw();
+        self.recording_changed();
         self.tick();
         let app = Rc::downgrade(self);
         self.clock_timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
@@ -471,6 +479,7 @@ impl App {
         self.show_audience(&room, now);
         self.show_share(&room);
         self.show_leaving(&room, now);
+        self.show_recording(&room);
 
         let window = &self.window;
         window.set_can_command(self.may_command().is_some());
@@ -663,6 +672,7 @@ impl App {
                 self.change_room(|room| room.apply(event, Timestamp::now()));
             }
             ConsoleEvent::ShareChanged => self.share_changed(),
+            ConsoleEvent::RecordingChanged => self.recording_changed(),
             // These come in many times a second while files are on their way.
             ConsoleEvent::TransferChanged => return self.transfers_changed(),
             // These come in one after the other while a pointer moves.
@@ -751,6 +761,7 @@ impl App {
             self.update_walls();
         }
         self.with_look(Look::tick);
+        self.recordings_tick();
         self.keep_share_in_place();
     }
 
@@ -900,6 +911,9 @@ impl App {
             }
             SheetKind::HandOut | SheetKind::Collect => self.files_sheet_opening(kind),
             SheetKind::Rules | SheetKind::MoreTime => self.rules_sheet_opening(kind),
+            SheetKind::Recordings | SheetKind::RecordSettings => {
+                self.recording_sheet_opening(kind);
+            }
             SheetKind::Regroup
             | SheetKind::EditRules
             | SheetKind::Transfer
@@ -1182,6 +1196,9 @@ impl App {
         for window in self.command_lines.windows() {
             Theme::get(&window).invoke_choose(scheme(colours));
         }
+        if let Some(player) = self.any_player_window() {
+            Theme::get(&player).invoke_choose(scheme(colours));
+        }
     }
 
     pub(crate) fn close_sheet(&self) {
@@ -1238,7 +1255,7 @@ pub(crate) fn list<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 }
 
 /// Updates only the rows that differ, so the rest of the window isn't redrawn.
-fn show<T: Clone + PartialEq + 'static>(model: &VecModel<T>, new: Vec<T>) {
+pub(crate) fn show<T: Clone + PartialEq + 'static>(model: &VecModel<T>, new: Vec<T>) {
     if model.row_count() != new.len() {
         model.set_vec(new);
         return;
@@ -1338,6 +1355,10 @@ fn action_in_words(name: &str) -> &str {
         "look.view.open" => "Looked at the screen",
         "look.view.close" => "Stopped looking at the screen",
         "look.snapshot" => "Saved a picture of the screen",
+        "look.record.start" => "Recorded the screen",
+        "look.record.stop" => "Stopped recording the screen",
+        "look.record.copy" => "Saved a copy of a recording",
+        "look.record.delete" => "Deleted a recording",
         "help.control.start" => "Took the mouse and keyboard",
         "help.control.end" => "Gave the mouse and keyboard back",
         "help.eyes-up" => "Eyes up",
