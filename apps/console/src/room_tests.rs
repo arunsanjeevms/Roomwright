@@ -1,4 +1,8 @@
-use rw_proto::{HardwareAddress, MonitorInfo, PowerState};
+use rw_console::WaitingOrder;
+use rw_policy::ruleset::RuleSet;
+use rw_proto::{
+    Blocked, HardwareAddress, MonitorInfo, PowerState, RulesInPlace, RulesState, RulesVersion,
+};
 
 use super::*;
 
@@ -66,7 +70,29 @@ fn report(room: &mut Room, id: u8, status: StudentStatus) {
 }
 
 fn selection(room: &Room) -> SelectionView {
-    room.selection(at("2026-12-27T10:00:00Z"))
+    room.selection(at("2026-12-27T10:00:00Z"), &TimeZone::UTC)
+}
+
+fn facts(room: &Room) -> Vec<(String, String)> {
+    use slint::Model;
+    selection(room).facts.iter().map(|fact| (fact.label.into(), fact.value.into())).collect()
+}
+
+/// What a PC says about its rules.
+fn rules(id: u8, name: &str, minutes_left: Option<u32>) -> ConsoleEvent {
+    let version = RulesVersion { library: key(200), id: 7, edition: 1 };
+    let rules = RulesInPlace {
+        version,
+        name: name.into(),
+        from: "Ms Okonkwo".into(),
+        until: None,
+        then: None,
+        paused: false,
+        on: true,
+        minutes_left,
+    };
+    let state = RulesState { rules: Some(rules), problems: Vec::new() };
+    ConsoleEvent::Rules { pc: key(id), state }
 }
 
 fn views(room: &Room) -> Vec<DeskView> {
@@ -344,10 +370,7 @@ fn needs_list_puts_the_longest_wait_first() {
 fn details_leave_out_what_is_unknown() {
     let mut room = room();
     room.choose_only(key(4));
-    let labels = |room: &Room| {
-        use slint::Model;
-        selection(room).facts.iter().map(|fact| fact.label.to_string()).collect::<Vec<_>>()
-    };
+    let labels = |room: &Room| facts(room).into_iter().map(|(label, _)| label).collect::<Vec<_>>();
     assert_eq!(labels(&room), ["PC", "Group"]);
     go_online(&mut room, 4);
     let monitor =
@@ -373,9 +396,10 @@ fn a_countdown_shows_on_the_desk_and_explains_why_it_is_empty() {
     (1..=3).for_each(|id| go_online(&mut room, id));
     let leaving = PowerState::Leaving { action: PowerAction::ShutDown, seconds: 60 };
     let countdown = ConsoleEvent::Power { pc: key(2), state: leaving };
-    assert!(!room.is_counting());
-    assert!(room.apply(&countdown, at("2026-12-27T10:00:00Z")));
-    assert!(room.is_counting());
+    let now = at("2026-12-27T10:00:00Z");
+    assert!(!room.is_counting(now));
+    assert!(room.apply(&countdown, now));
+    assert!(room.is_counting(now));
     let desk = &views_at(&room, "2026-12-27T10:00:15Z")[1];
     assert_eq!((desk.leaving.as_str(), desk.note.as_str()), ("0:45", "Shuts down in 0:45"));
     let leaving = room.leaving(at("2026-12-27T10:00:15Z"));
@@ -417,4 +441,105 @@ fn pcs_that_are_off_can_be_woken() {
     go_online(&mut room, 8);
     assert_eq!(views(&room)[7].note, "");
     assert!(room.sleepers().is_empty());
+}
+
+#[test]
+fn a_blocked_program_is_told_at_the_desk_and_in_the_list() {
+    let mut room = room();
+    (1..=4).for_each(|id| go_online(&mut room, id));
+    (1..=4)
+        .for_each(|id| assert!(room.apply(&rules(id, "Exam", None), at("2026-12-27T10:00:00Z"))));
+    let blocked = |pc: u8, what: Blocked| ConsoleEvent::Blocked { pc: key(pc), what };
+    let game = Blocked::Program("Star Hopper".into());
+    room.apply(&blocked(2, game.clone()), at("2026-12-27T10:10:00Z"));
+    room.apply(&blocked(3, Blocked::Site("play.example".into())), at("2026-12-27T10:11:00Z"));
+    room.apply(&ConsoleEvent::Hand { pc: key(4), raised: true }, at("2026-12-27T10:11:30Z"));
+    room.apply(&link(1, LinkState::Offline), at("2026-12-27T10:11:40Z"));
+
+    let list = |room: &Room, time: &str| {
+        let needs = room.needs(at(time), &TimeZone::UTC);
+        needs.iter().map(|n| format!("{}: {}", n.title, n.note)).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        list(&room, "2026-12-27T10:11:50Z"),
+        [
+            "LAB-4: Hand up",
+            "LAB-3: Tried play.example at 10:11",
+            "LAB-2: Tried Star Hopper at 10:10",
+            "LAB-1: Lost connection at 10:11",
+        ]
+    );
+    let kinds = room.needs(at("2026-12-27T10:11:50Z"), &TimeZone::UTC);
+    let kinds: Vec<NeedKind> = kinds.iter().map(|need| need.kind).collect();
+    assert_eq!(kinds, [NeedKind::Hand, NeedKind::Blocked, NeedKind::Blocked, NeedKind::Desk]);
+    let notes = |room: &Room, time: &str| {
+        views_at(room, time)[1..3].iter().map(|view| view.note.to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(notes(&room, "2026-12-27T10:10:30Z"), ["Tried Star Hopper", "Tried play.example"]);
+    assert_eq!(notes(&room, "2026-12-27T10:11:50Z"), ["", "Tried play.example"]);
+    assert!(room.is_counting(at("2026-12-27T10:11:50Z")));
+
+    // It is old news after a while.
+    assert_eq!(list(&room, "2026-12-27T10:16:00Z")[1..], ["LAB-1: Lost connection at 10:11"]);
+    assert!(!room.is_counting(at("2026-12-27T10:16:00Z")));
+}
+
+#[test]
+fn what_a_pc_cannot_do_is_a_reason_to_look_at_it() {
+    let mut room = room();
+    (1..=2).for_each(|id| go_online(&mut room, id));
+    let ConsoleEvent::Rules { pc, mut state } = rules(2, "Exam", None) else { unreachable!() };
+    state.problems.push("Printing could not be turned off: access is denied.".into());
+    room.apply(&ConsoleEvent::Rules { pc, state }, at("2026-12-27T10:00:00Z"));
+    let needs = room.needs(at("2026-12-27T10:00:00Z"), &TimeZone::UTC);
+    assert_eq!(needs.len(), 1);
+    assert_eq!((needs[0].title.as_str(), needs[0].kind), ("LAB-2", NeedKind::Problem));
+    assert!(needs[0].note.starts_with("Printing"));
+}
+
+#[test]
+fn the_board_knows_who_has_rules() {
+    let mut room = room();
+    (1..=3).for_each(|id| go_online(&mut room, id));
+    let now = at("2026-12-27T10:00:00Z");
+    room.apply(&rules(1, "One hour a day", Some(4)), now);
+    room.apply(&rules(2, "Exam", None), now);
+    room.apply(&link(2, LinkState::Offline), now);
+    let ruled = |room: &Room| views(room).iter().map(|view| view.ruled).collect::<Vec<_>>();
+    // A PC that is away keeps to its rules.
+    assert_eq!(ruled(&room)[..4], [true, true, false, false]);
+    assert_eq!(views(&room)[0].note, "4 minutes left");
+    assert_eq!((room.minutes_left(&key(1)), room.minutes_left(&key(3))), (Some(4), None));
+
+    room.choose_only(key(1));
+    let about: Vec<(String, String)> = facts(&room);
+    let fact = |label: &str, value: &str| (label.to_owned(), value.to_owned());
+    assert!(about.contains(&fact("Rules", "One hour a day")), "{about:?}");
+    assert!(about.contains(&fact("Time left", "4 minutes")), "{about:?}");
+
+    // What is kept for PCs that are away counts for them until they are back.
+    let mut settings = ConsoleSettings {
+        pcs: room.desks.iter().map(|desk| desk.pc.clone()).collect(),
+        ..ConsoleSettings::default()
+    };
+    settings.rules.sets = vec![RuleSet { id: 9, name: "Quiet".into(), ..RuleSet::default() }];
+    let wait = |pc: u8, order| WaitingOrder { pc: key(pc), order };
+    let quiet = RulesOrder::Use { set: 9, until: None };
+    settings.rules.waiting =
+        vec![wait(1, quiet.clone()), wait(2, RulesOrder::TakeAway), wait(4, quiet)];
+    room.sync(&settings);
+    let names: Vec<Option<String>> = room
+        .rules_of(&[key(1), key(2), key(3), key(4)], now)
+        .into_iter()
+        .map(|rules| Some(rules?.name))
+        .collect();
+    assert_eq!(names, [Some("One hour a day".into()), None, None, Some("Quiet".into())]);
+    assert_eq!(ruled(&room)[..4], [true, false, false, false]);
+    room.choose_only(key(4));
+    assert!(facts(&room).contains(&fact("Rules", "Quiet, when the PC is back")));
+
+    // The order is gone once it has been followed.
+    settings.rules.waiting.clear();
+    room.set_orders(&settings.rules);
+    assert!(room.rules_of(&[key(4)], now)[0].is_none());
 }
