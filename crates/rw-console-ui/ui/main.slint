@@ -27,6 +27,7 @@ import { EditRulesSheet, MoreTimeSheet, RulesChip, RulesForm, RulesRow, RulesShe
 import { TimeRow } from "times.slint";
 import { NameRow, NamesSheet } from "names.slint";
 import { AlarmBar, EquipmentRow, EquipmentSheet } from "equipment.slint";
+import { SystemRow, SystemSheet } from "system.slint";
 import { TeacherRow, TeachersSheet } from "teachers.slint";
 import { RecordChip, RecordForm, RecordingRow, RecordingsSheet, RecordSettingsSheet } from "recording.slint";
 
@@ -182,6 +183,17 @@ export component MainWindow inherits Window {
     in property <string> equipment-scope;
     in property <string> equipment-question;
     in property <bool> equipment-sound;
+    in property <[SystemRow]> system-rows;
+    in property <[string]> system-titles;
+    in property <[float]> system-widths;
+    in property <[string]> system-pcs;
+    in-out property <int> system-pc;
+    in-out property <int> system-page;
+    in-out property <string> system-search;
+    in property <string> system-words;
+    in property <bool> system-waiting;
+    in property <bool> system-has-answers;
+    in property <string> system-empty;
     in property <[NameRow]> names;
     in property <string> names-file;
     in property <string> names-words;
@@ -311,6 +323,9 @@ export component MainWindow inherits Window {
     callback accept-equipment;
     callback save-equipment;
     callback equipment-sound-changed(on: bool);
+    callback refresh-system;
+    callback ask-system;
+    callback save-system;
     callback ask-for-names;
     callback use-names;
     callback save-names;
@@ -439,6 +454,7 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Programs…"); enabled: root.anyone; shortcut: @keys(Control + T); activated => { root.open(SheetKind.programs); } }
             MenuItem { title: @tr("Show the desktop"); enabled: root.anyone; activated => { root.show-desktop(); } }
             MenuItem { title: @tr("Command line"); enabled: root.free && root.can-command; shortcut: @keys(Control + Shift + T); activated => { root.command-line(); } }
+            MenuItem { title: @tr("PC report…"); enabled: root.anyone; shortcut: @keys(Control + Shift + I); activated => { root.open(SheetKind.system); } }
             MenuSeparator { }
             MenuItem { title: @tr("Hand out files…"); enabled: root.anyone; shortcut: @keys(Control + Shift + O); activated => { root.open(SheetKind.hand-out); } }
             MenuItem { title: @tr("Collect files…"); enabled: root.anyone; shortcut: @keys(Control + Shift + S); activated => { root.open(SheetKind.collect); } }
@@ -676,6 +692,7 @@ export component MainWindow inherits Window {
                         MenuItem { title: @tr("Rename…"); enabled: root.selection.count == 1; activated => { root.open(SheetKind.rename); } }
                         MenuItem { title: @tr("Move to a group…"); activated => { root.open(SheetKind.regroup); } }
                         MenuItem { title: @tr("Equipment…"); activated => { root.open(SheetKind.equipment); } }
+                        MenuItem { title: @tr("PC report…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.system); } }
                         MenuItem { title: @tr("Remove…"); activated => { root.open(SheetKind.remove); } }
                     }
                 }
@@ -779,6 +796,7 @@ export component MainWindow inherits Window {
                 regroup => { root.open(SheetKind.regroup); }
                 remove => { root.open(SheetKind.remove); }
                 equipment => { root.open(SheetKind.equipment); }
+                report => { root.open(SheetKind.system); }
             }
         }
 
@@ -903,6 +921,25 @@ export component MainWindow inherits Window {
         accept => { root.accept-equipment(); }
         save => { root.save-equipment(); }
         sound-changed(on) => { root.equipment-sound-changed(on); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.system: SystemSheet {
+        rows: root.system-rows;
+        titles: root.system-titles;
+        widths: root.system-widths;
+        pcs: root.system-pcs;
+        pc <=> root.system-pc;
+        page <=> root.system-page;
+        search <=> root.system-search;
+        words: root.system-words;
+        waiting: root.system-waiting;
+        has-answers: root.system-has-answers;
+        empty: root.system-empty;
+        problem: root.problem;
+        refresh => { root.refresh-system(); }
+        ask-again => { root.ask-system(); }
+        save => { root.save-system(); }
         closed => { root.close-sheet(); }
     }
 
