@@ -22,7 +22,7 @@ type Scene = (&'static str, fn(&Show) -> Done);
 /// The alarm goes off when the class starts, so this comes first.
 const ALARM: &str = "equipment";
 
-const CLASS: [Scene; 29] = [
+const CLASS: [Scene; 30] = [
     (ALARM, equipment),
     ("room", room),
     ("chosen", chosen),
@@ -52,6 +52,7 @@ const CLASS: [Scene; 29] = [
     ("power", power),
     ("places", places),
     ("settings", settings),
+    ("teachers", teachers),
 ];
 
 /// A moment for something to be seen by the students.
@@ -756,6 +757,48 @@ fn places(show: &Show) -> Done {
     show.click("Finish arranging desks");
     show.escape();
     Ok(())
+}
+
+/// Several teachers at one PC. Nobody else gets in once this scene is over, so it
+/// comes last.
+fn teachers(show: &Show) -> Done {
+    show.dialog(SheetKind::Teachers);
+    show.save("teachers-one")?;
+    show.escape();
+    show.colleagues()?;
+    show.dialog(SheetKind::Teachers);
+    show.save("teachers")?;
+    show.click("New password for Ms Okonkwo");
+    show.save("teachers-password")?;
+    show.click("Set a password for Dr Adler");
+    show.save("teachers-password-colleague")?;
+    show.click("Remove Dr Adler");
+    show.save("teachers-remove")?;
+    show.click("Add a teacher…");
+    show.save("teachers-add")?;
+    show.colours(ColorScheme::Dark);
+    show.save("teachers-add-dark")?;
+    show.colours(ColorScheme::Light);
+    show.escape();
+    show.sign_in(3, |door| {
+        door.save("sign-in")?;
+        door.click("Dr Adler");
+        door.save("sign-in-open")?;
+        door.click("Mr Lind");
+        door.type_text("blue whale");
+        door.click("Open");
+        show.wait(Duration::from_millis(300));
+        door.save("sign-in-wrong")?;
+        door.colours(ColorScheme::Dark);
+        door.save("sign-in-dark")
+    })?;
+    show.sign_in(1, |door| {
+        door.save("sign-in-alone")?;
+        door.type_text("blue whale");
+        door.click("Open");
+        show.wait(Duration::from_millis(300));
+        door.save("sign-in-alone-wrong")
+    })
 }
 
 fn settings(show: &Show) -> Done {
