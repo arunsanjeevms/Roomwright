@@ -26,7 +26,7 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | SEE-07 | Full-screen wall | 2 | Tested | F11. [interface tests](apps/console/tests/interface.rs) |
 | SEE-08 | Clear states: live, paused, offline, protected, nobody signed in | 2 | Tested | [room tests](apps/console/src/room_tests.rs) |
 | SEE-09 | Save a screenshot | 2 | Tested | [interface tests](apps/console/tests/interface.rs), [lesson tests](crates/rw-console/tests/lesson.rs) |
-| SEE-10 | Attention flags: hand up, off-list app, idle | 5 | Built | Raised hands and idling show. Off-list apps come with the rules |
+| SEE-10 | Attention flags: hand up, off-list app, idle | 5 | Next | Raised hands, idling and whatever the rules stopped, longest wait first. [interface tests](apps/console/tests/interface/rules.rs), [room tests](apps/console/src/room_tests.rs) |
 | SEE-11 | Zoom one screen to its actual size | 3 | Tested | In the close-up window. [interface tests](apps/console/tests/interface.rs) |
 | SEE-12 | PC name, signed-in user and connection state on every desk | 2 | Tested | [room tests](apps/console/src/room_tests.rs), [interface tests](apps/console/tests/interface.rs) |
 | SEE-13 | Follow whoever is signed in when users switch | 2 | Tested | [agent tests](crates/rw-console/tests/agent.rs) |
@@ -80,19 +80,19 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 
 | ID | Feature | Milestone | Status | Evidence and notes |
 |---|---|---|---|---|
-| RUL-01 | Apps: allow all, block some, allow only some, block all | 5 | Planned | The logic is tested, but isn't connected to Windows yet |
-| RUL-02 | Websites: same four modes, by domain and path | 5 | Planned | The logic is tested, but isn't connected to Windows yet |
-| RUL-03 | Block pages by keyword | 5 | Planned | The logic is tested, but isn't connected to Windows yet |
-| RUL-04 | Cut internet access entirely | 5 | Planned | |
-| RUL-05 | Import and export lists | 5 | Planned | |
-| RUL-06 | Pause rules without losing them | 5 | Planned | |
-| RUL-07 | Limit USB storage, optical drives, printing, Task Manager | 5 | Planned | |
-| RUL-12 | Remove choices from the Ctrl+Alt+Del screen | 5 | Planned | Differs: Uses standard Windows policy. The shortcut itself keeps working |
-| RUL-08 | Daily time limit per student, with a warning and a 15 to 300 second countdown | 5 | Planned | The logic is tested, but isn't connected to Windows yet |
-| RUL-13 | Teacher password on the student PC to extend a time limit | 5 | Planned | |
-| RUL-09 | Rules hold after a restart and while the console is closed | 5 | Planned | |
-| RUL-10 | Shared rules or per-PC rules | 5 | Planned | The logic is tested, but isn't connected to Windows yet |
-| RUL-11 | Lesson presets and weekly schedules | 5 | Planned | Presets are our own addition. The logic is tested, but isn't connected to Windows yet |
+| RUL-01 | Apps: allow all, block some, allow only some, block all | 5 | Next | What is open already gets a minute, so that students can save. Windows itself always works. [guard tests](crates/rw-student/src/guard.rs), [interface tests](apps/console/tests/interface/rules.rs). Not tried on a real student PC yet |
+| RUL-02 | Websites: same four modes, by domain and path | 5 | Next | Pages are read and closed in Edge, Chrome, Brave and Firefox, which are tested as they are. The browsers get the list as well; Firefox reads it when it starts. [guard tests](crates/rw-student/src/guard.rs), [interface tests](apps/console/tests/interface/rules.rs). Not tried on a real student PC yet |
+| RUL-03 | Block pages by keyword | 5 | Next | Differs: looks at the title of a page, not at everything in it. [guard tests](crates/rw-student/src/guard.rs), [interface tests](apps/console/tests/interface/rules.rs). Not tried on a real student PC yet |
+| RUL-04 | Cut internet access entirely | 5 | Next | The school's own network stays, and so does this console. A web proxy inside that network would still lead out. [rules tests](crates/rw-console/tests/rules.rs), [interface tests](apps/console/tests/interface/rules.rs). Not tried on a real student PC yet |
+| RUL-05 | Import and export lists | 5 | Next | Plain text, one entry on each line. [interface tests](apps/console/tests/interface/rules.rs) |
+| RUL-06 | Pause rules without losing them | 5 | Next | [rules tests](crates/rw-console/tests/rules.rs), [interface tests](apps/console/tests/interface/rules.rs) |
+| RUL-07 | Limit USB storage, optical drives, printing, Task Manager | 5 | Next | Through standard Windows policy, taken back when the rules end. [rules tests](crates/rw-console/tests/rules.rs), [interface tests](apps/console/tests/interface/rules.rs). Not tried on a real student PC yet |
+| RUL-12 | Remove choices from the Ctrl+Alt+Del screen | 5 | Next | Differs: Uses standard Windows policy. The shortcut itself keeps working. [rules tests](crates/rw-console/tests/rules.rs), [interface tests](apps/console/tests/interface/rules.rs). Not tried on a real student PC yet |
+| RUL-08 | Daily time limit per student, with a warning and a 15 to 300 second countdown | 5 | Next | Counted for each student by name, and only while they are working. [rules tests](crates/rw-console/tests/rules.rs), [interface tests](apps/console/tests/interface/rules.rs). Not tried on a real student PC yet |
+| RUL-13 | Teacher password on the student PC to extend a time limit | 5 | Next | The PC only has a slow hash of it. [rules tests](crates/rw-console/tests/rules.rs), [interface tests](apps/console/tests/interface/rules.rs). Not tried on a real student PC yet |
+| RUL-09 | Rules hold after a restart and while the console is closed | 5 | Next | The student PC keeps them itself, and gets later changes when it is back. [rules tests](crates/rw-console/tests/rules.rs). Not tried on a real student PC yet |
+| RUL-10 | Shared rules or per-PC rules | 5 | Next | Everyone, a group or one PC, for good or for a while; then the usual ones apply again. [rules tests](crates/rw-console/tests/rules.rs), [interface tests](apps/console/tests/interface/rules.rs) |
+| RUL-11 | Lesson presets and weekly schedules | 5 | Next | Presets are our own addition. [interface tests](apps/console/tests/interface/rules.rs), [policy tests](crates/rw-policy/src/schedule.rs) |
 
 ## Run the PCs
 
