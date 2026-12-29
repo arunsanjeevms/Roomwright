@@ -7,8 +7,9 @@ use std::{net::SocketAddr, sync::Arc};
 
 use common::{Teacher, eventually};
 use rw_console::{
-    Collection, ConsoleEvent, HandOut, LinkState, OpenScreen, Pickup, RequestError, RulesOrder,
-    Seat, ShareLook, ShareSource, Sorting, TransferState,
+    Collection, ConsoleEvent, HandOut, LinkState, OpenScreen, Pickup, RecordingFormat,
+    RecordingSettings, RequestError, RulesOrder, Seat, ShareLook, ShareSource, Sorting,
+    TransferState,
 };
 use rw_link::Identity;
 use rw_media::TestPattern;
@@ -410,4 +411,29 @@ async fn a_command_line_ends_with_the_user_it_belongs_to() {
     // The next one is theirs.
     teacher.handle.request(&key, open()).await.unwrap();
     assert_eq!(next.pc.open_shells(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nobodys_recording_goes_on_with_somebody_else() {
+    let (teacher, service, key) = start().await;
+    let settings = RecordingSettings {
+        format: RecordingFormat::Pictures,
+        interval_ms: 100,
+        ..RecordingSettings::default()
+    };
+    teacher.handle.set_recording(settings).unwrap();
+    teacher.handle.record(&[key], true);
+    assert!(teacher.handle.recording_now().is_empty(), "nobody is there");
+
+    let recordings = || teacher.handle.recordings().unwrap();
+    let (student, _served) = sign_in(&service.board, 1).await;
+    eventually("the first one is recorded", || recordings().len() == 1).await;
+    eventually("and told", || student.pc.watching().recording == ["Ms Okonkwo"]).await;
+    drop(student);
+    let (next, _served) = sign_in(&service.board, 2).await;
+    eventually("so is the second", || recordings().len() == 2).await;
+    eventually("and told as well", || next.pc.watching().recording == ["Ms Okonkwo"]).await;
+    let users: Vec<_> = recordings().into_iter().filter_map(|it| it.entry.user).collect();
+    assert_eq!(users, ["student2", "student1"]);
+    eventually("the first one is complete", || recordings()[1].entry.length.is_some()).await;
 }
