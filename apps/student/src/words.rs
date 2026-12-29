@@ -253,6 +253,14 @@ pub fn news(News { from, deed }: &News) -> (NoteKind, String) {
         Deed::OpenedCommandLine => {
             (NoteKind::CommandLine, format!("{from} opened a command line on this PC"))
         }
+        Deed::LookedUpPc { and_people } => {
+            let what = if *and_people {
+                "its drives, programs and accounts, and the networks it knows"
+            } else {
+                "its drives, network and programs"
+            };
+            (NoteKind::Report, format!("{from} is looking up what this PC has: {what}"))
+        }
         Deed::SetRules(name) if name.trim().is_empty() => {
             (NoteKind::Rules, format!("{from} set rules for this PC"))
         }
