@@ -61,11 +61,13 @@ export component AddPcsSheet inherits Sheet {
     in property <bool> searching;
     in property <string> saved-to;
     in property <string> problem;
-    callback create-file(role: int, hours: int);
+    // Whether the PCs may note every page, and not only names of websites.
+    callback create-file(role: int, hours: int, pages: bool);
     callback add-address(address: string);
     callback search;
 
     property <[int]> hours: [1, 24, 168, 720];
+    property <bool> pages;
 
     title: @tr("Add student PCs");
     sheet-width: 600px;
@@ -105,9 +107,17 @@ export component AddPcsSheet inherits Sheet {
                 PushButton {
                     text: @tr("Save file…");
                     tone: Tone.primary;
-                    clicked => { root.create-file(role.current, root.hours[period.current]); }
+                    clicked => { root.create-file(role.current, root.hours[period.current], role.current == 2 && root.pages); }
                 }
             }
+        }
+
+        // Only administrators decide what a PC notes.
+        if role.current == 2: CheckRow {
+            text: @tr("Reports may name every web page");
+            note: @tr("PCs with this file can be told to note the address and title of each page. Without it they note no more than names of websites.");
+            checked: root.pages;
+            toggled(checked) => { root.pages = checked; }
         }
 
         if root.saved-to != "": Notice {
