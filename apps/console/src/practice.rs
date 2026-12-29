@@ -244,7 +244,7 @@ mod tests {
 
     async fn lesson(haste: u32) -> Lesson {
         let folder = TempDir::new().unwrap();
-        let config = ConsoleConfig { folder: folder.path().into(), listen: None };
+        let config = ConsoleConfig::new(folder.path().into());
         let identity = Identity::generate().unwrap();
         let (console, events) =
             Console::start(config, identity, Arc::new(|_, _, _| ())).await.unwrap();
@@ -314,10 +314,10 @@ mod tests {
             handle.settings().pcs.iter().find(|pc| pc.label() == name).map(|pc| pc.key).unwrap()
         };
         let (one, other) = (key(CLASS[1].0), key(CLASS[2].0));
-        let until = async |pc: PublicKey, online: bool| {
+        let until = async |pc: PublicKey, online: bool, when: &str| {
             let end = Instant::now() + PATIENCE;
             while handle.is_online(&pc) != online {
-                assert!(Instant::now() < end, "it should be online: {online}");
+                assert!(Instant::now() < end, "it should be online {when}: {online}");
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         };
@@ -325,26 +325,26 @@ mod tests {
             let power = Power { action, seconds, force: false };
             handle.request(&pc, Command::Run(RunCommand::Power(power))).await.unwrap();
         };
-        until(one, true).await;
-        until(other, true).await;
+        until(one, true, "at first").await;
+        until(other, true, "at first").await;
 
         ask(one, PowerAction::ShutDown, 1).await;
-        until(one, false).await;
+        until(one, false, "when it's off").await;
         // It would have been back long ago if nobody had to wake it.
         tokio::time::sleep(Duration::from_millis(900)).await;
         assert!(!handle.is_online(&one));
         assert_eq!(handle.wake(&[one], &[]).await, []);
-        until(one, true).await;
+        until(one, true, "once it's awake").await;
         let answer = handle.request(&one, Command::Run(RunCommand::Programs)).await.unwrap();
         assert!(matches!(answer, Reply::Programs(programs) if !programs.is_empty()));
 
         ask(other, PowerAction::Restart, 0).await;
-        until(other, false).await;
-        until(other, true).await;
+        until(other, false, "while it restarts").await;
+        until(other, true, "after that").await;
 
         // The class can end while some are off.
         ask(one, PowerAction::Sleep, 0).await;
-        until(one, false).await;
+        until(one, false, "while it sleeps").await;
         lesson.class.stop().await;
         drop(handle);
         lesson.console.stop().await;
