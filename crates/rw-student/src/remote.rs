@@ -18,9 +18,9 @@ use std::{
 };
 
 use rw_proto::{
-    Command, HelpCommand, Hold, InputEvent, Letter, LookCommand, MediaPacket, Refusal, Reply,
-    RunCommand, ScreenState, SealedCommand, ShareCommand, ShareEvent, ShareOptions, StreamId,
-    StudentEvent, StudentStatus, TalkCommand, TerminalCommand, TerminalEvent, TerminalId,
+    Command, HelpCommand, Hold, InputEvent, Letter, LookCommand, MediaPacket, RecordOptions,
+    Refusal, Reply, RunCommand, ScreenState, SealedCommand, ShareCommand, ShareEvent, ShareOptions,
+    StreamId, StudentEvent, StudentStatus, TalkCommand, TerminalCommand, TerminalEvent, TerminalId,
     ViewOptions, WallOptions, decode, encode,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -260,6 +260,7 @@ struct Known {
     delivery: JoinHandle<()>,
     wall: Option<WallOptions>,
     views: HashMap<StreamId, ViewOptions>,
+    recording: Option<RecordOptions>,
     hold: Hold,
     /// Messages that stay open until they are taken away.
     staying: Vec<Letter>,
@@ -417,6 +418,7 @@ impl Board {
                     pictures,
                     delivery,
                     wall: None,
+                    recording: None,
                     views: HashMap::new(),
                     hold: Hold::default(),
                     staying: Vec::new(),
@@ -507,6 +509,8 @@ impl Board {
         match command {
             Command::Look(LookCommand::WatchWall(options)) => known.wall = Some(*options),
             Command::Look(LookCommand::StopWall) => known.wall = None,
+            Command::Look(LookCommand::Record(options)) => known.recording = Some(*options),
+            Command::Look(LookCommand::StopRecording) => known.recording = None,
             Command::Look(LookCommand::OpenView(options)) => {
                 known.views.insert(options.stream, *options);
             }
@@ -588,6 +592,7 @@ impl Board {
             std::mem::replace(&mut known.delivery, delivery).abort();
             let viewer = known.viewer.clone();
             again.extend(known.wall.map(|o| (session, Command::Look(LookCommand::WatchWall(o)))));
+            again.extend(known.recording.map(|o| (session, Command::Look(LookCommand::Record(o)))));
             again.extend(
                 known.views.values().map(|o| (session, Command::Look(LookCommand::OpenView(*o)))),
             );

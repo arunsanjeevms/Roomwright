@@ -7,12 +7,12 @@ use std::{
 };
 
 use rw_media::{
-    AdaptiveEncoder, Frame, Grab, H264Settings, MediaError, SETTLE_AFTER, ScreenSource, h264, jpeg,
-    scale::Scaler,
+    AdaptiveEncoder, Frame, Grab, H264Encoder, H264Settings, MediaError, SETTLE_AFTER,
+    ScreenSource, h264, jpeg, scale::Scaler,
 };
 use rw_proto::{
-    Codec, MediaPacket, MediaPayload, MonitorChoice, ScreenState, StreamId, ViewOptions,
-    WallOptions,
+    Codec, MediaPacket, MediaPayload, MonitorChoice, RecordOptions, ScreenState, StreamId,
+    ViewOptions, WallOptions,
 };
 use tokio::{
     sync::{Notify, watch},
@@ -204,7 +204,8 @@ pub(crate) async fn wall(
         let picture = MediaPayload::Picture(jpeg::encode(small, options.quality)?);
         Ok(Some((small.width as u16, small.height as u16, picture)))
     };
-    stream(options.stream, interval, shots, port, refresh, Scaler::default(), encode).await;
+    let kind = Kind { id: options.stream, every: interval, is_record: false };
+    stream(kind, shots, port, refresh, Scaler::default(), encode).await;
 }
 
 /// Sends one student's full view as changes on top of the previous picture, or as
@@ -230,7 +231,37 @@ pub(crate) async fn view(
         };
         Ok(payload.map(|payload| (fitted.width as u16, fitted.height as u16, payload)))
     };
-    stream(options.stream, interval, shots, port, refresh, tools, encode).await;
+    let kind = Kind { id: options.stream, every: interval, is_record: false };
+    stream(kind, shots, port, refresh, tools, encode).await;
+}
+
+/// Sends one screen for a recording: as video, or as complete pictures if this PC can't
+/// make any. Nothing is sent while nothing changes.
+pub(crate) async fn record(
+    options: RecordOptions,
+    shots: watch::Receiver<Shot>,
+    port: Arc<dyn ConsolePort>,
+    refresh: Arc<Notify>,
+) {
+    let limits = box_for(options.max_width, options.max_height);
+    let every = Duration::from_millis(u64::from(options.interval_ms));
+    let video = plays_video(options.codec).await;
+    let tools = (Scaler::default(), video.then(|| H264Encoder::for_recording(options.quality)));
+    let encode = move |tools: &mut (Scaler, Option<H264Encoder>), frame: &Frame, want, _| {
+        let (scaler, encoder) = tools;
+        if want == Want::Sharp {
+            // Every picture is as sharp as wanted already.
+            return Ok(None);
+        }
+        let fitted = scaler.fit(frame, limits.0, limits.1)?;
+        let payload = match encoder {
+            Some(encoder) => encoder.encode(fitted, want == Want::Full)?,
+            None => Some(MediaPayload::Picture(jpeg::encode(fitted, options.quality)?)),
+        };
+        Ok(payload.map(|payload| (fitted.width as u16, fitted.height as u16, payload)))
+    };
+    let kind = Kind { id: options.stream, every, is_record: true };
+    stream(kind, shots, port, refresh, tools, encode).await;
 }
 
 /// Whether this PC can send video to someone who can play it. Finding out for the
@@ -254,14 +285,21 @@ fn box_for(width: u16, height: u16) -> (u32, u32) {
     (u32::from(width).max(16), u32::from(height).max(16))
 }
 
+struct Kind {
+    id: StreamId,
+    every: Duration,
+    /// What isn't captured, such as a sign-in screen, is black in a recording. Otherwise
+    /// it would claim that the last picture was still there.
+    is_record: bool,
+}
+
 type Encoded = Result<Option<(u16, u16, MediaPayload)>, MediaError>;
 
-/// The loop both kinds of stream share: wait for something new, but not longer
+/// The loop all streams share: wait for something new, but not longer
 /// than the network is behind, encode away from the async threads, send. `encode`
 /// also hears for how long the screen rested since the picture before.
 async fn stream<T: Send + 'static>(
-    id: StreamId,
-    every: Duration,
+    Kind { id, every, is_record }: Kind,
     mut shots: watch::Receiver<Shot>,
     port: Arc<dyn ConsolePort>,
     refresh: Arc<Notify>,
@@ -274,6 +312,7 @@ async fn stream<T: Send + 'static>(
     let mut rested_before = Duration::ZERO;
     let mut want = Want::Full;
     let mut settle_at: Option<Instant> = None;
+    let mut size = None;
     // Captures come at the same pace, but never to the millisecond. A little less
     // than a whole interval keeps a picture that is slightly early from being
     // passed over.
@@ -314,9 +353,17 @@ async fn stream<T: Send + 'static>(
         next = Instant::now() + gap;
         let rested = shot.rested.saturating_sub(rested_before);
         rested_before = shot.rested;
-        let packet = match shot.content {
+        let content = match (shot.content, size.filter(|_| is_record)) {
+            (Content::State(state), Some((width, height))) => {
+                let black = Frame::filled(width, height, [0, 0, 0, 255]);
+                black.map_or(Content::State(state), |frame| Content::Picture(Arc::new(frame)))
+            }
+            (content, _) => content,
+        };
+        let packet = match content {
             Content::State(state) => Some(packets.next(0, 0, MediaPayload::State(state))),
             Content::Picture(frame) => {
+                size = Some(frame.size());
                 let Some(mut own) = tools.take() else { return };
                 let encode = encode.clone();
                 let work = spawn_blocking(move || {

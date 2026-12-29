@@ -222,6 +222,7 @@ enum Purpose {
     CloseUp,
     /// To be shown to other students.
     Class,
+    Recording,
 }
 
 struct Stream {
@@ -829,7 +830,17 @@ impl Desk {
                 let wanted = (options.stream, options.monitor, interval, purpose);
                 self.open(session, wanted, |s, p, r| tokio::spawn(streams::view(options, s, p, r)))
             }
+            LookCommand::Record(options) => {
+                let interval = Duration::from_millis(u64::from(options.interval_ms));
+                let wanted = (options.stream, options.monitor, interval, Purpose::Recording);
+                self.close(session, |stream| stream.purpose == Purpose::Recording)?;
+                let record = |s, p, r| tokio::spawn(streams::record(options, s, p, r));
+                self.open(session, wanted, record)
+            }
             LookCommand::StopWall => self.close(session, |stream| stream.purpose == Purpose::Wall),
+            LookCommand::StopRecording => {
+                self.close(session, |stream| stream.purpose == Purpose::Recording)
+            }
             LookCommand::CloseView(id) => {
                 self.attached(session)?.streams.remove(&id);
                 Ok(Reply::Done)
@@ -946,6 +957,7 @@ impl Desk {
                 self.attached.get(&holder).map(|console| console.viewer.name.clone())
             }),
             command_line: names(&|console| !console.terminals.is_empty()),
+            recording: used_for(Purpose::Recording),
         };
         let locking_letter = self.letters.iter().find(|kept| {
             matches!(kept.letter.kind, LetterKind::Message { lock_input: true, .. })

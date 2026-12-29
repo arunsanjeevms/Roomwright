@@ -37,6 +37,8 @@ pub struct Watching {
     pub control: Option<String>,
     /// Has a command line open here.
     pub command_line: Vec<String>,
+    /// Records this screen.
+    pub recording: Vec<String>,
 }
 
 /// The cover over every monitor when a teacher wants everyone to look up.
