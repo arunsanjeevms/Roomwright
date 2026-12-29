@@ -71,7 +71,7 @@ fn site_in(
     if detail == SiteDetail::Nothing {
         return None;
     }
-    let page = platform.page_in(window).filter(|page| !page.is_private)?;
+    let page = platform.page_to_note(window)?;
     let address = page.address?;
     let seen = || Some(PageSeen { address: page_address(&address)?, title: page.title });
     Some((site_name(&address)?, if detail == SiteDetail::Pages { seen() } else { None }))
@@ -80,7 +80,7 @@ fn site_in(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{OpenPage, SimulatedPc};
+    use crate::SimulatedPc;
 
     const NAMES: UsageSettings =
         UsageSettings { programs: true, sites: SiteDetail::Names, processes: false, keep_days: 30 };
@@ -105,13 +105,13 @@ mod tests {
         let only_sites = UsageSettings { programs: false, ..NAMES };
         assert_eq!(look(&pc, &only_sites).unwrap().program, None);
 
-        pc.change_page(|page| page.is_private = true);
+        pc.make_private(true);
         let glance = look(&pc, &PAGES).unwrap();
         assert_eq!(glance.site, None);
         assert_eq!(glance.program.unwrap().1, "browser.exe");
-        pc.change_page(|page| {
-            *page = OpenPage { is_private: false, address: None, ..page.clone() }
-        });
+        pc.make_private(false);
+        assert!(site(&PAGES).is_some());
+        pc.open_page("what is a river", "Search");
         assert_eq!(site(&PAGES), None);
     }
 

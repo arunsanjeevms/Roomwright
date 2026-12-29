@@ -64,6 +64,7 @@ pub struct SimulatedPc {
     next_process: AtomicU32,
     /// The tabs of its only browser window. The last one is in front.
     tabs: Mutex<Vec<OpenPage>>,
+    is_private: AtomicBool,
     front: Mutex<InFront>,
     enforced: Mutex<MachineRules>,
     /// How far its clock is ahead.
@@ -118,6 +119,7 @@ impl SimulatedPc {
             programs: Mutex::new(copies.collect()),
             next_process: AtomicU32::new(100),
             tabs: Mutex::default(),
+            is_private: AtomicBool::default(),
             front: Mutex::new(in_front(FIRST_WINDOW, "Writer", "writer.exe")),
             enforced: Mutex::default(),
             ahead: Mutex::default(),
@@ -218,15 +220,13 @@ impl SimulatedPc {
     /// The student opens a page in another tab of the browser.
     pub fn open_page(&self, address: &str, title: &str) {
         let (address, title) = (Some(address.into()), title.into());
-        lock(&self.tabs).push(OpenPage { window: 1, address, title, is_private: false });
+        lock(&self.tabs).push(OpenPage { window: 1, address, title });
         *lock(&self.front) = in_front(1, "Browser", "browser.exe");
     }
 
-    /// Changes something about the page in front.
-    pub fn change_page(&self, change: impl FnOnce(&mut OpenPage)) {
-        if let Some(page) = lock(&self.tabs).last_mut() {
-            change(page);
-        }
+    /// Whether its browser window is a private one.
+    pub fn make_private(&self, private: bool) {
+        self.is_private.store(private, Ordering::Relaxed);
     }
 
     /// What the rules have changed about this PC.
@@ -428,6 +428,11 @@ impl InUse for SimulatedPc {
 
     fn pages(&self) -> Vec<OpenPage> {
         lock(&self.tabs).last().cloned().into_iter().collect()
+    }
+
+    fn page_to_note(&self, window: u64) -> Option<OpenPage> {
+        let may = !self.is_private.load(Ordering::Relaxed);
+        self.pages().into_iter().find(|page| may && page.window == window)
     }
 
     fn leave(&self, page: &OpenPage, instead: Option<&str>) -> Result<(), String> {
