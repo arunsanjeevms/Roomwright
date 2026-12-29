@@ -173,6 +173,7 @@ export component SidePanel inherits Rectangle {
     callback regroup;
     callback remove;
     callback equipment;
+    callback report;
 
     property <bool> reachable: root.audience.count > 0;
 
@@ -487,10 +488,19 @@ export component SidePanel inherits Rectangle {
                             clicked => { root.take-control(); }
                         }
 
-                        if root.can-command: ActionRow {
-                            icon: Icons.terminal;
-                            text: @tr("Command line");
-                            clicked => { root.command-line(); }
+                        Pair {
+                            if root.can-command: Half {
+                                icon: Icons.terminal;
+                                text: @tr("Command line");
+                                clicked => { root.command-line(); }
+                            }
+
+                            Half {
+                                icon: Icons.desktop;
+                                text: root.selection.count == 1 ? @tr("PC report…") : @tr("PC reports…");
+                                enabled: root.selection.online > 0;
+                                clicked => { root.report(); }
+                            }
                         }
 
                         if root.selection.count == 1 && !root.share.theirs: ActionRow {
