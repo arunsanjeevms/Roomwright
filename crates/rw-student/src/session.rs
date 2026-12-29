@@ -7,8 +7,8 @@ use std::{
 
 use rw_link::{CloseReason, LinkOptions, LinkSender, Secured};
 use rw_proto::{
-    Capabilities, Command, Hello, LogFilter, MediaPacket, PowerState, Refusal, Reply, RunCommand,
-    SealedCommand, StudentEvent, ToConsole, ToStudent, agree_version, decode, encode,
+    Capabilities, Command, Hello, LogFilter, Logged, MediaPacket, PowerState, Refusal, Reply,
+    RunCommand, SealedCommand, StudentEvent, ToConsole, ToStudent, agree_version, decode, encode,
     frame::Channel,
 };
 use rw_store::Outcome;
@@ -158,7 +158,7 @@ async fn receive(
 /// A command the desk is working on, or that was refused right away.
 struct Started {
     /// What to log it as, and what it's about.
-    log: Option<(&'static str, String)>,
+    log: (Logged, &'static str, String),
     result: Result<Running, Refusal>,
 }
 
@@ -170,10 +170,13 @@ async fn start(
     filter: &mut LogFilter,
 ) -> Started {
     let Ok(command) = command.open() else {
-        return Started { log: None, result: Err(Refusal::Unsupported) };
+        return Started {
+            log: (Logged::Never, "", String::new()),
+            result: Err(Refusal::Unsupported),
+        };
     };
-    let wanted = filter.wants(&command, Instant::now());
-    let log = wanted.then(|| (command.audit_name(), command.audit_detail()));
+    let logged = filter.sort(&command, Instant::now());
+    let log = (logged, command.audit_name(), command.audit_detail());
     let needed = command.required_role();
     let for_all = match command {
         _ if !viewer.role.allows(needed) => {
@@ -205,7 +208,8 @@ impl Started {
             Ok(running) => running.finish().await,
             Err(refusal) => Err(refusal),
         };
-        if let Some((action, detail)) = self.log {
+        let (logged, action, detail) = self.log;
+        if logged.after(Some(result.as_ref())) {
             let outcome = match &result {
                 Ok(_) => Outcome::Done,
                 Err(refusal) => Outcome::Refused(refusal.to_string()),
