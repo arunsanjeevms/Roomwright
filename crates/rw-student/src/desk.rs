@@ -815,9 +815,10 @@ impl Desk {
                 let sharer = self.sharer().filter(|(_, _, share)| share.can_close);
                 if let Some(session) = sharer.map(|(session, _, _)| session)
                     && let Some(console) = self.attached.get_mut(&session)
+                    && let Some(share) = console.share.take()
                 {
-                    console.share = None;
-                    console.port.send_event(StudentEvent::Share(ShareEvent::Closed));
+                    let event = ShareEvent::Closed(share.offer);
+                    console.port.send_event(StudentEvent::Share(event));
                 }
             }
             StudentAction::UseShared(_) => {}
