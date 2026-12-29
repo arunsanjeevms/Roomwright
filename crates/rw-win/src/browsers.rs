@@ -18,7 +18,7 @@ use windows::{
                 CUIAutomation8, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement,
                 IUIAutomationTreeWalker, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId,
                 UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
-                UIA_HasKeyboardFocusPropertyId, UIA_ValueValuePropertyId,
+                UIA_HasKeyboardFocusPropertyId, UIA_NamePropertyId, UIA_ValueValuePropertyId,
             },
             WindowsAndMessaging::{PostMessageW, WM_APPCOMMAND},
         },
@@ -34,24 +34,41 @@ use crate::{
     system::{process_of, process_path},
 };
 
-/// Browsers by the name of their file, and what their windows are called at the end.
-const BROWSERS: [(&str, &str); 11] = [
-    ("msedge.exe", "Edge"),
-    ("chrome.exe", "Chrome"),
-    ("firefox.exe", "Firefox"),
-    ("brave.exe", "Brave"),
-    ("vivaldi.exe", "Vivaldi"),
-    ("opera.exe", "Opera"),
-    ("chromium.exe", "Chromium"),
-    ("librewolf.exe", "LibreWolf"),
-    ("waterfox.exe", "Waterfox"),
-    ("floorp.exe", "Floorp"),
-    ("zen.exe", "Zen Browser"),
+/// Browsers by the name of their file, what their windows are called at the end, and how
+/// their private windows can be told from the others.
+const BROWSERS: [(&str, &str, Private); 11] = [
+    ("msedge.exe", "Edge", Private::Said),
+    ("chrome.exe", "Chrome", Private::Said),
+    ("firefox.exe", "Firefox", Private::AfterName("Mozilla Firefox")),
+    ("brave.exe", "Brave", Private::Said),
+    ("vivaldi.exe", "Vivaldi", Private::Unknown),
+    ("opera.exe", "Opera", Private::Unknown),
+    ("chromium.exe", "Chromium", Private::Said),
+    ("librewolf.exe", "LibreWolf", Private::AfterName("LibreWolf")),
+    ("waterfox.exe", "Waterfox", Private::AfterName("Waterfox")),
+    ("floorp.exe", "Floorp", Private::AfterName("Floorp")),
+    ("zen.exe", "Zen Browser", Private::AfterName("Zen Browser")),
 ];
+
+/// Where a browser says that a window is private.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Private {
+    /// In brackets after its name, but some do so only for people who can't see how dark
+    /// the window is.
+    Said,
+    /// The title of any other window ends with exactly this name.
+    AfterName(&'static str),
+    /// Nobody here has found out.
+    Unknown,
+}
 /// How address bars call themselves: the end of the class in Chromium and whatever is
 /// made from it, and the name in Firefox.
 const CHROMIUM_BAR: &str = "OmniboxViewViews";
 const FIREFOX_BAR: &str = "urlbar-input";
+/// The part right inside a window of Chromium that is called what the window is called
+/// for people who can't see it. Edge says it in the title as well.
+const CHROMIUM_ROOT: &str = "BrowserRootView";
+const EDGE_PRIVATE: &str = "[InPrivate]";
 
 /// A browser that doesn't answer must not hold anything up.
 const ANSWER_LIMIT_MS: u32 = 1_000;
@@ -83,10 +100,13 @@ pub struct Browsers {
     /// What each part of a window has to tell about itself.
     wanted: IUIAutomationCacheRequest,
     /// How the browser behind a process is called, or `None` if it isn't one.
-    names: HashMap<u32, Option<&'static str>>,
+    known: HashMap<u32, Option<Browser>>,
     seen: HashMap<u64, Seen>,
     _com: Com,
 }
+
+/// What a browser is called, and how it marks private windows.
+type Browser = (&'static str, Private);
 
 /// What is known about a window from before.
 #[derive(Default)]
@@ -119,6 +139,7 @@ impl Browsers {
                 for property in [
                     UIA_ControlTypePropertyId,
                     UIA_ClassNamePropertyId,
+                    UIA_NamePropertyId,
                     UIA_AutomationIdPropertyId,
                     UIA_HasKeyboardFocusPropertyId,
                     UIA_ValueValuePropertyId,
@@ -129,8 +150,8 @@ impl Browsers {
             }
         };
         let (walker, automation, wanted) = start().doing("getting ready to read address bars")?;
-        let (names, seen) = (HashMap::new(), HashMap::new());
-        Ok(Self { automation, walker, wanted, names, seen, _com: com })
+        let (known, seen) = (HashMap::new(), HashMap::new());
+        Ok(Self { automation, walker, wanted, known, seen, _com: com })
     }
 
     /// The page in front of every browser window in this session.
@@ -146,14 +167,61 @@ impl Browsers {
                 continue;
             }
             processes.insert(process);
-            let find = || process_path(process).as_deref().and_then(browser_in);
-            if let Some(browser) = *self.names.entry(process).or_insert_with(find) {
+            if let Some((browser, _)) = self.browser_of(process) {
                 pages.push(self.look_at(handle, page_title(&title, browser)));
             }
         }
-        self.names.retain(|process, _| processes.contains(process));
+        self.known.retain(|process, _| processes.contains(process));
         self.seen.retain(|window, _| pages.iter().any(|page| page.window == *window));
         Ok(pages)
+    }
+
+    /// The page in this window, if somebody may take note of it. There is none unless it
+    /// is certain that the window isn't a private one.
+    pub fn page_to_note(&mut self, window: u64) -> Result<Option<Page>, WinError> {
+        let open = windows()?;
+        self.known.retain(|process, _| open.iter().any(|open| open.process == *process));
+        self.seen.retain(|window, _| open.iter().any(|open| open.handle.0 as u64 == *window));
+        let is_it = |open: &Window| open.handle.0 as u64 == window;
+        let Some(Window { handle, process, title }) = open.into_iter().find(is_it) else {
+            return Ok(None);
+        };
+        let Some((browser, private)) = self.browser_of(process) else { return Ok(None) };
+        let title = match private {
+            Private::Said if title.contains(EDGE_PRIVATE) => return Ok(None),
+            Private::Said => match self.spoken_title(handle) {
+                Some(spoken) if is_plain(&title, &spoken) => {
+                    without_profile(page_title(&title, browser), page_title(&spoken, browser))
+                }
+                _ => return Ok(None),
+            },
+            Private::AfterName(name) if ends_with_name(&title, name) => page_title(&title, browser),
+            Private::AfterName(_) | Private::Unknown => return Ok(None),
+        };
+        Ok(Some(self.look_at(handle, title)))
+    }
+
+    fn browser_of(&mut self, process: u32) -> Option<Browser> {
+        let find = || process_path(process).as_deref().and_then(browser_in);
+        *self.known.entry(process).or_insert_with(find)
+    }
+
+    /// What a window of Chromium is called for people who can't see it.
+    fn spoken_title(&self, window: HWND) -> Option<String> {
+        // SAFETY: COM is running on this thread, and Windows checks the handle.
+        unsafe {
+            let window = self.automation.ElementFromHandleBuildCache(window, &self.wanted).ok()?;
+            let mut part =
+                self.walker.GetFirstChildElementBuildCache(&window, &self.wanted).ok()?;
+            for _ in 0..MOST_PARTS {
+                let class = String::from_utf16_lossy(&part.CachedClassName().ok()?);
+                if class.ends_with(CHROMIUM_ROOT) {
+                    return part.CachedName().ok().map(|name| String::from_utf16_lossy(&name));
+                }
+                part = self.walker.GetNextSiblingElementBuildCache(&part, &self.wanted).ok()?;
+            }
+        }
+        None
     }
 
     fn look_at(&mut self, window: HWND, title: &str) -> Page {
@@ -236,17 +304,45 @@ fn read(bar: &IUIAutomationElement) -> Bar {
 }
 
 /// How the browser with this file is called, if it is one.
-fn browser_in(path: &str) -> Option<&'static str> {
+fn browser_in(path: &str) -> Option<Browser> {
     let file = path.rsplit('\\').next().unwrap_or(path);
-    let known = BROWSERS.iter().find(|(known, _)| known.eq_ignore_ascii_case(file));
-    known.map(|(_, name)| *name)
+    let known = BROWSERS.iter().find(|(known, ..)| known.eq_ignore_ascii_case(file));
+    known.map(|(_, name, private)| (*name, *private))
+}
+
+const DASHES: [&str; 3] = [" - ", " \u{2013} ", " \u{2014} "];
+
+fn last_dash(title: &str) -> Option<usize> {
+    DASHES.iter().filter_map(|dash| title.rfind(dash)).max()
+}
+
+/// Whether the browser adds nothing in brackets to the title for people who can't see the
+/// window. It may add who the window belongs to, and that the page makes a sound.
+fn is_plain(title: &str, spoken: &str) -> bool {
+    // Edge has a space without any width in its name, but not in both.
+    let [title, spoken] = [title, spoken].map(|text| text.replace('\u{200B}', ""));
+    let Some(name) = last_dash(&title).map(|dash| &title[dash..]) else { return false };
+    let Some(at) = spoken.rfind(name) else { return false };
+    let more = &spoken[at + name.len()..];
+    more.is_empty() || DASHES.iter().any(|dash| more.starts_with(dash))
+}
+
+/// Edge puts the name of a profile after the title of the page, but it doesn't say so.
+fn without_profile<'a>(title: &'a str, spoken: &str) -> &'a str {
+    let more = title.strip_prefix(spoken).filter(|_| !spoken.is_empty());
+    let has_more = more.is_some_and(|more| DASHES.iter().any(|dash| more.starts_with(dash)));
+    if has_more { &title[..spoken.len()] } else { title }
+}
+
+/// Whether nothing but the name of the browser comes after the title of the page.
+fn ends_with_name(title: &str, name: &str) -> bool {
+    let Some(before) = title.strip_suffix(name) else { return false };
+    before.is_empty() || DASHES.iter().any(|dash| before.ends_with(dash))
 }
 
 /// The title of a page from that of its window, which ends with the browser's name.
 fn page_title<'a>(window: &'a str, browser: &str) -> &'a str {
-    let end =
-        [" - ", " \u{2013} ", " \u{2014} "].iter().filter_map(|dash| window.rfind(dash)).max();
-    match end {
+    match last_dash(window) {
         Some(end) if window[end..].contains(browser) => window[..end].trim_end(),
         // An empty tab may have no title of its own.
         None if window.contains(browser) && window.split_whitespace().count() <= 2 => "",
@@ -331,10 +427,47 @@ mod tests {
     }
 
     #[test]
+    fn a_window_is_private_unless_it_is_certain_that_it_isnt() {
+        let chrome = "Rivers - Google Chrome";
+        for (spoken, plain) in [
+            ("Rivers - Google Chrome", true),
+            ("Rivers - Google Chrome - Amira (hill-road.example)", true),
+            ("Rivers - Audio playing - Google Chrome", true),
+            ("Rivers - Google Chrome (Incognito)", false),
+            ("Rivers - Audio playing - Google Chrome (Guest)", false),
+            ("Rivers - Google Chrome\u{ff08}\u{65e0}\u{75d5}\u{ff09}", false),
+            ("(Incognito) Rivers", false),
+            ("", false),
+        ] {
+            assert_eq!(is_plain(chrome, spoken), plain, "{spoken}");
+        }
+        let edge = "Rivers - Profile 1 - Microsoft\u{200B} Edge";
+        assert!(is_plain(edge, "Rivers - Microsoft Edge"));
+        assert!(!is_plain(edge, "Rivers - Microsoft Edge (InPrivate)"));
+        assert_eq!(without_profile("Rivers - Profile 1", "Rivers"), "Rivers");
+        assert_eq!(without_profile("Rivers", "Rivers - Audio playing"), "Rivers");
+        assert_eq!(without_profile("Riverside", "River"), "Riverside");
+        assert_eq!(without_profile(" - Profile 1", ""), " - Profile 1");
+        // A page can't pass itself off as an ordinary window.
+        let page = "x - Google Chrome - Google Chrome";
+        assert!(!is_plain(page, &format!("{page} (Incognito)")));
+        assert!(!is_plain("Rivers", "Rivers"));
+        for (title, plain) in [
+            ("Rivers \u{2014} Mozilla Firefox", true),
+            ("Mozilla Firefox", true),
+            ("Rivers \u{2014} Mozilla Firefox Private Browsing", false),
+            ("Rivers \u{2014} Navigation priv\u{e9}e de Mozilla Firefox", false),
+            ("Rivers", false),
+        ] {
+            assert_eq!(ends_with_name(title, "Mozilla Firefox"), plain, "{title}");
+        }
+    }
+
+    #[test]
     fn browsers_are_known_by_their_file() {
         assert_eq!(
             browser_in(r"C:\Program Files\Google\Chrome\Application\CHROME.EXE"),
-            Some("Chrome")
+            Some(("Chrome", Private::Said))
         );
         assert_eq!(browser_in(r"C:\chrome.exe\notepad.exe"), None);
         // This program isn't one, so nothing happens to it.
@@ -369,16 +502,22 @@ mod tests {
 
     impl OwnBrowser {
         fn start(program: &PathBuf, pages: &[String]) -> Self {
+            Self::start_with(program, None, pages)
+        }
+
+        /// Chromium takes the option before its pages, and Firefox before each of them.
+        fn start_with(program: &PathBuf, option: Option<&str>, pages: &[String]) -> Self {
             let folder = tempfile::tempdir().unwrap();
             let mut command = Command::new(program);
             if program.ends_with("firefox.exe") {
                 command.args(["-no-remote", "-profile"]).arg(folder.path());
                 std::fs::write(folder.path().join("user.js"), FIREFOX_SETTINGS).unwrap();
-                command.args(pages.iter().flat_map(|page| ["-url", page.as_str()]));
+                let before = option.unwrap_or("-url");
+                command.args(pages.iter().flat_map(|page| [before, page.as_str()]));
             } else {
                 let mut own = std::ffi::OsString::from("--user-data-dir=");
                 own.push(folder.path());
-                command.arg(own).args(CHROMIUM_SETTINGS);
+                command.arg(own).args(CHROMIUM_SETTINGS).args(option);
                 // This one doesn't draw itself at all where nobody can see it.
                 let place = if program.ends_with("brave.exe") { "1500,920" } else { "-9000,-9000" };
                 command.arg(format!("--window-position={place}")).args(pages);
@@ -458,14 +597,11 @@ mod tests {
         port
     }
 
-    /// Opens every browser on this PC for a few seconds, each with a folder of its own
-    /// and pages from this PC. Whatever else is open is left alone and not looked at.
-    #[test]
-    #[ignore = "opens browsers for a moment"]
-    fn real_browsers_show_their_page_and_leave_it() {
+    /// The browsers on this PC that the tests know. The name of one of them is enough to
+    /// try only that one.
+    fn installed() -> Vec<PathBuf> {
         let folders =
             ["ProgramFiles", "ProgramFiles(x86)"].map(|name| std::env::var(name).unwrap());
-        // The name of one of them is enough to try only that one.
         let only = std::env::var("ROOMWRIGHT_TEST_BROWSER").unwrap_or_default();
         let programs = [
             r"Microsoft\Edge\Application\msedge.exe",
@@ -473,15 +609,26 @@ mod tests {
             r"BraveSoftware\Brave-Browser\Application\brave.exe",
             r"Mozilla Firefox\firefox.exe",
         ];
+        let find = |program: &str| {
+            let mut places = folders.iter().map(|folder| PathBuf::from(folder).join(program));
+            let place = places.find(|place| place.is_file());
+            if place.is_none() {
+                println!("{program}: not on this PC");
+            }
+            place
+        };
+        programs.into_iter().filter(|program| program.contains(&only)).filter_map(find).collect()
+    }
+
+    /// Opens every browser on this PC for a few seconds, each with a folder of its own
+    /// and pages from this PC. Whatever else is open is left alone and not looked at.
+    #[test]
+    #[ignore = "opens browsers for a moment"]
+    fn real_browsers_show_their_page_and_leave_it() {
         let port = site();
         let mut browsers = Browsers::new().unwrap();
         let mut failed = Vec::new();
-        for program in programs.into_iter().filter(|program| program.contains(&only)) {
-            let mut places = folders.iter().map(|folder| PathBuf::from(folder).join(program));
-            let Some(program) = places.find(|place| place.is_file()) else {
-                println!("{program}: not on this PC");
-                continue;
-            };
+        for program in installed() {
             let started = Instant::now();
             let addresses =
                 ["rivers", "clouds"].map(|name| format!("http://127.0.0.1:{port}/{name}"));
@@ -530,6 +677,48 @@ mod tests {
             let is_closed = find("no page at all", &|pages| pages.is_empty()).is_some();
             if !is_left || !is_closed {
                 failed.push(program);
+            }
+        }
+        assert!(failed.is_empty(), "{failed:?}");
+    }
+
+    /// Opens an ordinary and a private window of every browser on this PC.
+    #[test]
+    #[ignore = "opens browsers for a moment"]
+    fn real_private_windows_are_left_alone() {
+        let port = site();
+        let mut browsers = Browsers::new().unwrap();
+        let mut failed = Vec::new();
+        for program in installed() {
+            for is_private in [false, true] {
+                let option = is_private.then(|| match program.file_stem().unwrap().to_str() {
+                    Some("msedge") => "--inprivate",
+                    Some("firefox") => "-private-window",
+                    _ => "--incognito",
+                });
+                let page = format!("http://127.0.0.1:{port}/rivers");
+                let own = OwnBrowser::start_with(&program, option, &[page]);
+                let deadline = Instant::now() + Duration::from_secs(20);
+                let mut noted = None;
+                let mut looks = 0;
+                while noted.is_none() && looks < 20 && Instant::now() < deadline {
+                    thread::sleep(Duration::from_millis(100));
+                    let is_it =
+                        |open: &Window| own.has(open.process) && open.title.contains("rivers");
+                    if let Some(window) = windows().unwrap().into_iter().find(is_it) {
+                        noted = browsers.page_to_note(window.handle.0 as u64).unwrap();
+                        looks += u32::from(is_private);
+                    }
+                }
+                println!("{} private: {is_private}, {noted:?}", program.display());
+                let address = format!("127.0.0.1:{port}/rivers");
+                let is_right = match &noted {
+                    Some(page) => !is_private && page.address.as_ref().unwrap().contains(&address),
+                    None => is_private && looks > 0,
+                };
+                if !is_right {
+                    failed.push((program.clone(), is_private));
+                }
             }
         }
         assert!(failed.is_empty(), "{failed:?}");
