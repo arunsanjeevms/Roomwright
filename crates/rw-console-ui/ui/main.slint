@@ -23,9 +23,9 @@ import {
     CollectSheet, DropZone, FoundRow, HandOutSheet, HandOutView, ItemRow, MovingChip, SearchView,
     StillGoingSheet, TransferRow, TransferSheet, TransferView
 } from "files.slint";
-import {
-    EditRulesSheet, MoreTimeSheet, RulesChip, RulesForm, RulesRow, RulesSheet, TimeRow
-} from "rules.slint";
+import { EditRulesSheet, MoreTimeSheet, RulesChip, RulesForm, RulesRow, RulesSheet } from "rules.slint";
+import { TimeRow } from "times.slint";
+import { RecordChip, RecordForm, RecordingRow, RecordingsSheet, RecordSettingsSheet } from "recording.slint";
 
 export component MainWindow inherits Window {
     // The room
@@ -63,6 +63,9 @@ export component MainWindow inherits Window {
     // The rules of everyone shown, such as "Exam until 10:45". Empty if there are none.
     in property <string> rules-chip;
     in property <bool> rules-chip-paused;
+    // Whose screens are recorded, such as "Recording 3 screens". Empty if nobody's are.
+    in property <string> record-chip;
+    in property <bool> record-warns;
 
     // What the teacher is doing
     in-out property <bool> grid;
@@ -143,6 +146,20 @@ export component MainWindow inherits Window {
     in property <string> rules-users;
     in property <string> rules-note;
     in property <string> time-left;
+    in property <[RecordingRow]> recordings;
+    in property <int> recordings-count;
+    in property <string> recording-now;
+    in property <int> recordings-chosen;
+    in property <bool> recordings-running;
+    in property <string> recordings-note;
+    in-out property <RecordForm> record-form;
+    in-out property <int> record-tab;
+    in property <[string]> record-paces;
+    in property <[string]> record-sizes;
+    in property <[string]> record-people;
+    in property <[TimeRow]> record-times;
+    in property <string> record-folder;
+    in property <bool> record-password;
 
     // A short confirmation along the bottom, such as "Saved 4 pictures".
     in property <string> toast;
@@ -237,6 +254,20 @@ export component MainWindow inherits Window {
     callback delete-rules;
     callback leave-rules;
     callback give-time(minutes: int);
+    callback toggle-record;
+    callback stop-recording;
+    callback find-recordings(text: string);
+    callback choose-recording(row: int);
+    callback play-recording(row: int);
+    callback open-recording;
+    callback show-recording;
+    callback copy-recordings;
+    callback delete-recordings;
+    callback add-record-time;
+    callback take-record-time-out(index: int);
+    callback choose-record-folder;
+    callback save-record-settings(password: string, again: string);
+    callback leave-record-settings;
     callback look;
     callback take-control;
     callback command-line;
@@ -344,6 +375,10 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Pause the rules"); checkable: true; checked: root.audience.rules-paused; enabled: root.have-rules; activated => { root.pause-rules(!root.audience.rules-paused); } }
             MenuItem { title: @tr("End the rules"); enabled: root.have-rules; activated => { root.end-rules(); } }
             MenuItem { title: @tr("Give more time…"); enabled: root.free && root.audience.limited > 0; activated => { root.open(SheetKind.more-time); } }
+            MenuSeparator { }
+            MenuItem { title: root.audience.recorded ? @tr("Stop recording") : @tr("Record"); enabled: root.anyone || (root.free && root.audience.recorded); shortcut: @keys(Control + Shift + R); activated => { root.toggle-record(); } }
+            MenuItem { title: @tr("Recordings…"); enabled: root.free; activated => { root.open(SheetKind.recordings); } }
+            MenuItem { title: @tr("How to record…"); enabled: root.free; activated => { root.open(SheetKind.record-settings); } }
             MenuSeparator { }
             MenuItem { title: @tr("Press keys…"); enabled: root.anyone; shortcut: @keys(Control + K); activated => { root.open(SheetKind.keys); } }
         }
@@ -547,6 +582,7 @@ export component MainWindow inherits Window {
                         MenuItem { title: @tr("Look at screen"); enabled: root.selection.online > 0; activated => { root.look(); } }
                         MenuItem { title: @tr("Help with mouse and keyboard"); enabled: root.selection.online > 0 && root.selection.count == 1; activated => { root.take-control(); } }
                         MenuItem { title: @tr("Save a picture"); enabled: root.selection.online > 0; activated => { root.save-picture(); } }
+                        MenuItem { title: root.audience.recorded ? @tr("Stop recording") : @tr("Record"); enabled: root.selection.online > 0 || root.audience.recorded; activated => { root.toggle-record(); } }
                         MenuSeparator { }
                         MenuItem { title: @tr("Show this screen to the class…"); enabled: root.selection.online > 0 && root.selection.count == 1 && !root.share.theirs; activated => { root.open(SheetKind.share-theirs); } }
                         if root.share.on: MenuItem { title: @tr("Show the shared screen here too"); enabled: root.selection.online > 0 && !root.share.theirs && !root.share.watching; activated => { root.share-here(); } }
@@ -663,6 +699,8 @@ export component MainWindow inherits Window {
                 rules => { root.open(SheetKind.rules); }
                 pause-rules(on) => { root.pause-rules(on); }
                 more-time => { root.open(SheetKind.more-time); }
+                toggle-record => { root.toggle-record(); }
+                recordings => { root.open(SheetKind.recordings); }
                 // The button goes away, and mustn't take the keyboard with it.
                 wake => { root.wake(); board.focus(); }
                 share-theirs => { root.open(SheetKind.share-theirs); }
@@ -711,6 +749,12 @@ export component MainWindow inherits Window {
                 }
 
                 Rectangle { horizontal-stretch: 1; }
+
+                if root.record-chip != "": RecordChip {
+                    text: root.record-chip;
+                    warns: root.record-warns;
+                    clicked => { if (root.free) { root.open(SheetKind.recordings); } }
+                }
 
                 if root.rules-chip != "": RulesChip {
                     text: root.rules-chip;
@@ -993,6 +1037,46 @@ export component MainWindow inherits Window {
         left: root.time-left;
         give(minutes) => { root.give-time(minutes); root.close-sheet(); }
         closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.recordings: RecordingsSheet {
+        recordings: root.recordings;
+        count: root.recordings-count;
+        now: root.recording-now;
+        warns: root.record-warns;
+        chosen: root.recordings-chosen;
+        chosen-running: root.recordings-running;
+        practice: root.practice;
+        note: root.recordings-note;
+        problem: root.problem;
+        look-for(text) => { root.find-recordings(text); }
+        choose(row) => { root.choose-recording(row); }
+        play(row) => { root.play-recording(row); }
+        stop-all => { root.stop-recording(); }
+        open-other => { root.open-recording(); }
+        change-settings => { root.open(SheetKind.record-settings); }
+        show-folder => { root.show-recording(); }
+        save-copy => { root.copy-recordings(); }
+        delete => { root.delete-recordings(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.record-settings: RecordSettingsSheet {
+        form <=> root.record-form;
+        tab <=> root.record-tab;
+        paces: root.record-paces;
+        sizes: root.record-sizes;
+        people: root.record-people;
+        times: root.record-times;
+        zone: root.rules-zone;
+        usual-folder: root.record-folder;
+        has-password: root.record-password;
+        problem: root.problem;
+        add-time => { root.add-record-time(); }
+        take-time-out(index) => { root.take-record-time-out(index); }
+        choose-folder => { root.choose-record-folder(); }
+        save(password, again) => { root.save-record-settings(password, again); }
+        closed => { root.leave-record-settings(); }
     }
 
     if root.sheet == SheetKind.message: MessageSheet {
