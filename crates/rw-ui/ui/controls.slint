@@ -101,6 +101,8 @@ export component Pressable inherits Rectangle {
 
 export component PushButton {
     in property <string> text;
+    // For who can't see what stands beside it.
+    in property <string> label: root.text;
     in property <image> icon;
     in property <Tone> tone: Tone.plain;
     in property <bool> enabled: true;
@@ -119,7 +121,7 @@ export component PushButton {
     horizontal-stretch: root.fill-width ? 1 : 0;
     vertical-stretch: 0;
     accessible-role: button;
-    accessible-label: root.text;
+    accessible-label: root.label;
     accessible-enabled: root.enabled;
     accessible-action-default => { press.clicked(); }
 
