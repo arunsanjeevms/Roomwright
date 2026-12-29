@@ -99,7 +99,7 @@ fn has_scheme(text: &str) -> bool {
 /// way, which would otherwise hide where it came from.
 const WRAPPERS: [&str; 3] = ["view-source:", "blob:", "filesystem:"];
 
-fn without_wrappers(mut text: &str) -> &str {
+pub(crate) fn without_wrappers(mut text: &str) -> &str {
     while let Some(inner) = WRAPPERS.iter().find_map(|wrapper| unwrap_from(text, wrapper)) {
         text = inner;
     }
