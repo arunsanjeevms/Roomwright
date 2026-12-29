@@ -853,6 +853,18 @@ impl ConsoleHandle {
         }
     }
 
+    /// Notes something that was done to this console itself, such as a new password.
+    pub fn note(&self, action: &str, target: &str, detail: &str) {
+        let record = ActionRecord {
+            actor: self.shared.settings().display_name.clone(),
+            target: target.into(),
+            action: action.into(),
+            detail: detail.into(),
+            outcome: Outcome::Done,
+        };
+        self.shared.log.write(Timestamp::now(), record);
+    }
+
     /// What this console did between two moments, newest first.
     pub fn actions(
         &self,
