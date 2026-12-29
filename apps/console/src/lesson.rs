@@ -68,6 +68,7 @@ impl App {
             rules: rules.label.into(),
             rules_paused: rules.paused,
             limited: audience.iter().filter_map(|pc| room.minutes_left(pc)).count() as i32,
+            recorded: self.is_recorded(room, &audience),
         });
 
         let holding = |held: fn(&Hold) -> bool| -> Vec<String> {
