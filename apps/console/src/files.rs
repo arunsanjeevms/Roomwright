@@ -59,6 +59,12 @@ pub enum Wanted {
     Place,
     /// A text file with programs or websites.
     List,
+    /// A recording to watch, or one picture out of a folder of them.
+    Recording,
+    /// Where recordings go from now on.
+    RecordingFolder,
+    /// One folder for copies of recordings.
+    Copies,
 }
 
 /// Something that is about to be handed out.
@@ -566,12 +572,15 @@ impl App {
         let transfers = self.console.transfers();
         let going: Vec<&Transfer> =
             transfers.iter().filter(|transfer| !is_over(transfer)).collect();
-        let Some(latest) = going.first() else { return true };
-        let what = {
+        let what = if let Some(latest) = going.first() {
             let room = self.room.borrow();
             let TransferView { heading, note, .. } =
                 transfers::view(latest, &|pc| room.label(pc), &self.around.documents);
             format!("{}. {note}.", first_of(&heading, going.len()))
+        } else if let Some(copies) = self.unfinished_copies() {
+            copies.to_owned()
+        } else {
+            return true;
         };
         self.window.set_still_going(what.into());
         // Someone may have closed it from the taskbar.
