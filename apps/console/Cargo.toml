@@ -23,6 +23,7 @@ rw-link.workspace = true
 rw-media.workspace = true
 rw-policy.workspace = true
 rw-proto.workspace = true
+rw-record.workspace = true
 rw-store.workspace = true
 rw-student.workspace = true
 rw-terminal.workspace = true
