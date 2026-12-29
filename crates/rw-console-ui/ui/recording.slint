@@ -1,0 +1,606 @@
+// Recordings of what is on the students' screens: finding them, and how they are made.
+
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Fine, Glyph, Rule, PushButton, IconButton, Tone, TextField, CheckRow, TickBox, Segmented,
+    Select, SliderBar, Field, Notice, Sheet
+} from "@rw/controls.slint";
+import { TapeState } from "types.slint";
+import { TimeRow, TimesList } from "times.slint";
+
+// One recording in the list.
+export struct RecordingRow {
+    name: string,
+    // When it was made, how long it takes and who was signed in.
+    note: string,
+    size: string,
+    chosen: bool,
+    running: bool,
+    // Only the password opens it on another PC.
+    sealed: bool,
+}
+
+// How recordings are made, as the dialog has it.
+export struct RecordForm {
+    // 0: MP4, 1: MKV, 2: pictures
+    format: int,
+    pace: int,
+    size: int,
+    quality: float,
+    all-monitors: bool,
+
+    // 0: only by hand, 1: at certain times, 2: always
+    when: int,
+    whom: int,
+
+    folder: string,
+    split: bool,
+    megabytes: string,
+    expires: bool,
+    days: string,
+    encrypt: bool,
+}
+
+component RecordingLine {
+    in property <RecordingRow> recording;
+    callback choose;
+    callback play;
+    height: 50px;
+    accessible-role: list-item;
+    accessible-label: root.recording.name;
+    accessible-description: root.recording.note;
+
+    Rectangle {
+        background: root.recording.chosen ? Theme.blue-wash : area.has-hover ? Theme.sunken : transparent;
+    }
+
+    area := TouchArea {
+        clicked => { root.choose(); }
+        double-clicked => { root.play(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 8px;
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        TickBox {
+            label: @tr("Choose {}, {}", root.recording.name, root.recording.note);
+            state: root.recording.chosen ? 2 : 0;
+            clicked => { root.choose(); }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Words { text: root.recording.name; font-weight: 600; overflow: elide; }
+            Fine { text: root.recording.note; overflow: elide; }
+        }
+
+        if root.recording.running: Glyph { source: Icons.record; size: 16px; colorize: Theme.red; }
+        if root.recording.sealed: Glyph { source: Icons.protected; size: 16px; colorize: Theme.soft; }
+        Fine { min-width: 64px; text: root.recording.size; horizontal-alignment: right; }
+
+        IconButton {
+            icon: Icons.play;
+            tint: Theme.blue;
+            label: @tr("Watch {}, {}", root.recording.name, root.recording.note);
+            clicked => { root.play(); }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.frame;
+    }
+}
+
+export component RecordingsSheet inherits Sheet {
+    in property <[RecordingRow]> recordings;
+    // How many there are, whatever is looked for.
+    in property <int> count;
+    // What is being recorded right now, in a sentence. Empty if nothing is.
+    in property <string> now;
+    in property <bool> warns;
+    in property <int> chosen;
+    // One of those that are chosen is still being written.
+    in property <bool> chosen-running;
+    in property <bool> practice;
+    // How far a copy is, for example.
+    in property <string> note;
+    in property <string> problem;
+    callback look-for(text: string);
+    callback choose(row: int);
+    callback play(row: int);
+    callback stop-all;
+    callback open-other;
+    callback change-settings;
+    callback show-folder;
+    callback save-copy;
+    callback delete;
+    title: @tr("Recordings");
+    sheet-width: 700px;
+
+    // Nothing is deleted without asking.
+    property <bool> asks;
+
+    if root.now != "": Rectangle {
+        vertical-stretch: 0;
+        border-radius: Theme.corner;
+        background: root.warns ? Theme.orange-wash : Theme.red-wash;
+
+        HorizontalLayout {
+            padding: 10px;
+            spacing: 10px;
+            cross-axis-alignment: center;
+            Glyph { source: root.warns ? Icons.warning : Icons.record; colorize: root.warns ? Theme.orange : Theme.red; }
+            Words { horizontal-stretch: 1; text: root.now; wrap: word-wrap; accessible-role: AccessibleRole.text; }
+            // The button goes away, and mustn't take the keyboard with it.
+            PushButton { text: @tr("Stop recording"); clicked => { find.focus(); root.stop-all(); } }
+        }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+
+        find := TextField {
+            horizontal-stretch: 1;
+            icon: Icons.search;
+            label: @tr("Find a recording");
+            placeholder: @tr("A student, or a day such as 2026-09-14");
+            edited(text) => { root.asks = false; root.look-for(text); }
+        }
+
+        PushButton { text: @tr("Open another…"); icon: Icons.folder; clicked => { root.open-other(); } }
+        PushButton { text: @tr("Settings…"); icon: Icons.settings; clicked => { root.change-settings(); } }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        preferred-height: 352px;
+        min-height: 110px;
+        border-width: 1px;
+        border-color: Theme.frame;
+        border-radius: Theme.corner;
+        clip: true;
+
+        if root.recordings.length == 0: VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            padding: 20px;
+            HorizontalLayout {
+                alignment: center;
+                Glyph { source: root.count == 0 ? Icons.record : Icons.search; size: 26px; colorize: Theme.edge; }
+            }
+            Fine {
+                horizontal-alignment: center;
+                text: root.count == 0 ? @tr("Nothing has been recorded yet. Choose students and then “Record”, or have it done at certain times.")
+                    : @tr("No recording matches.");
+                font-size: Theme.body;
+                wrap: word-wrap;
+            }
+        }
+
+        ListView {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            for row[index] in root.recordings: RecordingLine {
+                recording: row;
+                choose => { root.asks = false; root.choose(index); }
+                play => { root.play(index); }
+            }
+        }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+    if root.problem == "" && root.note != "": Notice {
+        text: root.note;
+        icon: Icons.files;
+        marker: Theme.blue;
+        wash: Theme.blue-wash;
+    }
+
+    if root.asks: Rectangle {
+        vertical-stretch: 0;
+        border-radius: Theme.corner;
+        background: Theme.red-wash;
+
+        HorizontalLayout {
+            padding: 10px;
+            spacing: 8px;
+            cross-axis-alignment: center;
+            Glyph { source: Icons.remove; colorize: Theme.red; }
+            Words {
+                horizontal-stretch: 1;
+                text: root.chosen == 1 ? @tr("Delete this recording for good?") : @tr("Delete these {} recordings for good?", root.chosen);
+                font-weight: 500;
+                wrap: word-wrap;
+            }
+            PushButton { text: @tr("Keep"); clicked => { find.focus(); root.asks = false; } }
+            PushButton { text: @tr("Delete"); tone: Tone.danger; clicked => { find.focus(); root.asks = false; root.delete(); } }
+        }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        PushButton {
+            text: @tr("Delete…");
+            icon: Icons.remove;
+            enabled: root.chosen > 0 && !root.chosen-running && !root.asks;
+            clicked => { root.asks = true; }
+        }
+        PushButton {
+            text: @tr("Save as MP4…");
+            enabled: root.chosen > 0 && !root.chosen-running;
+            clicked => { root.save-copy(); }
+        }
+        PushButton { text: @tr("Show in folder"); enabled: root.chosen == 1 || root.chosen == 0; clicked => { root.show-folder(); } }
+
+        Fine {
+            horizontal-stretch: 1;
+            horizontal-alignment: right;
+            text: root.practice ? @tr("Recordings of the practice class are deleted when it closes.") : "";
+            wrap: word-wrap;
+        }
+
+        PushButton { text: @tr("Close"); tone: Tone.primary; clicked => { root.closed(); } }
+    }
+
+    init => { find.focus(); }
+}
+
+component PictureTab inherits VerticalLayout {
+    in-out property <RecordForm> form;
+    in property <[string]> paces;
+    in property <[string]> sizes;
+    spacing: 16px;
+    alignment: start;
+
+    Field {
+        title: @tr("Save as");
+        note: root.form.format == 2 ? @tr("Every picture is a file of its own, with the time of day in its name.")
+            : root.form.format == 1 ? @tr("One film for each student. Most players on PCs open it.")
+            : @tr("One film for each student. Every PC and phone can play it.");
+        HorizontalLayout {
+            alignment: start;
+            Segmented {
+                label: @tr("Save as");
+                options: [@tr("MP4 film"), @tr("MKV film"), @tr("JPEG pictures")];
+                current <=> root.form.format;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        Field {
+            horizontal-stretch: 1;
+            title: @tr("A new picture");
+            Select { label: parent.title; options: root.paces; current <=> root.form.pace; }
+        }
+
+        Field {
+            horizontal-stretch: 1;
+            title: @tr("As large as");
+            Select { label: parent.title; options: root.sizes; current <=> root.form.size; }
+        }
+    }
+
+    Field {
+        title: @tr("Picture quality");
+        HorizontalLayout {
+            spacing: 14px;
+            cross-axis-alignment: center;
+            SliderBar {
+                horizontal-stretch: 1;
+                label: @tr("Picture quality");
+                minimum: 30;
+                maximum: 95;
+                step: 5;
+                value <=> root.form.quality;
+            }
+            Words { width: 30px; horizontal-alignment: right; text: round(root.form.quality); }
+        }
+    }
+
+    CheckRow {
+        text: @tr("Every monitor");
+        note: @tr("Otherwise only the main one.");
+        checked <=> root.form.all-monitors;
+    }
+
+    Fine {
+        text: @tr("While nothing changes on a screen, the recording doesn't grow.");
+        wrap: word-wrap;
+    }
+}
+
+component WhenTab inherits VerticalLayout {
+    in-out property <RecordForm> form;
+    in property <[string]> people;
+    in property <[TimeRow]> times;
+    in property <string> zone;
+    callback add;
+    callback take-out(index: int);
+    spacing: 14px;
+    alignment: start;
+
+    HorizontalLayout {
+        alignment: start;
+        Segmented {
+            label: @tr("When screens are recorded");
+            options: [@tr("Only when I start it"), @tr("At certain times"), @tr("Always")];
+            current <=> root.form.when;
+        }
+    }
+
+    if root.form.when != 0: Field {
+        title: @tr("Whose screens");
+        HorizontalLayout {
+            alignment: start;
+            Select {
+                width: 300px;
+                label: @tr("Whose screens");
+                options: root.people;
+                current <=> root.form.whom;
+            }
+        }
+    }
+
+    if root.form.when == 1: TimesList {
+        times: root.times;
+        zone: root.zone;
+        add => { root.add(); }
+        take-out(index) => { root.take-out(index); }
+    }
+
+    if root.form.when == 0: Words {
+        text: @tr("Choose students and then “Record”.");
+        color: Theme.soft;
+        wrap: word-wrap;
+    }
+
+    if root.form.when == 2: Words {
+        text: @tr("As long as somebody is signed in on the PC and this console is open.");
+        color: Theme.soft;
+        wrap: word-wrap;
+    }
+
+    Notice {
+        text: @tr("Whoever is recorded always sees a banner with your name. Ask what your school's rules say before you record.");
+        icon: Icons.look;
+        marker: Theme.blue;
+        wash: Theme.blue-wash;
+    }
+}
+
+component FilesTab inherits VerticalLayout {
+    in-out property <RecordForm> form;
+    in property <string> usual-folder;
+    in property <bool> has-password;
+    in-out property <string> password;
+    in-out property <string> again;
+    callback choose-folder;
+    property <bool> can-seal: root.form.format != 2;
+    spacing: 14px;
+    alignment: start;
+
+    Field {
+        title: @tr("Folder");
+        note: @tr("A folder in the network works too, such as \\\\server\\recordings.");
+        HorizontalLayout {
+            spacing: 8px;
+            TextField {
+                horizontal-stretch: 1;
+                label: @tr("Folder");
+                placeholder: root.usual-folder;
+                text <=> root.form.folder;
+            }
+            PushButton { text: @tr("Choose…"); clicked => { root.choose-folder(); } }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        cross-axis-alignment: center;
+        CheckRow {
+            width: 250px;
+            text: @tr("Begin a new file after");
+            checked <=> root.form.split;
+        }
+        TextField {
+            width: 90px;
+            label: @tr("Megabytes in a file");
+            enabled: root.form.split;
+            text <=> root.form.megabytes;
+        }
+        Words { horizontal-stretch: 1; text: @tr("megabytes"); color: root.form.split ? Theme.ink : Theme.soft; }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        cross-axis-alignment: center;
+        CheckRow {
+            width: 250px;
+            text: @tr("Delete recordings after");
+            checked <=> root.form.expires;
+        }
+        TextField {
+            width: 90px;
+            label: @tr("Days until a recording is deleted");
+            enabled: root.form.expires;
+            text <=> root.form.days;
+        }
+        Words { horizontal-stretch: 1; text: @tr("days"); color: root.form.expires ? Theme.ink : Theme.soft; }
+    }
+
+    Rule { }
+
+    CheckRow {
+        text: @tr("Encrypt recordings");
+        note: root.can-seal ? @tr("They open here as usual, and on another PC only in Roomwright and with your password.")
+            : @tr("Only films can be encrypted, not single pictures.");
+        enabled: root.can-seal;
+        checked <=> root.form.encrypt;
+    }
+
+    if root.form.encrypt && root.can-seal: Field {
+        title: @tr("Password for recordings");
+        note: root.has-password ? @tr("Recordings that you have already keep the password they were made with.")
+            : @tr("Keep it somewhere safe. Without it, nobody can open your recordings if this PC breaks.");
+        HorizontalLayout {
+            spacing: 8px;
+            TextField {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                label: @tr("Password for recordings");
+                secret: true;
+                placeholder: root.has-password ? @tr("There is one. Type a new one to change it") : @tr("At least 8 characters");
+                text <=> root.password;
+            }
+            if !root.has-password || root.password != "": TextField {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                label: @tr("The same password again");
+                secret: true;
+                placeholder: @tr("The same again");
+                text <=> root.again;
+            }
+        }
+    }
+}
+
+export component RecordSettingsSheet inherits Sheet {
+    in-out property <RecordForm> form;
+    in-out property <int> tab;
+    in property <[string]> paces;
+    in property <[string]> sizes;
+    in property <[string]> people;
+    in property <[TimeRow]> times;
+    in property <string> zone;
+    in property <string> usual-folder;
+    in property <bool> has-password;
+    in property <string> problem;
+    callback add-time;
+    callback take-time-out(index: int);
+    callback choose-folder;
+    callback save(password: string, again: string);
+    title: @tr("How to record");
+    sheet-width: 640px;
+
+    property <string> password;
+    property <string> again;
+
+    HorizontalLayout {
+        alignment: start;
+        tabs := Segmented {
+            label: @tr("What to change");
+            options: [@tr("Picture"), @tr("When"), @tr("Files")];
+            icons: [Icons.snapshot, Icons.calendar, Icons.folder];
+            current <=> root.tab;
+        }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        preferred-height: 356px;
+        min-height: 140px;
+        border-radius: Theme.corner;
+        border-width: 1px;
+        border-color: Theme.frame;
+        clip: true;
+
+        ScrollView {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+
+            VerticalLayout {
+                padding: 14px;
+                alignment: start;
+
+                if root.tab == 0: PictureTab {
+                    form <=> root.form;
+                    paces: root.paces;
+                    sizes: root.sizes;
+                }
+
+                if root.tab == 1: WhenTab {
+                    form <=> root.form;
+                    people: root.people;
+                    times: root.times;
+                    zone: root.zone;
+                    add => { root.add-time(); }
+                    take-out(index) => { root.take-time-out(index); }
+                }
+
+                if root.tab == 2: FilesTab {
+                    form <=> root.form;
+                    usual-folder: root.usual-folder;
+                    has-password: root.has-password;
+                    password <=> root.password;
+                    again <=> root.again;
+                    choose-folder => { root.choose-folder(); }
+                }
+            }
+        }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton { text: @tr("Save"); tone: Tone.primary; clicked => { root.save(root.password, root.again); } }
+    }
+
+    init => { tabs.focus(); }
+}
+
+// In the tray at the bottom: whose screens are recorded right now.
+export component RecordChip {
+    in property <string> text;
+    in property <bool> warns;
+    callback clicked;
+    max-width: 280px;
+    height: 28px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        border-radius: 14px;
+        background: area.has-hover ? Theme.sunken : root.warns ? Theme.orange-wash : Theme.red-wash;
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 6px;
+        cross-axis-alignment: center;
+        Glyph { source: root.warns ? Icons.warning : Icons.record; size: 16px; colorize: root.warns ? Theme.orange : Theme.red; }
+        Words { text: root.text; font-size: 13px; overflow: elide; accessible-role: none; }
+    }
+
+    area := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// On a desk: its screen is recorded, or should be.
+export component TapeMark inherits Glyph {
+    in property <TapeState> tape;
+    source: root.tape == TapeState.problem ? Icons.warning : Icons.record;
+    colorize: root.tape == TapeState.problem ? Theme.orange : root.tape == TapeState.waiting ? Theme.soft : Theme.red;
+}
