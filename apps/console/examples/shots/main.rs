@@ -3,7 +3,7 @@
 //! connections and what the students see are real. Only the students are made up,
 //! and nothing appears on this PC's own screen.
 //!
-//! Usage: `cargo run --example shots -- <folder> [part of a name]`
+//! Usage: `cargo run --example shots -- <folder> [parts of names, with commas]`
 
 mod show;
 mod slide;
@@ -70,8 +70,9 @@ fn main() -> Done {
     let mut args = std::env::args().skip(1);
     let folder = PathBuf::from(args.next().unwrap_or_else(|| "target/shots".into()));
     let filter = args.next().unwrap_or_default();
+    let is_wanted = |name: &str| filter.split(',').any(|part| name.contains(part));
     // Every off-screen stage needs a thread of its own.
-    if "empty".contains(&filter) {
+    if is_wanted("empty") {
         let folder = folder.clone();
         let empty = std::thread::spawn(move || {
             let show = Show::open(&folder, false).map_err(|error| error.to_string())?;
@@ -82,10 +83,10 @@ fn main() -> Done {
         empty.join().expect("the empty room can be drawn")?;
     }
     let show = Show::open(&folder, true)?;
-    if !ALARM.contains(&filter) {
+    if !is_wanted(ALARM) {
         show.window().invoke_hide_alarm();
     }
-    let mut scenes = CLASS.iter().filter(|(name, _)| name.contains(&filter));
+    let mut scenes = CLASS.iter().filter(|(name, _)| is_wanted(name));
     let done = scenes.try_for_each(|(name, scene)| {
         println!("{name}");
         scene(&show)
