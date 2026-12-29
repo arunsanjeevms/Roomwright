@@ -11,6 +11,8 @@ pub const CHUNK_HEADER: usize = 1;
 pub const MAX_CHUNK: usize = CHUNK_HEADER + MAX_CHUNK_BODY;
 
 const CHANNEL_MASK: u8 = 0b0000_0011;
+/// How many channels there are.
+pub const CHANNELS: usize = Channel::ALL.len();
 const LAST: u8 = 0b1000_0000;
 
 /// Channels in the order they are served: control first, bulk last.
@@ -18,24 +20,27 @@ const LAST: u8 = 0b1000_0000;
 #[repr(u8)]
 pub enum Channel {
     Control = 0,
-    Media = 1,
-    Bulk = 2,
+    /// Voices. Everybody notices when these wait, and they are tiny.
+    Voice = 1,
+    Media = 2,
+    Bulk = 3,
 }
 
 impl Channel {
-    pub const ALL: [Channel; 3] = [Channel::Control, Channel::Media, Channel::Bulk];
+    pub const ALL: [Channel; 4] = [Channel::Control, Channel::Voice, Channel::Media, Channel::Bulk];
 
     /// Upper bound on one message, so a faulty peer can't exhaust memory.
     pub const fn max_message(self) -> usize {
         match self {
             Channel::Control => 1024 * 1024,
+            Channel::Voice => 4 * 1024,
             Channel::Media => 16 * 1024 * 1024,
             Channel::Bulk => 1024 * 1024,
         }
     }
 
-    fn from_bits(bits: u8) -> Option<Self> {
-        Self::ALL.into_iter().find(|c| *c as u8 == bits)
+    fn of(header: u8) -> Self {
+        Self::ALL[usize::from(header & CHANNEL_MASK)]
     }
 }
 
@@ -78,7 +83,7 @@ impl Outgoing {
 /// Rebuilds messages from chunks, keeping each channel separate.
 #[derive(Debug, Default)]
 pub struct Reassembler {
-    partial: [Vec<u8>; 3],
+    partial: [Vec<u8>; CHANNELS],
 }
 
 impl Reassembler {
@@ -88,7 +93,7 @@ impl Reassembler {
         if header & !(CHANNEL_MASK | LAST) != 0 || body.len() > MAX_CHUNK_BODY {
             return Err(FrameError::BadHeader);
         }
-        let channel = Channel::from_bits(header & CHANNEL_MASK).ok_or(FrameError::BadHeader)?;
+        let channel = Channel::of(header);
         let partial = &mut self.partial[channel as usize];
         let size = partial.len() + body.len();
         if size > channel.max_message() {
@@ -163,7 +168,6 @@ mod tests {
     fn malformed_chunks_are_refused() {
         let mut r = Reassembler::default();
         assert_eq!(r.push(&[]), Err(FrameError::BadHeader));
-        assert_eq!(r.push(&[0b0000_0011]), Err(FrameError::BadHeader));
         assert_eq!(r.push(&[0b0100_0000]), Err(FrameError::BadHeader));
         assert_eq!(r.push(&vec![0; MAX_CHUNK + 1]), Err(FrameError::BadHeader));
     }
@@ -175,13 +179,17 @@ mod tests {
         /// comes out whole.
         #[test]
         fn interleaved_messages_survive(
-            sizes in prop::array::uniform3(0usize..60_000),
-            order in prop::collection::vec(0usize..3, 1..40),
+            sizes in prop::array::uniform4(0usize..60_000),
+            order in prop::collection::vec(0..CHANNELS, 1..40),
         ) {
             let messages: Vec<Vec<u8>> = sizes
-                .iter()
+                .into_iter()
+                .zip(Channel::ALL)
                 .enumerate()
-                .map(|(i, n)| (0..*n).map(|b| (b * (i + 3)) as u8).collect())
+                .map(|(i, (size, channel))| {
+                    let size = size.min(channel.max_message());
+                    (0..size).map(|b| (b * (i + 3)) as u8).collect()
+                })
                 .collect();
             let mut queues: Vec<_> = Channel::ALL
                 .into_iter()
@@ -190,12 +198,12 @@ mod tests {
                 .collect();
             let mut r = Reassembler::default();
             let mut done = Vec::new();
-            for i in order.into_iter().chain((0..3).cycle().take(3 * 8)) {
+            for i in order.into_iter().chain((0..CHANNELS).cycle().take(CHANNELS * 8)) {
                 if let Some(chunk) = queues[i].next() {
                     done.extend(r.push(&chunk).unwrap());
                 }
             }
-            prop_assert_eq!(done.len(), 3);
+            prop_assert_eq!(done.len(), CHANNELS);
             for (channel, bytes) in done {
                 prop_assert_eq!(&bytes, &messages[channel as usize]);
             }
