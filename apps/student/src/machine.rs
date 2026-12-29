@@ -11,10 +11,11 @@ use std::{
 use jiff::Timestamp;
 use rw_proto::{HardwareAddress, PowerAction};
 use rw_store::SettingsFile;
-use rw_student::{Machine, MachineRules, ProcessCost};
+use rw_student::{Inventory, Machine, MachineRules, ProcessCost};
 use rw_win::{
     WinError,
     accounts::{self, AwayAccount},
+    hardware,
     internet::{self, Cut},
     network,
     policies::{Journal, Place, Wanted},
@@ -239,6 +240,11 @@ impl Machine for RealMachine {
             memory: cost.usage.memory,
         };
         costs.look().map_err(in_words).unwrap_or_default().into_iter().map(describe).collect()
+    }
+
+    fn equipment(&self) -> Inventory {
+        let (parts, unread) = hardware::list();
+        Inventory { parts, unread }
     }
 }
 
