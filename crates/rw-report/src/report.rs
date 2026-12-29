@@ -395,7 +395,7 @@ fn fields(about: About, by: By, has_pages: bool) -> Vec<(Column, Field)> {
                 About::Attendance => {}
                 About::Websites if has_pages => {
                     columns.push(name(thing, Field::Site));
-                    columns.extend([wide("Page", Field::Name), wide("Address", Field::Detail)]);
+                    columns.push(wide("Page", Field::Name));
                 }
                 _ => columns.push(name(thing, Field::Name)),
             }
@@ -404,6 +404,9 @@ fn fields(about: About, by: By, has_pages: bool) -> Vec<(Column, Field)> {
                 more.iter()
                     .filter(|(_, field)| about != About::Attendance || *field != Field::Count),
             );
+            if about == About::Websites && has_pages {
+                columns.push(wide("Address", Field::Detail));
+            }
         }
     }
     columns
@@ -620,7 +623,7 @@ mod tests {
             site("atlas.example", Some("a")),
             site("atlas.example", None),
         ];
-        assert!(head(By::Each, &pages).contains("Website | Page | Address"));
+        assert!(head(By::Each, &pages).contains("Website | Page | In front | Active | Address"));
         let by_page = ask(question(About::Websites, By::Page), &pages);
         assert_eq!(by_page.len(), 3);
         assert!(by_page[1].starts_with("A | https://atlas.example/a | 2 min"));
