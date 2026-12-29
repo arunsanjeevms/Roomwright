@@ -81,7 +81,7 @@ SHA-256 checksum, so you can compare it, or you can [build it yourself](#build-i
 | Remote control, keyboard lock, eyes up, clipboard, key sequences | Working with made-up students. Needs testing with a real keyboard, on a second PC |
 | Messages, questions with collected answers, hand-up button | Working |
 | Student service, tray icon, banner and panel | Built. Needs testing on a second PC |
-| Screen sharing, files, programs, sound, power, command line, recording, reports, name lists, missing hardware | Working with made-up students, in the source here. They come with the next version |
+| Screen sharing, files, programs, sound, power, command line, recording, reports, name lists, missing hardware, a password and profile for each teacher | Working with made-up students, in the source here. They come with the next version |
 | Rules for programs, websites, the internet, USB drives, printing and time | The same. What they change in Windows needs testing on a second PC |
 | Installer for the teacher console, with a practice class | Working. The student program joins it after its tests on a second PC |
 | Cameras, voice | Planned |
