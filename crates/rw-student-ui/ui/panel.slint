@@ -1,5 +1,5 @@
 // Opens from the tray icon: who can see this PC, which rules apply, how much time is
-// left, what was done here, and the hand-up button.
+// left, what this PC notes, what was done here, and the hand-up button.
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "@rw/theme.slint";
@@ -26,6 +26,11 @@ export component PanelWindow inherits Window {
     in property <string> rules;
     in property <string> rules-note;
     in property <[string]> rule-lines;
+    // Who can read what this PC notes about how it is used, and for how long. Empty while
+    // nothing is noted.
+    in property <string> notes;
+    // What is noted.
+    in property <[string]> note-lines;
     // What applies to this PC for now, such as a limit for the sound.
     in property <[string]> limits;
     // The newest one first.
@@ -142,6 +147,41 @@ export component PanelWindow inherits Window {
                                 Fine { text: root.rules-note; wrap: word-wrap; }
                                 if root.rule-lines.length > 0: Rectangle { height: 2px; }
                                 for line in root.rule-lines: Words {
+                                    text: line;
+                                    wrap: word-wrap;
+                                    accessible-role: AccessibleRole.text;
+                                }
+                            }
+                        }
+                    }
+
+                    if root.notes != "": Rectangle {
+                        border-radius: Theme.corner;
+                        background: Theme.orange-wash;
+                        accessible-role: list-item;
+                        accessible-label: @tr("This PC keeps notes about how it is used");
+                        accessible-description: root.notes;
+                        HorizontalLayout {
+                            padding: 10px;
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: start;
+                                Glyph { source: Icons.report; colorize: Theme.orange; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: start;
+                                spacing: 4px;
+                                Words {
+                                    text: @tr("This PC keeps notes about how it is used");
+                                    font-weight: 600;
+                                    wrap: word-wrap;
+                                }
+                                Fine { text: root.notes; wrap: word-wrap; }
+                                Rectangle { height: 2px; }
+                                for line in root.note-lines: Words {
                                     text: line;
                                     wrap: word-wrap;
                                     accessible-role: AccessibleRole.text;
