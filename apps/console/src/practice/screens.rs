@@ -18,7 +18,7 @@ use rw_proto::{
     InputEvent, LetterKind, MessageId, Modifiers, PointerButton, Power, PowerAction, Reply,
     RunCommand, ScreenState, StreamId, StudentStatus,
 };
-use rw_student::{Deed, DeskHandle, News, OpenPage, OpenProgram, Scene};
+use rw_student::{Deed, DeskHandle, InFront, News, OpenPage, OpenProgram, ProcessCost, Scene};
 use rw_ui::{
     hands,
     offscreen::{Canvas, Stage},
@@ -114,6 +114,9 @@ pub struct InUse {
     pub programs: Vec<OpenProgram>,
     /// The browser never has more than one.
     pub page: Option<OpenPage>,
+    pub front: Option<InFront>,
+    /// What everything that runs has cost so far, with or without a window.
+    pub costs: Vec<ProcessCost>,
 }
 
 /// What has just happened to a PC's power.
@@ -280,6 +283,8 @@ impl Class {
                 let in_use = self.students.get(seat).map(|student| InUse {
                     programs: student.programs.in_use(),
                     page: student.programs.page(),
+                    front: student.programs.in_front(),
+                    costs: student.programs.costs(),
                 });
                 let _ = reply.send(in_use.unwrap_or_default());
             }
@@ -475,6 +480,7 @@ struct Student {
     is_kept_away: bool,
     /// What the rules have closed.
     refused: Vec<Program>,
+    knows_of_notes: bool,
     plans: Vec<(Instant, Plan)>,
     is_on: bool,
     random: Random,
@@ -537,6 +543,7 @@ impl Student {
             usual: work,
             is_kept_away: false,
             refused: Vec::new(),
+            knows_of_notes: false,
             plans: Vec::new(),
             is_on: true,
             random: Random(seat as u64 + 1),
@@ -596,7 +603,7 @@ impl Student {
     }
 
     fn sign_in(&mut self) {
-        lock(&self.facts.status).user = Some(format!("student{}", self.seat + 1));
+        lock(&self.facts.status).user = Some(super::account(self.work.name));
         self.programs.show(self.work.program);
         // Hardly anyone has only one program open.
         let another = match self.work.program {
@@ -615,6 +622,8 @@ impl Student {
 
     fn hear(&mut self, news: News) {
         match &news.deed {
+            // They saw that when they signed in, before this class began.
+            Deed::KeepsNotes(_) if !std::mem::replace(&mut self.knows_of_notes, true) => return,
             Deed::SetRules(_) | Deed::LiftedRules => self.start_over(),
             // Those who are there close it themselves.
             Deed::StoppingProgram { name, .. } if !self.work.idle => {
@@ -1461,10 +1470,10 @@ fn draw_pointer(canvas: &mut Canvas, x: u32, y: u32) {
 }
 
 /// SplitMix64: small, and the same every time.
-struct Random(u64);
+pub struct Random(pub u64);
 
 impl Random {
-    fn next(&mut self) -> u64 {
+    pub fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -1723,7 +1732,7 @@ pub(super) mod tests {
         assert_eq!(screen(), ScreenState::NoUser);
         assert_eq!((pc.status().user, pc.status().active_app), (None, None));
         eventually("the student signs in", || screen() == ScreenState::Live);
-        assert_eq!(pc.status().user.as_deref(), Some("student1"));
+        assert_eq!(pc.status().user.as_deref(), Some("amira.khan"));
         assert_eq!(pc.status().active_app.as_deref(), Some("Browser"));
     }
 
