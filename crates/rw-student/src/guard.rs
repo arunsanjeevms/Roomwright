@@ -62,6 +62,18 @@ pub struct OpenPage {
     pub address: Option<String>,
     /// Without the name of the browser.
     pub title: String,
+    /// It is in a private window, or it can't be told whether it is.
+    pub is_private: bool,
+}
+
+/// The window that the student is using.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InFront {
+    pub window: u64,
+    /// What people call the program.
+    pub name: String,
+    /// Its file, such as "game.exe".
+    pub file: String,
 }
 
 /// What the student has open, from Windows or from a stand-in during tests. Every
@@ -71,6 +83,12 @@ pub trait InUse: Send + Sync + 'static {
     /// Asks a program to end, or ends it without asking.
     fn end(&self, process: u32, force: bool) -> Result<(), String>;
     fn pages(&self) -> Vec<OpenPage>;
+    /// The page in this window, if it belongs to a browser.
+    fn page_in(&self, window: u64) -> Option<OpenPage> {
+        self.pages().into_iter().find(|page| page.window == window)
+    }
+    /// `None` if nothing is in front, or it can't be told.
+    fn in_front(&self) -> Option<InFront>;
     /// Closes the tab with this page, and opens another in its place if there is one.
     /// That is always a full address on the web.
     fn leave(&self, page: &OpenPage, instead: Option<&str>) -> Result<(), String>;
