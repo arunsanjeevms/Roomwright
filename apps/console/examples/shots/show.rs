@@ -17,7 +17,10 @@ use roomwright_console::{
     files::Wanted,
     pictures::Pictures,
     practice::PracticeClass,
-    ui::{DeskState, DeskView, LookWindow, MainWindow, SheetKind, TerminalWindow, Theme},
+    ui::{
+        DeskState, DeskView, LookWindow, MainWindow, PlayerState, PlayerWindow, SheetKind,
+        TerminalWindow, Theme,
+    },
 };
 use rw_console::{Console, ConsoleConfig};
 use rw_link::Identity;
@@ -36,6 +39,7 @@ const PATIENCE: Duration = Duration::from_secs(40);
 const SIZE: (f32, f32) = (1280.0, 800.0);
 const LOOK_SIZE: (f32, f32) = (1120.0, 760.0);
 const COMMAND_LINE_SIZE: (f32, f32) = (940.0, 620.0);
+const PLAYER_SIZE: (f32, f32) = (1040.0, 760.0);
 /// Pictures are this much larger than on an ordinary screen, so that they stay
 /// sharp on others.
 const SCALE: f32 = 1.5;
@@ -67,7 +71,8 @@ impl Show {
         let stage = Stage::set_up()?;
         let mailbox = Mailbox::new(|| ());
         let pictures = Pictures::start(mailbox.signals())?;
-        let config = ConsoleConfig { folder: folder.path().into(), listen: None };
+        let config =
+            ConsoleConfig { zone: TimeZone::system(), ..ConsoleConfig::new(folder.path().into()) };
         let starting = Console::start(config, Identity::generate()?, pictures.handler());
         let (console, events) = runtime.block_on(starting)?;
         let handle = console.handle();
@@ -104,6 +109,7 @@ impl Show {
             paste: Box::new(move || Ok(pasted.borrow().clone())),
             open_practice: None,
             screen: Box::new(MadeUpScreen::new(&stage)?),
+            keep_key: Box::new(|_| Ok(())),
             plays_video: Box::new(|| true),
             zone: TimeZone::system(),
         };
@@ -291,6 +297,36 @@ impl Show {
         done
     }
 
+    pub fn dialog(&self, sheet: SheetKind) {
+        self.window().invoke_open(sheet);
+        self.wait(Duration::from_millis(50));
+    }
+
+    /// Where the newest recording of a student is in the open dialog.
+    fn recording_of(&self, name: &str) -> i32 {
+        let all = self.window().get_recordings();
+        all.iter().position(|row| row.name == name && !row.running).expect("a recording") as i32
+    }
+
+    pub fn choose_recording(&self, name: &str) {
+        self.window().invoke_choose_recording(self.recording_of(name));
+        self.wait(Duration::from_millis(50));
+    }
+
+    /// Watches the newest recording of a student for a while.
+    pub fn play(&self, name: &str, action: impl FnOnce(&Playing) -> Done) -> Done {
+        self.window().invoke_play_recording(self.recording_of(name));
+        self.wait(Duration::from_millis(50));
+        let window = self.app.player_window().ok_or("no window for recordings")?;
+        self.stage.show(&window, PLAYER_SIZE.0, PLAYER_SIZE.1, SCALE)?;
+        self.until("it plays", || window.get_state() == PlayerState::Ready);
+        let player = Playing { show: self, window };
+        let done = action(&player);
+        player.window.window().dispatch_event(WindowEvent::CloseRequested);
+        self.wait(Duration::from_millis(100));
+        done
+    }
+
     pub fn save(&self, name: &str) -> Done {
         // Whatever moves begins to do so when it is drawn for the first time.
         self.main().picture()?;
@@ -415,6 +451,41 @@ impl CommandLine<'_> {
         self.actor().picture()?;
         self.show.wait(Duration::from_millis(250));
         self.actor().save(&self.show.out.join(format!("{name}.png")))
+    }
+}
+
+/// The window in which a recording is watched.
+pub struct Playing<'a> {
+    show: &'a Show,
+    window: PlayerWindow,
+}
+
+impl Playing<'_> {
+    pub fn jump_to_the_middle(&self) {
+        click_in(self.show, &self.window, "Pause");
+        self.window.set_position(self.window.get_length() * 0.6);
+        self.window.invoke_moved();
+        self.show.wait(Duration::from_millis(400));
+    }
+
+    /// Says where a real recording would be, instead of this example's folder.
+    pub fn at(&self, folder: &str) {
+        let note: String = self.window.get_note().into();
+        let day = note.split(" · ").next().unwrap_or_default();
+        let mut parts = note.rsplit('\\');
+        let (file, date) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+        self.window.set_note(format!("{day} · {folder}\\{date}\\{file}").into());
+    }
+
+    pub fn colours(&self, scheme: ColorScheme) {
+        Theme::get(&self.window).invoke_choose(scheme);
+    }
+
+    pub fn save(&self, name: &str) -> Done {
+        let actor = self.show.stage.on(&self.window);
+        actor.picture()?;
+        self.show.wait(Duration::from_millis(250));
+        actor.save(&self.show.out.join(format!("{name}.png")))
     }
 }
 
