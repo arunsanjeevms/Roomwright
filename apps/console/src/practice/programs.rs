@@ -9,7 +9,7 @@ use std::{
 
 use jiff::Timestamp;
 use rw_proto::{Launch, Reply, RunningProgram};
-use rw_student::{OpenPage, OpenProgram};
+use rw_student::{InFront, OpenPage, OpenProgram, ProcessCost};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
 use super::{
@@ -40,18 +40,32 @@ pub const PAGES: [(&str, &str); 3] = [
 
 const MB: u64 = 1024;
 /// Works in the background, without a window.
-const BACKUP: (&str, &str) = ("Cloud Backup", "cloudbackup.exe");
+pub const BACKUP: (&str, &str) = ("Cloud Backup", "cloudbackup.exe");
+const BACKUP_MEMORY: u64 = 38 * MB;
 /// What no teacher may close.
-const ESSENTIAL: [(&str, &str, u64); 2] =
+pub const ESSENTIAL: [(&str, &str, u64); 2] =
     [("Desktop", "desktop.exe", 72 * MB), ("Roomwright", "roomwright-agent.exe", 31 * MB)];
 
-struct Facet {
-    name: &'static str,
-    file: &'static str,
-    memory: u64,
+pub struct Facet {
+    pub name: &'static str,
+    pub file: &'static str,
+    /// In KB.
+    pub memory: u64,
 }
 
-fn facet(program: Program) -> Option<Facet> {
+/// How much of one processor core a program keeps busy.
+pub fn effort(file: &str) -> f64 {
+    match file {
+        "starhopper.exe" => 0.62,
+        "browser.exe" => 0.14,
+        "code.exe" => 0.08,
+        "cloudbackup.exe" => 0.05,
+        "draw.exe" | "graphs.exe" => 0.04,
+        _ => 0.015,
+    }
+}
+
+pub fn facet(program: Program) -> Option<Facet> {
     let (name, file, memory) = match program {
         Program::Desktop => return None,
         Program::Writer => ("Writer", "writer.exe", 96),
@@ -90,6 +104,8 @@ pub struct Programs {
     open: RefCell<Vec<Open>>,
     last_process: Cell<u32>,
     has_backup: Cell<bool>,
+    /// When everything without a window was started.
+    began: Timestamp,
     /// Someone closed the student's work without saving it.
     lost: Cell<bool>,
 }
@@ -104,6 +120,7 @@ impl Programs {
             open: RefCell::default(),
             last_process: Cell::new(100),
             has_backup: Cell::new(true),
+            began: Timestamp::now(),
             lost: Cell::default(),
         }
     }
@@ -240,7 +257,7 @@ impl Programs {
             })
             .collect();
         if self.has_backup.get() {
-            programs.push(running(BACKUP.0, BACKUP.1, vec![], 38 * MB, false));
+            programs.push(running(BACKUP.0, BACKUP.1, vec![], BACKUP_MEMORY, false));
         }
         let essential = ESSENTIAL.iter();
         programs.extend(essential.map(|(name, file, kb)| running(name, file, vec![], *kb, true)));
@@ -287,6 +304,43 @@ impl Programs {
             })
         };
         self.open.borrow().iter().filter_map(describe).collect()
+    }
+
+    /// What the student is using right now.
+    pub fn in_front(&self) -> Option<InFront> {
+        let program = self.screen.upgrade()?.get_program();
+        let open = self.open.borrow();
+        let window = open.iter().find(|open| open.program == program)?.process.into();
+        let Facet { name, file, .. } = facet(program)?;
+        Some(InFront { window, name: name.into(), file: file.into() })
+    }
+
+    /// How long everything here would have kept the processor busy on a real PC.
+    pub fn costs(&self) -> Vec<ProcessCost> {
+        let now = Timestamp::now();
+        let cost = |process, started: Timestamp, name: &str, file: &str, memory_kb| {
+            let ran = now.duration_since(started).unsigned_abs();
+            ProcessCost {
+                process,
+                started,
+                name: name.into(),
+                file: file.into(),
+                processor: ran.mul_f64(effort(file)),
+                memory: memory_kb * 1024,
+            }
+        };
+        let open = self.open.borrow();
+        let windows = open.iter().filter_map(|Open { program, process, started }| {
+            let Facet { name, file, memory } = facet(*program)?;
+            Some(cost(*process, *started, name, file, memory))
+        });
+        let mut costs: Vec<ProcessCost> = windows.collect();
+        if self.has_backup.get() {
+            costs.push(cost(90, self.began, BACKUP.0, BACKUP.1, BACKUP_MEMORY));
+        }
+        let essential = (1..).zip(ESSENTIAL);
+        costs.extend(essential.map(|(at, (name, file, kb))| cost(at, self.began, name, file, kb)));
+        costs
     }
 
     /// Closes one program, and says which one that was.

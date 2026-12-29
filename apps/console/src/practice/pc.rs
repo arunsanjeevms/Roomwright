@@ -14,8 +14,8 @@ use rw_proto::{
     Reply, RunCommand, RunningProgram, ScreenState, Shell, StudentStatus, TerminalSize,
 };
 use rw_student::{
-    AskAgain, CommandLine, Disk, InUse, Machine, MachineRules, News, OpenPage, OpenProgram,
-    Platform, Scene, ShellSetting, SimulatedShell,
+    AskAgain, CommandLine, Disk, InFront, InUse, Machine, MachineRules, News, OpenPage,
+    OpenProgram, Platform, ProcessCost, Scene, ShellSetting, SimulatedShell,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -201,6 +201,15 @@ impl InUse for PracticePc {
         self.in_use().page.into_iter().collect()
     }
 
+    /// There are no private windows on a made-up PC.
+    fn page_to_note(&self, window: u64) -> Option<OpenPage> {
+        self.in_use().page.filter(|page| page.window == window)
+    }
+
+    fn in_front(&self) -> Option<InFront> {
+        self.in_use().front
+    }
+
     fn leave(&self, page: &OpenPage, instead: Option<&str>) -> Result<(), String> {
         let (page, instead) = (page.clone(), instead.map(str::to_owned));
         self.send(Job::Leave { seat: self.seat, page, instead });
@@ -231,6 +240,10 @@ impl Machine for PracticePc {
     fn enforce(&self, rules: &MachineRules) -> Vec<String> {
         self.send(Job::Offline(self.seat, rules.block_internet));
         Vec::new()
+    }
+
+    fn processes(&self) -> Vec<ProcessCost> {
+        self.in_use().costs
     }
 }
 
