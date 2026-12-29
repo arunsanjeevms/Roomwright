@@ -87,6 +87,8 @@ pub(crate) async fn serve(
     }
     let mut rules = shared.warden.state();
     rules.mark_changed();
+    let mut usage = shared.notekeeper.state();
+    usage.mark_changed();
     loop {
         tokio::select! {
             message = receiver.recv() => match message {
@@ -106,6 +108,10 @@ pub(crate) async fn serve(
             }
             Ok(()) = rules.changed() => {
                 let event = StudentEvent::Rules(rules.borrow_and_update().clone());
+                let _ = send(&sender, Channel::Control, &ToConsole::Event(event)).await;
+            }
+            Ok(()) = usage.changed() => {
+                let event = StudentEvent::Usage(usage.borrow_and_update().clone());
                 let _ = send(&sender, Channel::Control, &ToConsole::Event(event)).await;
             }
         }
@@ -178,6 +184,10 @@ async fn start(
         Command::Run(RunCommand::StayOn) => None,
         Command::Rules(rules) => {
             let result = shared.warden.start_command(viewer.name.clone(), rules).await;
+            return Started { log, result };
+        }
+        Command::Usage(usage) => {
+            let result = shared.notekeeper.start_command(viewer.name.clone(), usage).await;
             return Started { log, result };
         }
         command => {

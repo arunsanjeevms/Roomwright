@@ -26,6 +26,7 @@ use crate::{
     DeskHandle, EnrolledConsole, Machine, SessionId, StudentSettings,
     caretaker::{Caretaker, CaretakerHandle},
     logbook::Logbook,
+    notekeeper::{Allowed, Notekeeper, NotekeeperHandle},
     session,
     warden::{Helpers, Warden, WardenHandle},
 };
@@ -62,6 +63,7 @@ pub(crate) struct Shared {
     pub(crate) desk: DeskHandle,
     pub(crate) caretaker: CaretakerHandle,
     pub(crate) warden: WardenHandle,
+    pub(crate) notekeeper: NotekeeperHandle,
     pub(crate) log: Arc<Logbook>,
     pub(crate) media: Capabilities,
     pub(crate) dry_run: bool,
@@ -140,6 +142,15 @@ impl Node {
         let dialled: Vec<_> =
             settings.consoles.iter().filter(|c| !c.addresses.is_empty()).cloned().collect();
         let caretaker = Caretaker::start(Arc::clone(&machine), desk.clone(), Arc::clone(&log));
+        let allowed =
+            Allowed { most: settings.most_site_detail(), readers: settings.note_readers() };
+        let notekeeper = Notekeeper::start(
+            &config.folder,
+            Arc::clone(&machine),
+            desk.clone(),
+            allowed,
+            Arc::clone(&log),
+        );
         let helpers = Helpers {
             machine,
             desk: desk.clone(),
@@ -151,6 +162,7 @@ impl Node {
             identity,
             caretaker,
             warden: Warden::start(config.folder.join("rules.toml"), helpers),
+            notekeeper,
             desk,
             log,
             media: config.media,
