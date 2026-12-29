@@ -4,7 +4,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
 import { Words, Fine, Heading, Glyph, Rule, ActionRow, IconButton, ProgressBar } from "@rw/controls.slint";
-import { AudienceView, NeedView, SelectionView, States } from "types.slint";
+import { AudienceView, NeedKind, NeedView, SelectionView, States } from "types.slint";
 import { SentView } from "talk.slint";
 import { ShareView } from "share.slint";
 import { TransferEntry, TransferView } from "files.slint";
@@ -18,11 +18,11 @@ component NeedRow {
     accessible-label: root.need.title + ". " + root.need.note;
     accessible-action-default => { root.clicked(); }
 
-    property <color> marker: root.need.hand ? Theme.orange : States.marker(root.need.state);
+    property <bool> hand: root.need.kind == NeedKind.hand;
 
     Rectangle {
         border-radius: Theme.corner;
-        background: root.need.hand ? Theme.orange-wash : area.has-hover ? Theme.sunken : transparent;
+        background: root.hand ? Theme.orange-wash : area.has-hover ? Theme.sunken : transparent;
     }
 
     HorizontalLayout {
@@ -32,9 +32,12 @@ component NeedRow {
         cross-axis-alignment: center;
 
         Glyph {
-            source: root.need.hand ? Icons.hand : States.icon(root.need.state);
+            source: root.hand ? Icons.hand
+                : root.need.kind == NeedKind.blocked ? Icons.off-list
+                : root.need.kind == NeedKind.problem ? Icons.warning
+                : States.icon(root.need.state);
             size: 20px;
-            colorize: root.marker;
+            colorize: root.need.kind == NeedKind.desk ? States.marker(root.need.state) : Theme.orange;
         }
 
         VerticalLayout {
@@ -150,6 +153,9 @@ export component SidePanel inherits Rectangle {
     callback open-transfer(id: string);
     callback sound;
     callback power;
+    callback rules;
+    callback pause-rules(on: bool);
+    callback more-time;
     callback wake;
     callback share-theirs;
     callback share-here;
@@ -332,6 +338,32 @@ export component SidePanel inherits Rectangle {
                         }
                     }
 
+                    Pair {
+                        Half {
+                            icon: Icons.rules;
+                            tint: root.audience.rules != "" && !root.audience.rules-paused ? Theme.orange : Theme.blue;
+                            text: root.audience.rules != "" ? root.audience.rules : @tr("Rules…");
+                            label: @tr("Rules…");
+                            active: root.audience.rules != "";
+                            enabled: root.audience.pcs > 0;
+                            clicked => { root.rules(); }
+                        }
+
+                        Half {
+                            icon: root.audience.rules-paused ? Icons.play : Icons.pause;
+                            text: root.audience.rules-paused ? @tr("Resume") : @tr("Pause rules");
+                            label: root.audience.rules-paused ? @tr("Resume rules") : @tr("Pause rules");
+                            enabled: root.audience.rules != "";
+                            clicked => { root.pause-rules(!root.audience.rules-paused); }
+                        }
+                    }
+
+                    if root.audience.limited > 0: ActionRow {
+                        icon: Icons.clock;
+                        text: @tr("Give more time…");
+                        clicked => { root.more-time(); }
+                    }
+
                     if root.audience.hands > 0: ActionRow {
                         icon: Icons.hand;
                         tint: Theme.orange;
@@ -350,7 +382,7 @@ export component SidePanel inherits Rectangle {
                             padding-left: 8px;
                             padding-right: 8px;
                             Fine {
-                                text: @tr("Nobody right now. Raised hands and lost connections appear here.");
+                                text: @tr("Nobody right now. Raised hands, blocked programs and lost connections appear here.");
                                 font-size: Theme.body;
                                 wrap: word-wrap;
                             }
@@ -391,11 +423,39 @@ export component SidePanel inherits Rectangle {
                             clicked => { root.wake(); }
                         }
 
-                        ActionRow {
-                            icon: Icons.look;
-                            text: root.selection.count == 1 ? @tr("Look at this screen") : @tr("Look at the first screen");
+                        // What a running lesson needs comes first, so that it never has
+                        // to be looked for.
+                        if root.share.own && root.share.watching && root.selection.count == 1: ActionRow {
+                            icon: Icons.pointer;
+                            tint: root.share.helping ? Theme.orange : Theme.blue;
+                            text: root.share.helping ? @tr("Take my mouse back") : @tr("Let them use my screen");
+                            active: root.share.helping;
+                            clicked => { root.let-use(!root.share.helping); }
+                        }
+
+                        if root.share.on && !root.share.theirs && !root.share.watching: ActionRow {
+                            icon: Icons.share;
+                            text: @tr("Show the shared screen here too");
                             enabled: root.selection.online > 0;
-                            clicked => { root.look(); }
+                            clicked => { root.share-here(); }
+                        }
+
+                        Pair {
+                            Half {
+                                icon: Icons.look;
+                                text: @tr("Look closer");
+                                label: root.selection.count == 1 ? @tr("Look at this screen") : @tr("Look at the first screen");
+                                enabled: root.selection.online > 0;
+                                clicked => { root.look(); }
+                            }
+
+                            Half {
+                                icon: Icons.snapshot;
+                                text: root.selection.count == 1 ? @tr("Picture") : @tr("Pictures");
+                                label: root.selection.count == 1 ? @tr("Save a picture") : @tr("Save a picture of each");
+                                enabled: root.selection.online > 0;
+                                clicked => { root.save-picture(); }
+                            }
                         }
 
                         if root.selection.count == 1: ActionRow {
@@ -411,33 +471,11 @@ export component SidePanel inherits Rectangle {
                             clicked => { root.command-line(); }
                         }
 
-                        ActionRow {
-                            icon: Icons.snapshot;
-                            text: root.selection.count == 1 ? @tr("Save a picture") : @tr("Save a picture of each");
-                            enabled: root.selection.online > 0;
-                            clicked => { root.save-picture(); }
-                        }
-
                         if root.selection.count == 1 && !root.share.theirs: ActionRow {
                             icon: Icons.share;
                             text: @tr("Show this screen to the class…");
                             enabled: root.selection.online > 0;
                             clicked => { root.share-theirs(); }
-                        }
-
-                        if root.share.on && !root.share.theirs && !root.share.watching: ActionRow {
-                            icon: Icons.share;
-                            text: @tr("Show the shared screen here too");
-                            enabled: root.selection.online > 0;
-                            clicked => { root.share-here(); }
-                        }
-
-                        if root.share.own && root.share.watching && root.selection.count == 1: ActionRow {
-                            icon: Icons.pointer;
-                            tint: root.share.helping ? Theme.orange : Theme.blue;
-                            text: root.share.helping ? @tr("Take my mouse back") : @tr("Let them use my screen");
-                            active: root.share.helping;
-                            clicked => { root.let-use(!root.share.helping); }
                         }
 
                         Divider { }
