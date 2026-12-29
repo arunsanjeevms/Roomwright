@@ -940,6 +940,381 @@ main > .hero {
   color: var(--soft);
 }
 
+/* ---- A part that goes missing */
+
+.missing-state {
+  margin-top: -0.2rem;
+}
+
+.missing-both {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.25rem clamp(1.25rem, 3vw, 2.25rem);
+}
+
+.workshop {
+  --wall: var(--sunken);
+  --metal: #b9c4cc;
+  --metal-edge: #7d8c97;
+  --case: #dfe5e9;
+  --inside: #f7f9fa;
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--wall);
+  transition: background 700ms;
+}
+
+.workshop:has([data-off="true"]) {
+  --wall: #0d161c;
+  --metal: #43525d;
+  --metal-edge: #5e707c;
+  --case: #26343d;
+  --inside: #18242c;
+}
+
+/* The room turns red with the alarm. */
+.workshop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 4px var(--red),
+    inset 0 0 70px var(--red);
+  opacity: 0;
+  pointer-events: none;
+}
+
+[data-phase="gone"] .workshop::after {
+  opacity: 0.28;
+}
+
+.pc {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.pc .table {
+  stroke: var(--edge);
+  stroke-width: 3;
+  fill: none;
+}
+.pc .case {
+  fill: var(--case);
+  stroke: var(--metal-edge);
+  stroke-width: 2.5;
+  transition: fill 700ms;
+}
+.pc .inside {
+  fill: var(--inside);
+  stroke: var(--metal-edge);
+  stroke-width: 1.5;
+  transition: fill 700ms;
+}
+.pc .edge {
+  stroke: var(--metal-edge);
+  stroke-width: 2;
+  fill: none;
+}
+.pc .lamp {
+  fill: #2fb574;
+  transition: fill 300ms;
+}
+.pc[data-off="true"] .lamp {
+  fill: var(--metal-edge);
+}
+.pc .board {
+  fill: #1f6b4d;
+}
+.pc .tracks {
+  fill: none;
+  stroke: #3f9070;
+  stroke-width: 2;
+}
+.pc .metal {
+  fill: var(--metal);
+  stroke: var(--metal-edge);
+  stroke-width: 1.5;
+  transition: fill 700ms;
+}
+.pc .hub {
+  fill: #22303a;
+}
+.pc .fan {
+  fill: #8fa1ad;
+  transform-origin: 134px 110px;
+}
+.pc .slot rect,
+.pc .slot-flat {
+  fill: #10231c;
+}
+.pc .slot path {
+  stroke: #cfd8dd;
+  stroke-width: 3;
+}
+.pc .module-board {
+  fill: #2c6fce;
+}
+.pc .module-chip {
+  fill: #10202e;
+}
+.pc .card {
+  fill: #3a4650;
+  stroke: #222c34;
+  stroke-width: 1.5;
+}
+.pc .card-line {
+  fill: #55636e;
+}
+.pc .card-fan {
+  fill: #1a232a;
+  stroke: #8fa1ad;
+  stroke-width: 2;
+}
+.pc .contacts {
+  fill: #d8b45a;
+}
+.pc .label {
+  fill: #f7f9fa;
+}
+.pc .cord {
+  fill: none;
+  stroke: #46545f;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.pc .mouse {
+  fill: #46545f;
+}
+.pc .part-mouse .edge {
+  stroke: #dfe5e9;
+}
+
+/* Where something was. */
+.pc .empty {
+  fill: rgb(214 58 52 / 0.2);
+  stroke: #ee5a53;
+  stroke-width: 3;
+  stroke-dasharray: 7 5;
+  opacity: 0;
+}
+
+.pc .part {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+[data-phase="leaving"][data-part="memory"] .part-memory,
+[data-phase="leaving"][data-part="graphics"] .part-graphics,
+[data-phase="leaving"][data-part="mouse"] .part-mouse {
+  animation: taken 2100ms 350ms cubic-bezier(0.5, 0, 0.6, 1) forwards;
+}
+
+[data-phase="gone"][data-part="memory"] .part-memory,
+[data-phase="gone"][data-part="graphics"] .part-graphics,
+[data-phase="gone"][data-part="mouse"] .part-mouse {
+  opacity: 0;
+}
+
+[data-phase="gone"][data-part="memory"] .empty-memory,
+[data-phase="gone"][data-part="graphics"] .empty-graphics,
+[data-phase="gone"][data-part="mouse"] .empty-mouse {
+  opacity: 1;
+}
+
+[data-phase="back"][data-part="memory"] .part-memory,
+[data-phase="back"][data-part="graphics"] .part-graphics,
+[data-phase="back"][data-part="mouse"] .part-mouse {
+  animation: put-back 700ms var(--settle);
+}
+
+.clock {
+  position: absolute;
+  top: 0.9rem;
+  right: 1.1rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--soft);
+  transition: color 700ms;
+}
+.clock[data-night="true"] {
+  color: #c9d5dd;
+}
+
+.console {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--frame);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+/* Both are in the same place, so nothing jumps when the alarm comes. */
+.console-head {
+  display: grid;
+  overflow: hidden;
+  min-height: 5.4rem;
+}
+.console-calm,
+.console-alarm {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.8rem;
+  align-items: center;
+  padding: 0.9rem 1.25rem;
+}
+.console-calm {
+  font-weight: 600;
+}
+.console-calm .icon {
+  color: var(--blue);
+}
+
+.console-alarm {
+  background: var(--red-wash);
+  font-weight: 600;
+  line-height: 1.45;
+  visibility: hidden;
+  transform: translateY(-100%);
+}
+.console-alarm[data-on="true"] {
+  visibility: visible;
+  transform: none;
+  transition: transform 260ms var(--settle);
+}
+.bell {
+  display: grid;
+  color: var(--red);
+}
+
+.console-room {
+  display: grid;
+  grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
+  gap: 1.25rem 1.5rem;
+  align-items: start;
+  flex: 1;
+  padding: 1.5rem 1.25rem 1.75rem;
+  border-top: 1px solid var(--frame);
+}
+
+.console-desk {
+  display: grid;
+  gap: 0.5rem;
+}
+.console-desk .glass {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  border: 2px solid var(--frame);
+  border-radius: var(--corner);
+}
+.console-desk[data-gone="true"] .glass {
+  border-color: var(--red);
+}
+.console-desk .screen {
+  display: block;
+  width: 100%;
+}
+.asleep {
+  display: grid;
+  height: 100%;
+  place-content: center;
+  background: var(--sunken);
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+.console-name {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: start;
+  font-weight: 600;
+}
+.gone-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 4px;
+  background: var(--red);
+  color: var(--on-marker);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.all-there {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.7rem;
+  align-items: center;
+  align-self: center;
+}
+.all-there .icon {
+  color: var(--green);
+}
+.all-there[data-off="true"] .icon {
+  color: var(--soft);
+}
+
+.record {
+  display: grid;
+}
+.record div {
+  display: grid;
+  grid-template-columns: 7.2rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.42rem 0;
+  border-bottom: 1px solid var(--frame);
+}
+.record div:last-child {
+  border-bottom: 0;
+}
+.record dt {
+  color: var(--soft);
+}
+.record dd {
+  font-weight: 600;
+}
+
+.take {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+.take-label {
+  margin-right: 0.2rem;
+  color: var(--soft);
+}
+.take .button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.take .button[aria-pressed="true"] {
+  border-color: var(--red);
+  opacity: 1;
+}
+
+.missing-notes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2.5rem;
+  margin-top: 2.75rem;
+}
+.missing-notes li {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+}
+.missing-notes p {
+  color: var(--soft);
+}
+
 /* ---- Left out on purpose */
 
 .left-out {
@@ -1659,6 +2034,41 @@ footer {
   .screen .bars rect {
     animation: sway 4.5s ease-in-out infinite alternate;
   }
+  .pc[data-off="false"] .fan {
+    animation: turn 1100ms linear infinite;
+  }
+  [data-phase="gone"] .workshop::after {
+    animation: glow 700ms ease-in-out 7 alternate;
+  }
+  [data-phase="gone"] .empty {
+    animation: march 900ms linear infinite;
+  }
+  .console-alarm[data-on="true"] {
+    animation: alarm 420ms ease-in-out 7 alternate;
+  }
+  .console-alarm[data-on="true"] .bell {
+    animation:
+      ring 380ms ease-in-out 8,
+      bell 420ms ease-in-out 7 alternate;
+  }
+  .record div {
+    animation: arrive 420ms var(--settle) backwards;
+  }
+  .record div:nth-child(2) {
+    animation-delay: 70ms;
+  }
+  .record div:nth-child(3) {
+    animation-delay: 140ms;
+  }
+  .record div:nth-child(4) {
+    animation-delay: 210ms;
+  }
+  .record div:nth-child(5) {
+    animation-delay: 280ms;
+  }
+  .record div:nth-child(6) {
+    animation-delay: 350ms;
+  }
   .made-in:hover .icon {
     animation: scuttle 700ms ease-in-out;
   }
@@ -1668,6 +2078,82 @@ footer {
   }
   .ingredients[data-seen="true"] .mix .slint {
     animation-delay: 450ms;
+  }
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Out of its place first, and then out of the picture. */
+@keyframes taken {
+  0% {
+    transform: none;
+    opacity: 1;
+  }
+  12% {
+    transform: translate(3px, -5px) rotate(2deg);
+  }
+  20% {
+    transform: translate(-2px, -8px) rotate(-2deg);
+  }
+  38% {
+    transform: translate(16px, -30px) rotate(6deg);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(290px, -120px) rotate(38deg);
+    opacity: 0;
+  }
+}
+
+@keyframes put-back {
+  from {
+    transform: translate(70px, -46px) rotate(12deg);
+    opacity: 0;
+  }
+}
+
+/* A little over one flash a second: well below what is dangerous to anyone. */
+@keyframes alarm {
+  from {
+    background: var(--red);
+    color: var(--on-marker);
+  }
+  to {
+    background: var(--red-wash);
+    color: var(--ink);
+  }
+}
+
+@keyframes bell {
+  from {
+    color: var(--on-marker);
+  }
+}
+
+@keyframes glow {
+  from {
+    opacity: 0.85;
+  }
+}
+
+@keyframes march {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+@keyframes ring {
+  25% {
+    transform: rotate(-16deg);
+  }
+  75% {
+    transform: rotate(16deg);
   }
 }
 
@@ -1763,7 +2249,8 @@ footer {
   .replay,
   .prices,
   .questions,
-  .ingredients dl {
+  .ingredients dl,
+  .missing-both {
     grid-template-columns: minmax(0, 1fr);
   }
   .student-both,
@@ -1809,6 +2296,7 @@ footer {
     display: none;
   }
   .notes,
+  .missing-notes,
   .facts,
   footer {
     grid-template-columns: minmax(0, 1fr);
@@ -1835,6 +2323,16 @@ footer {
     align-items: stretch;
     flex-direction: column;
     gap: 0.5rem;
+  }
+  .console-room {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .console-desk {
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    align-items: center;
+  }
+  .record div {
+    grid-template-columns: 7.4rem minmax(0, 1fr);
   }
   .cells {
     grid-template-columns: repeat(6, 1fr);
@@ -1934,7 +2432,8 @@ footer {
   .steps li {
     opacity: 1;
   }
-  .unfold {
+  .unfold,
+  .take {
     display: none;
   }
   .chapter[data-open="false"] ul {
