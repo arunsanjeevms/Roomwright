@@ -114,12 +114,12 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | REC-03 | Delete recordings after a set number of days | 6 | Next | [recording tests](crates/rw-console/src/recording.rs) |
 | REC-04 | Encrypt recordings; export to MP4 | 6 | Next | Every new password gets a key of its own. Single pictures can't be encrypted. [vault tests](crates/rw-record/src/vault.rs), [interface tests](apps/console/tests/interface/recording.rs) |
 | REC-05 | Save as MP4, MKV or numbered JPEG pictures | 6 | Next | Screens only, without sound. Windows' own player reads both kinds of film. [film tests](crates/rw-media/tests/recordings.rs), [recording tests](crates/rw-console/tests/recording.rs) |
-| REP-01 | App use, active and idle time, sign-ins | 6 | Planned | Off by default |
-| REP-02 | Websites visited, by student, PC and time | 6 | Planned | Differs: Off by default, then site names only. An administrator can add page addresses and titles at install. Text after `?` or `#` and private windows are never recorded |
-| REP-03 | Filter by date, PC, student and app; tables and charts | 6 | Planned | |
-| REP-04 | Export to CSV and Excel | 6 | Planned | |
-| REP-05 | Retention limits on the PC and in the database | 6 | Planned | |
-| REP-06 | Programs started and processes running | 6 | Planned | Off by default |
+| REP-01 | App use, active and idle time, sign-ins | 6 | Next | Off by default. Students are told whenever they sign in. [usage tests](crates/rw-console/tests/usage.rs), [interface tests](apps/console/tests/interface/reports.rs). Not tried on a real student PC yet |
+| REP-02 | Websites visited, by student, PC and time | 6 | Next | Differs: Off by default, then site names only. An administrator can allow page addresses and titles in the enrolment file. Text after `?` or `#` and private windows are never recorded. Websites in Opera and Vivaldi aren't noted, because their private windows can't be told apart. [usage tests](crates/rw-console/tests/usage.rs), [interface tests](apps/console/tests/interface/reports.rs). Not tried on a real student PC yet |
+| REP-03 | Filter by date, PC, student and app; tables and charts | 6 | Next | [report tests](crates/rw-report/src/report.rs), [interface tests](apps/console/tests/interface/reports.rs) |
+| REP-04 | Export to CSV and Excel | 6 | Next | [workbook tests](crates/rw-report/src/xlsx.rs), [CSV tests](crates/rw-report/src/csv.rs), [interface tests](apps/console/tests/interface/reports.rs) |
+| REP-05 | Retention limits on the PC and in the database | 6 | Next | 30 days on the PC and 90 in the console, unless an administrator changes it. All notes can be deleted at once. [usage tests](crates/rw-console/tests/usage.rs), [history tests](crates/rw-store/src/usage.rs) |
+| REP-06 | Programs started and processes running | 6 | Next | Off by default. [usage tests](crates/rw-console/tests/usage.rs), [interface tests](apps/console/tests/interface/reports.rs). Not tried on a real student PC yet |
 
 ## Manage
 
