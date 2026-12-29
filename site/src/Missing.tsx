@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Badge } from "./Badge";
 import { Icon } from "./Icon";
 import { Screen } from "./Screen";
+import { Title } from "./Title";
 import { useCalm, useSeen } from "./hooks";
 import { stateOf } from "./parity";
 
@@ -102,8 +103,8 @@ export function Missing() {
   return (
     <section className="missing" id="missing" aria-labelledby="missing-title">
       <div className="heading">
-        <h2 id="missing-title">Take a part out, and the alarm goes off</h2>
-        <p>
+        <Title id="missing-title" text="Take a part out, and the alarm goes off" />
+        <p data-rise>
           Every student PC knows what it is made of: memory, drives, graphics card, screens,
           keyboard and mouse. It checks every 20 seconds and at every start. When something is gone,
           the console tells you what, from which PC, since when, and who was signed in.
@@ -113,7 +114,7 @@ export function Missing() {
         </p>
       </div>
 
-      <div className="missing-both" ref={ref} data-phase={phase} data-part={taken}>
+      <div className="missing-both" data-rise ref={ref} data-phase={phase} data-part={taken}>
         <div className="workshop">
           <Pc off={isOff} />
           <p className="clock" data-night={isOff}>
@@ -218,21 +219,21 @@ export function Missing() {
       </div>
 
       <ul className="missing-notes">
-        <li>
+        <li data-rise>
           <h3>Found by its serial number</h3>
           <p>
             If the part turns up in another of your PCs, the console says in which one. The whole
             list can be searched, and saved as a table for the school’s records or the police.
           </p>
         </li>
-        <li>
+        <li data-rise>
           <h3>Whole PCs, too</h3>
           <p>
             A PC that hasn’t connected for days, while the others have, is on the same page, with
             the last time anybody saw it.
           </p>
         </li>
-        <li>
+        <li data-rise>
           <h3>A lead, not a verdict</h3>
           <p>
             It names whoever was signed in last. That isn’t proof, so ask before you blame. Students
@@ -264,7 +265,11 @@ function Pc({ off }: { off: boolean }) {
       <circle className="hub" cx="134" cy="110" r="29" />
       <g className="fan">
         {[0, 60, 120, 180, 240, 300].map((turn) => (
-          <path key={turn} transform={`rotate(${turn} 134 110)`} d="M134 110c-3-10 0-20 9-25 5 9 1 19-9 25z" />
+          <path
+            key={turn}
+            transform={`rotate(${turn} 134 110)`}
+            d="M134 110c-3-10 0-20 9-25 5 9 1 19-9 25z"
+          />
         ))}
         <circle cx="134" cy="110" r="6" />
       </g>
