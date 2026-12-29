@@ -359,14 +359,17 @@ impl Shared {
 
     fn show_to(self: &Arc<Self>, pc: &PublicKey, show: &Show) {
         let Some(session) = self.sessions().get(pc).cloned() else { return };
-        let command = Command::Share(ShareCommand::Show(show.options(pc)));
+        let options = show.offer(pc);
+        let offer = options.offer;
+        let command = Command::Share(ShareCommand::Show(options));
         let submitted = session.submit(&command);
         let (shared, audience, pc) = (Arc::clone(self), show.audience.clone(), *pc);
         self.runtime.spawn(async move {
             let result = session.finish(&shared, submitted).await;
             match &result {
                 Ok(_) => {
-                    audience.take_seat(&pc, session.id(), session.link(), session.capabilities());
+                    let (link, can) = (session.link(), session.capabilities());
+                    audience.take_seat((&pc, offer), session.id(), link, can);
                     if let Some(show) = lock(&shared.share).as_mut() {
                         shared.ask_for_class_view(show);
                     }
@@ -375,7 +378,7 @@ impl Shared {
                 // It is asked again when it's back.
                 Err(RequestError::Offline) => {}
                 Err(_) => {
-                    audience.set_seat(&pc, Seat::Refused);
+                    audience.leave_seat(&pc, offer, Seat::Refused);
                 }
             }
             shared.answered(&pc, &command, &result);
@@ -440,8 +443,8 @@ impl Shared {
         let mut share = lock(&self.share);
         let Some(show) = share.as_mut() else { return };
         match event {
-            ShareEvent::Closed => {
-                if show.audience.set_seat(pc, Seat::Closed) {
+            ShareEvent::Closed(offer) => {
+                if show.audience.leave_seat(pc, offer, Seat::Closed) {
                     show.control = show.control.filter(|holder| holder != pc);
                     self.emit(ConsoleEvent::ShareChanged);
                 }
