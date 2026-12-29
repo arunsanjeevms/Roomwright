@@ -8,6 +8,7 @@ mod files;
 mod logfile;
 mod recordings;
 mod settings;
+mod usage;
 
 pub use actions::{ActionLog, ActionRecord, ActionWriter, LoggedAction, Outcome};
 pub use files::{
@@ -17,6 +18,7 @@ pub use files::{
 pub use logfile::open_log;
 pub use recordings::{RecordingEntry, RecordingIndex};
 pub use settings::{Loaded, Origin, SettingsFile};
+pub use usage::{CollectedNote, UsageHistory, UsageLog};
 
 use std::path::PathBuf;
 
