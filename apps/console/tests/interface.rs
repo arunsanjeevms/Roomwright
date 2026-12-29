@@ -7,6 +7,8 @@ mod files;
 mod own_screen;
 #[path = "interface/recording.rs"]
 mod recording;
+#[path = "interface/reports.rs"]
+mod reports;
 #[path = "interface/rules.rs"]
 mod rules;
 #[path = "interface/run.rs"]
