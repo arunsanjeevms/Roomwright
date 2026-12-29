@@ -175,7 +175,6 @@ impl RecordingSettings {
 
     /// What a recording under way depends on. If any of it changes, a new file begins.
     fn way(&self) -> Self {
-        let Self { keep_days: _, when: _, times: _, whom: _, .. } = self;
         Self {
             keep_days: None,
             when: RecordWhen::default(),
