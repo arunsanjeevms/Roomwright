@@ -4,6 +4,7 @@
 //! so a power cut can't corrupt it.
 
 mod actions;
+mod equipment;
 mod files;
 mod logfile;
 mod recordings;
@@ -11,6 +12,7 @@ mod settings;
 mod usage;
 
 pub use actions::{ActionLog, ActionRecord, ActionWriter, LoggedAction, Outcome};
+pub use equipment::{EquipmentBook, KnownEquipment};
 pub use files::{
     file_name, is_from_internet, is_in_use, mark_from_internet, move_over, reserve_name, save_new,
     split_name, with_free_name,
