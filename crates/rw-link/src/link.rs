@@ -6,7 +6,7 @@ use std::{io, sync::Arc, time::Duration};
 use bytes::Bytes;
 use rw_proto::{
     PublicKey,
-    frame::{Channel, FrameError, MAX_CHUNK, Outgoing, Reassembler},
+    frame::{CHANNELS, Channel, FrameError, MAX_CHUNK, Outgoing, Reassembler},
 };
 use snow::StatelessTransportState;
 use tokio::{
@@ -64,7 +64,7 @@ pub enum SendError {
 #[derive(Clone)]
 pub struct LinkSender {
     peer: PublicKey,
-    queues: [mpsc::Sender<Outgoing>; 3],
+    queues: [mpsc::Sender<Outgoing>; CHANNELS],
     closed: Arc<watch::Sender<Option<CloseReason>>>,
 }
 
@@ -126,18 +126,21 @@ where
     let peer = secured.peer();
     let Secured { stream, transport, .. } = secured;
     let (control, control_out) = mpsc::channel(256);
+    // About a second of somebody's voice. What is older is no longer worth hearing.
+    let (voice, voice_out) = mpsc::channel(24);
     // One picture waits while another is sent. More would only add delay.
     let (media, media_out) = mpsc::channel(1);
     let (bulk, bulk_out) = mpsc::channel(4);
     let (inbox_in, inbox) = mpsc::channel(64);
     let closed = Arc::new(watch::Sender::new(None));
 
-    let sender = LinkSender { peer, queues: [control, media, bulk], closed: Arc::clone(&closed) };
+    let queues = [control, voice, media, bulk];
+    let sender = LinkSender { peer, queues, closed: Arc::clone(&closed) };
     let local_close = wait_for_reason(closed.subscribe());
     let is_closed = closed.subscribe();
     tokio::spawn(async move {
         let (reader, writer) = tokio::io::split(stream);
-        let queues = [control_out, media_out, bulk_out];
+        let queues = [control_out, voice_out, media_out, bulk_out];
         let reason = tokio::select! {
             reason = local_close => reason,
             reason = read_loop(reader, &transport, inbox_in, &is_closed, options) => reason,
@@ -232,11 +235,11 @@ async fn read_sealed(
 async fn write_loop(
     mut writer: impl AsyncWrite + Unpin,
     transport: &StatelessTransportState,
-    mut queues: [mpsc::Receiver<Outgoing>; 3],
+    mut queues: [mpsc::Receiver<Outgoing>; CHANNELS],
     is_closed: &IsClosed,
     options: LinkOptions,
 ) -> CloseReason {
-    let mut active: [Option<Outgoing>; 3] = [None, None, None];
+    let mut active: [Option<Outgoing>; CHANNELS] = [const { None }; CHANNELS];
     let mut chunk = Vec::with_capacity(MAX_CHUNK);
     let mut wire = vec![0u8; 2 + MAX_SEALED];
     for nonce in 0u64.. {
@@ -273,8 +276,8 @@ fn write_failure(error: &io::Error) -> CloseReason {
 /// Fills `chunk` from the most urgent message, or leaves it empty as a heartbeat
 /// if nothing needs sending for a while.
 async fn next_chunk(
-    queues: &mut [mpsc::Receiver<Outgoing>; 3],
-    active: &mut [Option<Outgoing>; 3],
+    queues: &mut [mpsc::Receiver<Outgoing>; CHANNELS],
+    active: &mut [Option<Outgoing>; CHANNELS],
     chunk: &mut Vec<u8>,
     heartbeat: Duration,
 ) {
@@ -291,10 +294,11 @@ async fn next_chunk(
             }
             return;
         }
-        let [control, media, bulk] = &mut *queues;
+        let [control, voice, media, bulk] = &mut *queues;
         tokio::select! {
             biased;
             Some(message) = control.recv() => active[Channel::Control as usize] = Some(message),
+            Some(message) = voice.recv() => active[Channel::Voice as usize] = Some(message),
             Some(message) = media.recv() => active[Channel::Media as usize] = Some(message),
             Some(message) = bulk.recv() => active[Channel::Bulk as usize] = Some(message),
             () = sleep(heartbeat) => return,
@@ -349,6 +353,21 @@ mod tests {
         tokio::task::yield_now().await;
         tx.send(Channel::Control, &b"release input"[..]).await.unwrap();
         assert_eq!(rx.recv().await.unwrap(), (Channel::Control, b"release input".to_vec()));
+        assert_eq!(rx.recv().await.unwrap().0, Channel::Media);
+    }
+
+    #[tokio::test]
+    async fn a_voice_overtakes_pictures_and_files() {
+        let ((tx, _keep), (_tx, mut rx)) = pair(4096).await;
+        tx.send(Channel::Bulk, vec![1; 1_000_000]).await.unwrap();
+        tx.send(Channel::Media, vec![2; 2_000_000]).await.unwrap();
+        tokio::task::yield_now().await;
+        for word in 0..3u8 {
+            tx.try_send(Channel::Voice, vec![word; 330]).unwrap();
+        }
+        for word in 0..3u8 {
+            assert_eq!(rx.recv().await.unwrap(), (Channel::Voice, vec![word; 330]));
+        }
         assert_eq!(rx.recv().await.unwrap().0, Channel::Media);
     }
 
