@@ -34,7 +34,7 @@ const ROOM_CHECK: Duration = Duration::from_secs(10);
 /// Recording stops before the drive is full, so that everything else goes on working.
 pub(crate) const SPARE_ROOM: u64 = 1 << 30;
 /// Larger pictures than this aren't from a screen.
-const MOST_PIXELS: u32 = 16_384 * 8_192;
+pub(crate) const MOST_PIXELS: u32 = 16_384 * 8_192;
 
 pub(crate) enum Job {
     Picture {
@@ -68,6 +68,8 @@ pub(crate) struct Order {
     /// In bytes.
     pub(crate) split: Option<u64>,
     pub(crate) key: Option<RecordingKey>,
+    /// Without a key, nothing may be written then.
+    pub(crate) must_seal: bool,
     pub(crate) zone: TimeZone,
     pub(crate) index: RecordingIndex,
     pub(crate) under_way: UnderWay,
@@ -397,6 +399,9 @@ impl Desk {
         let day = self.order.folder.join(began.strftime("%Y-%m-%d").to_string());
         fs::create_dir_all(&day).map_err(|error| explain(&error))?;
         self.check_room()?;
+        if self.order.must_seal && self.order.key.is_none() {
+            return Err("there is no password for encrypted recordings yet".to_owned());
+        }
         let name = file_name(&self.order.name);
         Ok(day.join(format!("{name} {}{ending}", began.strftime("%H.%M.%S"))))
     }
@@ -556,6 +561,7 @@ mod tests {
                 quality: 60,
                 split,
                 key: None,
+                must_seal: false,
                 zone: TimeZone::UTC,
                 index: RecordingIndex::open(folder.path().join("recordings.redb")).unwrap(),
                 under_way: UnderWay::default(),
@@ -768,6 +774,21 @@ mod tests {
         }
         rig.desk.finish(rig.start + SECOND * 4).unwrap();
         assert_eq!(times(&rig.entries()[0].path), [0, 1000, 2000, 3000]);
+    }
+
+    #[test]
+    fn what_should_be_encrypted_is_never_written_openly() {
+        if !probe().encode {
+            return;
+        }
+        let mut rig = Rig::new(RecordingFormat::Mp4, None);
+        rig.desk.order.must_seal = true;
+        assert!(rig.film(0, true).unwrap_err().contains("no password"));
+        assert!(rig.entries().is_empty());
+        rig.desk.retry = None;
+        rig.desk.order.key = Some(RecordingKey::new("blue whale 7").unwrap());
+        rig.film(1, true).unwrap();
+        assert!(rig.entries()[0].is_sealed);
     }
 
     #[test]
