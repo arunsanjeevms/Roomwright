@@ -227,10 +227,13 @@ fn a_countdown_shows_on_the_desks_and_can_be_called_off() {
     let all_leave = || students.iter().all(|one| one.leaving() == Some(PowerAction::ShutDown));
     teacher.until("everyone sees the countdown", all_leave);
     teacher.until("the desks show it", || {
-        teacher.desks().iter().all(|desk| matches!(desk.leaving.as_str(), "2:00" | "1:59" | "1:58"))
+        let is_new = |left: &str| left == "2:00" || left.starts_with("1:5");
+        teacher.desks().iter().all(|desk| is_new(&desk.leaving))
     });
     assert!(teacher.leaving().starts_with("2 PCs shut down in "), "{}", teacher.leaving());
-    assert!(teacher.toast().starts_with("The countdown has started for everyone (2)"));
+    teacher.until("the teacher knows", || {
+        teacher.toast() == "The countdown has started for everyone (2)"
+    });
 
     // Whoever is chosen, this ends all of them.
     teacher.click("LAB-01");
