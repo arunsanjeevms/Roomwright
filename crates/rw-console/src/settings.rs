@@ -87,6 +87,8 @@ pub struct ViewSettings {
     /// Width of a desk on the board, in logical pixels.
     pub tile: f32,
     pub side_panel: bool,
+    /// Whether this PC makes itself heard when equipment goes missing.
+    pub alarm_sound: bool,
     /// Where saved pictures go. `None` means the Pictures folder.
     pub picture_folder: Option<PathBuf>,
     pub window: Option<WindowPlace>,
@@ -102,6 +104,7 @@ impl Default for ViewSettings {
             grid: false,
             tile: 208.0,
             side_panel: true,
+            alarm_sound: true,
             picture_folder: None,
             window: None,
         }
