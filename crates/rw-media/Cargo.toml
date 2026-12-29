@@ -1,6 +1,6 @@
 [package]
 name = "rw-media"
-description = "Screen capture, changed-tile JPEG, H.264 and recording."
+description = "Screen capture, changed-tile JPEG, H.264 and voices."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -28,6 +28,8 @@ features = [
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
     "Win32_Media_MediaFoundation",
     "Win32_Security",
     "Win32_System_Com",
