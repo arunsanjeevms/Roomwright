@@ -10,6 +10,7 @@
 mod avc;
 mod bytes;
 mod film;
+mod lock;
 mod mkv;
 mod mp4;
 mod pictures;
@@ -17,8 +18,9 @@ mod vault;
 
 pub use avc::Parameters;
 pub use film::{Film, FilmFile, FilmWriter, Kind};
+pub use lock::{KeyError, LockedKey, SHORTEST_PASSWORD};
 pub use pictures::{PictureFolder, is_picture_name, picture_name};
-pub use vault::{KeyError, PasswordLock, RecordingKey, SHORTEST_PASSWORD, Vault};
+pub use vault::{PasswordLock, RecordingKey, Vault};
 
 use std::{
     fs::File,

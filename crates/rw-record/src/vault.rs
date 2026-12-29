@@ -9,85 +9,30 @@ use std::{
     io::{self, Read, Seek, SeekFrom, Write},
 };
 
-use chacha20poly1305::{
-    KeyInit, XChaCha20Poly1305, XNonce,
-    aead::{Aead, Payload},
-};
+use chacha20poly1305::XChaCha20Poly1305;
 use hmac::{Hmac, Mac};
-use rw_policy::password::stretch;
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
-use crate::Store;
+use crate::{
+    KeyError, LockedKey, Store,
+    lock::{EXTRA, LOCK, ROUNDS, cipher, random, seal, unseal},
+};
 
 const MAGIC: &[u8; 8] = b"RWVAULT1";
-const NONCE: usize = 24;
-const TAG: usize = 16;
-/// What encryption adds to every piece.
-const EXTRA: usize = NONCE + TAG;
 const HEADER: usize = 8 + LOCK + 16 + EXTRA;
-const LOCK: usize = 4 + 16 + 32 + EXTRA;
 /// Bytes of a chunk before it is encrypted.
 const CHUNK: usize = 64 * 1024;
 const STORED: u64 = (CHUNK + EXTRA) as u64;
-/// Whoever has a file can try out passwords for as long as they like, so every try has
-/// to take a while.
-const ROUNDS: u32 = 600_000;
-/// More would keep a PC busy for minutes, and only a damaged file asks for that.
-const MOST_ROUNDS: u32 = 10_000_000;
-pub const SHORTEST_PASSWORD: usize = 8;
-
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub enum KeyError {
-    #[error("use at least {SHORTEST_PASSWORD} characters")]
-    TooShort,
-    #[error("Windows has no random numbers right now")]
-    NoRandomness,
-}
-
-impl From<KeyError> for io::Error {
-    fn from(error: KeyError) -> Self {
-        io::Error::other(error)
-    }
-}
-
-fn random<const COUNT: usize>() -> Result<[u8; COUNT], KeyError> {
-    let mut bytes = [0; COUNT];
-    getrandom::fill(&mut bytes).map_err(|_| KeyError::NoRandomness)?;
-    Ok(bytes)
-}
-
-/// Encrypts a piece with a nonce of its own. With 24 random bytes no two are ever the
-/// same, however often a chunk is written.
-fn seal(cipher: &XChaCha20Poly1305, plain: &[u8], place: &[u8]) -> Result<Vec<u8>, KeyError> {
-    let nonce = random::<NONCE>()?;
-    let sealed = cipher.encrypt(&XNonce::from(nonce), Payload { msg: plain, aad: place });
-    let sealed = sealed.expect("a piece is far below the largest size");
-    Ok([&nonce[..], &sealed].concat())
-}
-
-fn unseal(cipher: &XChaCha20Poly1305, sealed: &[u8], place: &[u8]) -> Option<Vec<u8>> {
-    let (nonce, sealed) = sealed.split_first_chunk::<NONCE>()?;
-    cipher.decrypt(&XNonce::from(*nonce), Payload { msg: sealed, aad: place }).ok()
-}
 
 /// The key to recordings, locked with a password. It says nothing about either.
-#[derive(Clone, PartialEq, Eq)]
-pub struct PasswordLock([u8; LOCK]);
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PasswordLock(LockedKey);
 
 impl PasswordLock {
     /// Takes a moment on purpose. `None` if it is another password.
     pub fn open(&self, password: &str) -> Option<RecordingKey> {
-        let (rounds, rest) = self.0.split_first_chunk::<4>()?;
-        let (salt, sealed) = rest.split_first_chunk::<16>()?;
-        let rounds = u32::from_be_bytes(*rounds);
-        if !(1..=MOST_ROUNDS).contains(&rounds) {
-            return None;
-        }
-        let opener = Zeroizing::new(stretch(password, salt, rounds));
-        let key = Zeroizing::new(unseal(&cipher(&opener), sealed, MAGIC)?);
-        let key = Zeroizing::new(<[u8; 32]>::try_from(key.as_slice()).ok()?);
-        Some(RecordingKey { key, lock: self.clone() })
+        Some(RecordingKey { key: self.0.open(password, MAGIC)?, lock: self.clone() })
     }
 }
 
@@ -104,25 +49,18 @@ impl RecordingKey {
     }
 
     fn locked(key: Zeroizing<[u8; 32]>, password: &str, rounds: u32) -> Result<Self, KeyError> {
-        if password.chars().count() < SHORTEST_PASSWORD {
-            return Err(KeyError::TooShort);
-        }
-        let salt = random::<16>()?;
-        let opener = Zeroizing::new(stretch(password, &salt, rounds));
-        let sealed = seal(&cipher(&opener), key.as_slice(), MAGIC)?;
-        let lock = [&rounds.to_be_bytes()[..], &salt, &sealed].concat();
-        let lock = PasswordLock(lock.try_into().expect("every part has a fixed size"));
+        let lock = PasswordLock(LockedKey::with_rounds(&key, password, MAGIC, rounds)?);
         Ok(Self { key, lock })
     }
 
     /// For storage only. Callers must protect these bytes before saving them.
     pub fn to_bytes(&self) -> Zeroizing<Vec<u8>> {
-        Zeroizing::new([self.key.as_slice(), &self.lock.0].concat())
+        Zeroizing::new([self.key.as_slice(), self.lock.0.as_bytes()].concat())
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let (key, lock) = bytes.split_first_chunk::<32>()?;
-        Some(Self { key: Zeroizing::new(*key), lock: PasswordLock(lock.try_into().ok()?) })
+        Some(Self { key: Zeroizing::new(*key), lock: PasswordLock(LockedKey::from_bytes(lock)?) })
     }
 
     /// Every file gets its own key, so that no piece of one fits into another.
@@ -139,16 +77,6 @@ impl fmt::Debug for RecordingKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("RecordingKey(hidden)")
     }
-}
-
-impl fmt::Debug for PasswordLock {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("PasswordLock(hidden)")
-    }
-}
-
-fn cipher(key: &[u8; 32]) -> XChaCha20Poly1305 {
-    XChaCha20Poly1305::new(key.into())
 }
 
 /// Whether what is in the vault can be read.
@@ -179,7 +107,7 @@ impl<F: Store> Vault<F> {
     pub fn create(mut file: F, key: &RecordingKey) -> io::Result<Self> {
         let mut header = Vec::with_capacity(HEADER);
         header.extend(MAGIC);
-        header.extend(key.lock.0);
+        header.extend(key.lock.0.as_bytes());
         let id = random::<16>()?;
         header.extend(id);
         let cipher = key.for_file(&id);
@@ -209,7 +137,7 @@ impl<F: Store> Vault<F> {
         let ciphers = keys.iter().map(|key| key.for_file(id));
         let Some(cipher) = ciphers.into_iter().find(|it| unseal(it, proof, known).is_some()) else {
             let lock = rest[MAGIC.len()..].try_into().map_err(io::Error::other)?;
-            return Ok(Opened::Locked(PasswordLock(lock)));
+            return Ok(Opened::Locked(PasswordLock(LockedKey(lock))));
         };
         let stored = file.seek(SeekFrom::End(0))? - HEADER as u64;
         let last = (stored % STORED).saturating_sub(EXTRA as u64);
@@ -453,7 +381,7 @@ mod tests {
     #[test]
     fn a_file_can_not_ask_for_endless_work() {
         let mut lock = key().lock;
-        lock.0[..4].copy_from_slice(&u32::MAX.to_be_bytes());
+        lock.0.0[..4].copy_from_slice(&u32::MAX.to_be_bytes());
         assert!(lock.open(PASSWORD).is_none());
     }
 }
