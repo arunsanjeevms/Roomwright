@@ -47,7 +47,18 @@ impl Default for UsageSettings {
 
 impl UsageSettings {
     pub fn is_off(&self) -> bool {
-        !self.programs && !self.processes && self.sites == SiteDetail::Nothing
+        !self.needs_a_look() && !self.processes
+    }
+
+    /// Whether somebody has to look at what is in front of the student.
+    pub fn needs_a_look(&self) -> bool {
+        self.programs || self.sites != SiteDetail::Nothing
+    }
+
+    /// The same, but no more about websites than this.
+    #[must_use]
+    pub fn within(self, most: SiteDetail) -> Self {
+        Self { sites: self.sites.min(most), ..self }
     }
 
     pub fn is_valid(&self) -> bool {
@@ -109,7 +120,8 @@ pub struct PageSeen {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UsageCommand {
-    /// From now on the PC notes this much, whoever changed it before.
+    /// From now on the PC notes this much, whoever changed it before. It never notes
+    /// more about websites than its enrolment allows.
     Configure(UsageSettings),
     /// Asks for the notes after this one. If they are from another log, all of them.
     Read { log: u64, after: u64 },
@@ -182,5 +194,8 @@ mod tests {
     #[test]
     fn page_addresses_are_the_most_there_is() {
         assert!(SiteDetail::Nothing < SiteDetail::Names && SiteDetail::Names < SiteDetail::Pages);
+        let all = UsageSettings { sites: SiteDetail::Pages, ..UsageSettings::default() };
+        assert_eq!(all.within(SiteDetail::Names).sites, SiteDetail::Names);
+        assert_eq!(UsageSettings::default().within(SiteDetail::Pages), UsageSettings::default());
     }
 }
