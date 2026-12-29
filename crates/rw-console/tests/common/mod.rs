@@ -5,7 +5,7 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use rw_console::{Console, ConsoleConfig, ConsoleEvent, ConsoleHandle, ConsoleSettings, LinkState};
 use rw_link::{EnrolmentFile, Identity};
-use rw_proto::{Capabilities, MediaPacket, PublicKey, Role, StreamId};
+use rw_proto::{Capabilities, MediaPacket, Part, PublicKey, Role, StreamId};
 use rw_store::SettingsFile;
 use rw_student::{
     Desk, DeskHandle, EnrolledConsole, Node, NodeConfig, SimulatedPc, StudentSettings, Watching,
@@ -132,6 +132,15 @@ impl Off {
     pub async fn switch_on(self) -> Student {
         let identity = Identity::from_private(self.private.into()).unwrap();
         Student::resume(self.folder, self.seed, identity, self.port).await
+    }
+
+    /// The same, after somebody has opened it and taken these parts out.
+    pub async fn switch_on_without(self, which: impl Fn(&Part) -> bool) -> Student {
+        let identity = Identity::from_private(self.private.into()).unwrap();
+        let pc = SimulatedPc::new(self.seed);
+        assert!(!pc.take_away(which).is_empty());
+        let media = Capabilities::default();
+        Student::open(pc, self.folder, self.seed, identity, self.port, media).await
     }
 }
 
