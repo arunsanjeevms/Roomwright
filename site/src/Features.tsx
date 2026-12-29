@@ -1,9 +1,14 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 
+import { useAlbum } from "./Album";
 import { stateIcons } from "./Badge";
+import { Count } from "./Count";
+import { Gallery } from "./Gallery";
 import { Icon } from "./Icon";
+import { Title } from "./Title";
 import { REPOSITORY } from "./links";
 import { type Feature, type Group, type State, features, groups, stateNames } from "./parity";
+import { pictureFor, pictures, picturesOf } from "./pictures";
 
 const count = (state: State) => features.filter((feature) => feature.state === state).length;
 const order = (["works", "next", "built", "planned"] as const).filter((state) => count(state) > 0);
@@ -17,13 +22,37 @@ const meanings: Record<State, string> = {
 
 const place = (title: string) => title.toLowerCase().replaceAll(" ", "-");
 
-function Entry({ feature: { name, text, state } }: { feature: Feature }) {
+function Entry({ feature: { id, name, text, state } }: { feature: Feature }) {
+  const open = useAlbum();
+  const picture = pictureFor(id);
   return (
-    <li className={`feature-${state}`}>
+    <li className={`feature-${state}`} data-rise="stamp">
       <Icon name={stateIcons[state]} size={18} />
       <div>
         <h4>{name}</h4>
-        <p>{text}</p>
+        <p>
+          {text}
+          {picture && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="see"
+                aria-label={`See it: ${name}`}
+                onClick={() =>
+                  open(
+                    picture.file,
+                    document.querySelector<HTMLElement>(
+                      `.gallery [data-picture="${picture.file}"] img`,
+                    ),
+                  )
+                }
+              >
+                See it
+              </button>
+            </>
+          )}
+        </p>
         {/* Most of them work, so only the others have to say how far they are. */}
         <small className={state === "works" ? "hidden" : ""}>{stateNames[state]}</small>
       </div>
@@ -36,13 +65,15 @@ function Chapter({ group, shown }: { group: Group; shown: Feature[] }) {
   const [open, setOpen] = useState(false);
   const { title, icon, text } = group;
   const list = `list-${place(title)}`;
+  const seen = picturesOf(title);
   return (
     <section className="chapter" id={place(title)} data-open={open}>
-      <h3>
+      <h3 data-rise="ink">
         <Icon name={icon} size={28} />
         {title}
       </h3>
-      <p>{text}</p>
+      <p data-rise>{text}</p>
+      {seen.length > 0 && <Gallery pictures={seen} of={title} />}
       <button
         type="button"
         className="button unfold"
@@ -50,9 +81,13 @@ function Chapter({ group, shown }: { group: Group; shown: Feature[] }) {
         aria-controls={list}
         onClick={() => setOpen(!open)}
       >
-        {open ? "Fold up" : shown.length === 1 ? "Show the feature" : `Show ${shown.length} features`}
+        {open
+          ? "Fold up"
+          : shown.length === 1
+            ? "Show the feature"
+            : `Show ${shown.length} features`}
       </button>
-      <ul id={list}>
+      <ul id={list} className="entries">
         {shown.map((feature) => (
           <Entry key={feature.id} feature={feature} />
         ))}
@@ -80,6 +115,8 @@ export function Features() {
         for (const entry of entries) {
           if (entry.isIntersecting) setAt(chapters.indexOf(entry.target));
         }
+        // Above the first one there is nothing on that line.
+        if (chapters[0]!.getBoundingClientRect().top > window.innerHeight * 0.23) setAt(0);
       },
       // A line across the window, a little below the bar at the top.
       { rootMargin: "-22% 0px -77% 0px" },
@@ -92,10 +129,11 @@ export function Features() {
   return (
     <section className="features" id="features" aria-labelledby="features-title">
       <div className="heading">
-        <h2 id="features-title">Everything it does, and how far it is</h2>
-        <p>
-          {features.length} features, and Roomwright is still growing. How far each one is comes
-          straight from{" "}
+        <Title id="features-title" text="Everything it does, with pictures" />
+        <p data-rise>
+          {features.length} features and {pictures.length} screenshots, and Roomwright is still
+          growing. Each picture opens in full size, and the arrow keys turn the pages. How far each
+          one is comes straight from{" "}
           <a href={`${REPOSITORY}/blob/main/FEATURE_PARITY.md`}>the project’s own record</a>, where
           everything that works links to the test that proves it.
         </p>
@@ -106,20 +144,28 @@ export function Features() {
             key={state}
             type="button"
             className={`part part-${state}`}
+            data-rise="grow"
             style={{ flexGrow: count(state) }}
             aria-pressed={only === state}
             onClick={() => setOnly(only === state ? null : state)}
           >
             <Icon name={stateIcons[state]} size={18} />
             <span>
-              <strong>{count(state)}</strong> {stateNames[state].toLowerCase()}
+              <strong>
+                <Count to={count(state)} />
+              </strong>{" "}
+              {stateNames[state].toLowerCase()}
               <small>{meanings[state]}</small>
             </span>
           </button>
         ))}
       </div>
       <div className="features-both">
-        <nav className="rail" aria-label="Groups of features" style={{ "--at": at } as CSSProperties}>
+        <nav
+          className="rail"
+          aria-label="Groups of features"
+          style={{ "--at": at } as CSSProperties}
+        >
           {shown.map(({ group, shown }, index) => (
             <a
               key={group.title}
