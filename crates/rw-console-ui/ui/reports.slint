@@ -1,0 +1,670 @@
+// Reports about how the PCs are used, and what they note for that.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Fine, Heading, Glyph, Rule, FocusRing, Pressable, PushButton, Tone, TextField, CheckRow,
+    Segmented, Select, Field, Notice, Sheet, Toast
+} from "@rw/controls.slint";
+
+export enum ReportState {
+    ready,
+    // Nobody has ever told the PCs to note anything.
+    never-asked,
+    // There are no notes like these.
+    empty,
+    failed,
+}
+
+export struct ReportColumn {
+    title: string,
+    // The least it needs, and how much of the space that is left it takes.
+    width: length,
+    share: float,
+    is-number: bool,
+    // It shows a bar next to its number.
+    has-bar: bool,
+}
+
+export struct ReportRow {
+    cells: [string],
+    // How long its bar is. The longest is 1.
+    bar: float,
+    // All of it, for those who listen to it.
+    words: string,
+}
+
+export struct ReportDay {
+    title: string,
+    value: string,
+    // The highest line in the chart is 1.
+    size: float,
+    // What stands below it. Most have nothing, or it would be too much.
+    label: string,
+}
+
+export struct ReportTick {
+    at: float,
+    label: string,
+}
+
+export struct NotesForm {
+    programs: bool,
+    // Not at all, by name, or every page.
+    sites: int,
+    processes: bool,
+    // Which of the choices.
+    kept-there: int,
+    kept-here: int,
+}
+
+// One column for each day, on a single scale.
+component DayChart inherits Rectangle {
+    in property <string> title;
+    in property <[ReportDay]> days;
+    in property <[ReportTick]> ticks;
+    in property <string> words;
+
+    property <length> margin: 56px;
+    property <length> slot: plot.width / max(1, root.days.length);
+    property <length> thick: max(1px, min(24px, root.slot - 2px));
+    property <int> seen: area.has-hover ? clamp(floor(area.mouse-x / root.slot), 0, root.days.length - 1) : -1;
+
+    height: 196px;
+    accessible-role: image;
+    accessible-label: root.words;
+
+    Words { x: 0; y: 0; text: root.title; font-weight: 600; accessible-role: none; }
+
+    for tick in root.ticks: Rectangle {
+        y: plot.y + plot.height * (1 - tick.at);
+        width: 100%;
+        height: 1px;
+
+        Fine {
+            x: 0;
+            y: -self.height / 2;
+            width: root.margin - 10px;
+            horizontal-alignment: right;
+            text: tick.label;
+            accessible-role: none;
+        }
+        Rectangle { x: root.margin; width: parent.width - root.margin; background: Theme.frame; }
+    }
+
+    plot := Rectangle {
+        x: root.margin;
+        y: 34px;
+        width: root.width - root.margin;
+        height: 134px;
+
+        for day[index] in root.days: Rectangle {
+            x: index * root.slot;
+            y: 0;
+            width: root.slot;
+            height: 100%;
+
+            if day.size > 0: Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: parent.height - self.height;
+                width: root.thick;
+                height: max(2px, parent.height * day.size);
+                border-top-left-radius: min(4px, root.thick / 3);
+                border-top-right-radius: min(4px, root.thick / 3);
+                background: index == root.seen ? Theme.data.brighter(18%) : Theme.data;
+            }
+
+            if day.label != "": Fine {
+                x: (parent.width - self.width) / 2;
+                y: parent.height + 7px;
+                text: day.label;
+                accessible-role: none;
+            }
+        }
+
+        area := TouchArea { }
+
+        if root.seen >= 0: Rectangle {
+            x: clamp((root.seen + 0.5) * root.slot - self.width / 2, 0px, parent.width - self.width);
+            y: -14px;
+            width: facts.preferred-width;
+            height: facts.preferred-height;
+            border-radius: Theme.corner;
+            border-width: 1px;
+            border-color: Theme.edge;
+            background: Theme.panel;
+
+            facts := VerticalLayout {
+                padding: 7px;
+                padding-left: 11px;
+                padding-right: 11px;
+                Words { text: root.days[root.seen].value; font-weight: 700; accessible-role: none; }
+                Fine { text: root.days[root.seen].title; accessible-role: none; }
+            }
+        }
+    }
+}
+
+component HeaderCell inherits Rectangle {
+    in property <string> text;
+    in property <bool> to-the-right;
+    in property <bool> sorted;
+    in property <bool> descending;
+    callback clicked;
+
+    accessible-role: button;
+    accessible-label: !root.sorted ? @tr("Sort by {}", root.text)
+        : root.descending ? @tr("Sorted by {}, the largest first", root.text)
+        : @tr("Sorted by {}, the smallest first", root.text);
+    accessible-action-default => { press.clicked(); }
+
+    HorizontalLayout {
+        spacing: 3px;
+        alignment: root.to-the-right ? end : start;
+        cross-axis-alignment: center;
+
+        Words {
+            text: root.text;
+            font-weight: 600;
+            color: press.hovered || root.sorted ? Theme.ink : Theme.soft;
+            accessible-role: none;
+        }
+        if root.sorted: Glyph {
+            size: 14px;
+            source: root.descending ? Icons.chevron-down : Icons.chevron-up;
+            colorize: Theme.ink;
+        }
+    }
+
+    press := Pressable { clicked => { root.clicked(); } }
+
+    if press.focused: FocusRing { radius: 2px; }
+}
+
+export component NotesSheet inherits Sheet {
+    in property <NotesForm> form;
+    in property <[string]> terms-there;
+    in property <[string]> terms-here;
+    // PCs where this console may not decide about it.
+    in property <int> not-ours;
+    // PCs whose enrolment allows no more than names of websites.
+    in property <int> only-names;
+    in property <string> problem;
+    callback save(form: NotesForm);
+    callback forget;
+
+    property <bool> sure;
+
+    title: @tr("What the PCs note");
+    sheet-width: 640px;
+
+    Words {
+        text: @tr("Every five minutes a PC writes down what was in front of the student. Students are told when they sign in, and Roomwright shows them what is noted. What they type is never noted.");
+        wrap: word-wrap;
+    }
+
+    programs := CheckRow {
+        text: @tr("Programs and time at the PC");
+        note: @tr("Who is signed in, which program is in front and for how long.");
+        checked: root.form.programs;
+    }
+
+    processes := CheckRow {
+        text: @tr("Everything that runs");
+        note: @tr("Also programs without a window, and how much of the PC they need.");
+        checked: root.form.processes;
+    }
+
+    Field {
+        title: @tr("Websites");
+        note: @tr("Nothing from private windows. Opera and Vivaldi don't tell which windows are private, so their websites are never noted.");
+
+        sites := Segmented {
+            label: parent.title;
+            options: [@tr("Not at all"), @tr("Only names"), @tr("Every page")];
+            current: root.form.sites;
+        }
+    }
+
+    if sites.current == 2 && root.only-names > 0: Notice {
+        text: root.only-names == 1
+            ? @tr("1 PC notes only names of websites. Its enrolment file doesn't allow more.")
+            : @tr("{} PCs note only names of websites. Their enrolment files don't allow more.", root.only-names);
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        Field {
+            horizontal-stretch: 1;
+            title: @tr("PCs delete their notes after");
+            there := Select { label: parent.title; options: root.terms-there; current: root.form.kept-there; }
+        }
+
+        Field {
+            horizontal-stretch: 1;
+            title: @tr("This console deletes them after");
+            here := Select { label: parent.title; options: root.terms-here; current: root.form.kept-here; }
+        }
+    }
+
+    if root.not-ours > 0: Notice {
+        text: root.not-ours == 1
+            ? @tr("1 PC won't change. It needs an enrolment file for administrators.")
+            : @tr("{} PCs won't change. They need an enrolment file for administrators.", root.not-ours);
+    }
+
+    if root.problem != "": Notice { text: root.problem; marker: Theme.red; wash: Theme.red-wash; }
+
+    if root.sure: Notice {
+        text: @tr("Every note is deleted, here and on the PCs, and can't be brought back. PCs that are off follow when they are back.");
+        marker: Theme.red;
+        wash: Theme.red-wash;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        if !root.sure: PushButton {
+            text: @tr("Delete all notes…");
+            tone: Tone.quiet;
+            clicked => { root.sure = true; }
+        }
+        if root.sure: PushButton {
+            text: @tr("Delete them for good");
+            tone: Tone.danger;
+            clicked => { root.sure = false; root.forget(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton {
+            text: @tr("Save");
+            tone: Tone.primary;
+            clicked => {
+                root.save({
+                    programs: programs.checked,
+                    sites: sites.current,
+                    processes: processes.checked,
+                    kept-there: there.current,
+                    kept-here: here.current,
+                });
+            }
+        }
+    }
+}
+
+export component ReportsWindow inherits Window {
+    in property <[string]> subjects;
+    in-out property <int> subject;
+    in property <[string]> periods;
+    in-out property <int> period;
+    // The last period is one that somebody types.
+    in-out property <string> from;
+    in-out property <string> until;
+    in property <bool> from-wrong;
+    in property <bool> until-wrong;
+    in property <[string]> groups;
+    in-out property <int> group;
+    in property <[string]> ways;
+    in-out property <int> way;
+    in-out property <string> words;
+
+    in property <ReportState> state;
+    // An answer to the latest question is on its way. The last one stays until then.
+    in property <bool> busy;
+    in property <string> sum;
+    in property <string> note;
+    in property <string> problem;
+    in property <[ReportColumn]> columns;
+    in property <length> columns-width;
+    in property <float> columns-share;
+    in property <[ReportRow]> rows;
+    in property <int> sorted;
+    in property <bool> descending;
+    in property <string> days-title;
+    in property <string> days-words;
+    in property <[ReportDay]> days;
+    in property <[ReportTick]> ticks;
+
+    // How things stand with the PCs' notes.
+    in property <string> noted;
+    in property <bool> noted-is-news;
+    in-out property <bool> choosing;
+    in property <NotesForm> notes-form;
+    in property <[string]> terms-there;
+    in property <[string]> terms-here;
+    in property <int> not-ours;
+    in property <int> only-names;
+    in property <string> notes-problem;
+    in property <string> toast;
+
+    // Something about the question has changed.
+    callback ask;
+    callback other-subject;
+    callback sort(column: int);
+    callback save(as-workbook: bool);
+    callback choose-notes;
+    callback save-notes(form: NotesForm);
+    callback forget-notes;
+
+    title: @tr("Reports – Roomwright");
+    icon: Icons.mark;
+    preferred-width: 1120px;
+    preferred-height: 780px;
+    min-width: 860px;
+    min-height: 460px;
+    background: Theme.board;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+
+    property <bool> free: !root.choosing;
+    property <length> gap: 14px;
+    property <length> space: max(0px, table.width - 24px - root.columns-width - (root.columns.length - 1) * root.gap);
+
+    public function focus-words() {
+        words-field.focus();
+    }
+
+    pure function width-of(column: ReportColumn) -> length {
+        return column.width + root.space * column.share / max(1, root.columns-share);
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (!root.free || root.state != ReportState.ready) { return reject; }
+            if (event.text == Key.PageDown) {
+                body.content-y = max(body.content-y - body.visible-height, min(0px, body.visible-height - body.content-height));
+                return accept;
+            }
+            if (event.text == Key.PageUp) {
+                body.content-y = min(0px, body.content-y + body.visible-height);
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            Rectangle {
+                height: 58px;
+                background: Theme.panel;
+
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 14px;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+
+                    Segmented {
+                        label: @tr("What the report is about");
+                        options: root.subjects;
+                        current <=> root.subject;
+                        chosen => { root.other-subject(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    PushButton {
+                        text: @tr("Save for Excel…");
+                        enabled: root.state == ReportState.ready;
+                        clicked => { root.save(true); }
+                    }
+                    PushButton {
+                        text: @tr("Save as CSV…");
+                        enabled: root.state == ReportState.ready;
+                        clicked => { root.save(false); }
+                    }
+                }
+            }
+
+            Rule { }
+
+            HorizontalLayout {
+                padding: 14px;
+                padding-left: 18px;
+                padding-right: 18px;
+                spacing: 10px;
+
+                Select {
+                    width: 168px;
+                    label: @tr("When");
+                    options: root.periods;
+                    current <=> root.period;
+                    chosen => { root.ask(); }
+                }
+                if root.period == root.periods.length - 1: TextField {
+                    width: 118px;
+                    label: @tr("First day");
+                    placeholder: @tr("2026-12-01");
+                    text <=> root.from;
+                    wrong: root.from-wrong;
+                    edited => { root.ask(); }
+                }
+                if root.period == root.periods.length - 1: TextField {
+                    width: 118px;
+                    label: @tr("Last day");
+                    placeholder: @tr("2026-12-31");
+                    text <=> root.until;
+                    wrong: root.until-wrong;
+                    edited => { root.ask(); }
+                }
+                Select {
+                    width: 178px;
+                    label: @tr("Whose PCs");
+                    options: root.groups;
+                    current <=> root.group;
+                    chosen => { root.ask(); }
+                }
+                Select {
+                    width: 168px;
+                    label: @tr("What each row is");
+                    options: root.ways;
+                    current <=> root.way;
+                    chosen => { root.ask(); }
+                }
+                words-field := TextField {
+                    horizontal-stretch: 1;
+                    label: @tr("Look for");
+                    placeholder: @tr("Program, website, student or PC");
+                    icon: Icons.search;
+                    text <=> root.words;
+                    edited => { root.ask(); }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+
+                if root.state != ReportState.ready: VerticalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    padding: 40px;
+
+                    Heading {
+                        text: root.state == ReportState.never-asked ? @tr("The PCs don't keep notes yet")
+                            : root.state == ReportState.failed ? @tr("The notes can't be read")
+                            : @tr("No notes like these");
+                        horizontal-alignment: center;
+                    }
+                    Words {
+                        text: root.state == ReportState.never-asked
+                            ? @tr("Reports are made from notes that the PCs keep about how they are used. Nothing is noted until you say what, and students are told.")
+                            : root.state == ReportState.failed ? root.problem
+                            : @tr("Try a longer time, other PCs or fewer words. New notes arrive every few minutes.");
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+                    if root.state == ReportState.never-asked: HorizontalLayout {
+                        alignment: center;
+                        PushButton {
+                            text: @tr("Choose what to note…");
+                            tone: Tone.primary;
+                            clicked => { root.choose-notes(); }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    visible: root.state == ReportState.ready;
+                    opacity: root.busy ? 0.5 : 1;
+                    animate opacity { duration: 120ms; delay: root.busy ? 200ms : 0ms; }
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    padding-bottom: 14px;
+                    spacing: 12px;
+
+                    HorizontalLayout {
+                        vertical-stretch: 0;
+                        spacing: 12px;
+                        cross-axis-alignment: center;
+                        Heading { text: root.sum; }
+                        Fine { horizontal-stretch: 1; text: root.note; font-size: Theme.body; overflow: elide; }
+                    }
+
+                    if root.days.length > 0: Rectangle {
+                        vertical-stretch: 0;
+                        height: 224px;
+                        border-radius: Theme.corner;
+                        border-width: 1px;
+                        border-color: Theme.frame;
+                        background: Theme.panel;
+
+                        DayChart {
+                            x: 16px;
+                            y: 14px;
+                            width: parent.width - 32px;
+                            title: root.days-title;
+                            days: root.days;
+                            ticks: root.ticks;
+                            words: root.days-words;
+                        }
+                    }
+
+                    table := Rectangle {
+                        vertical-stretch: 1;
+                        min-height: 120px;
+                        border-radius: Theme.corner;
+                        border-width: 1px;
+                        border-color: Theme.frame;
+                        background: Theme.panel;
+                        clip: true;
+
+                        Rectangle {
+                            y: 1px;
+                            x: 0;
+                            width: 100%;
+                            height: 35px;
+                            clip: true;
+
+                            HorizontalLayout {
+                                x: body.content-x;
+                                width: body.content-width;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: root.gap;
+
+                                for column[index] in root.columns: HeaderCell {
+                                    width: root.width-of(column);
+                                    text: column.title;
+                                    to-the-right: column.is-number && !column.has-bar;
+                                    sorted: index == root.sorted;
+                                    descending: root.descending;
+                                    clicked => { root.sort(index); }
+                                }
+                            }
+                        }
+
+                        Rule { y: 36px; }
+
+                        body := ListView {
+                            x: 1px;
+                            y: 37px;
+                            width: parent.width - 2px;
+                            height: parent.height - 38px;
+                            content-width: max(self.visible-width, root.columns-width + (root.columns.length - 1) * root.gap + 24px);
+
+                            for row[index] in root.rows: Rectangle {
+                                width: body.content-width;
+                                height: 32px;
+                                background: mod(index, 2) == 1 ? Theme.board : transparent;
+                                accessible-role: list-item;
+                                accessible-label: row.words;
+
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: root.gap;
+
+                                    for column[at] in root.columns: Rectangle {
+                                        property <length> reach: column.has-bar ? (self.width - 78px) * row.bar : 0px;
+                                        width: root.width-of(column);
+
+                                        if column.has-bar && row.bar > 0: Rectangle {
+                                            x: 0;
+                                            width: max(2px, parent.reach);
+                                            height: 14px;
+                                            border-top-right-radius: min(4px, self.width / 2);
+                                            border-bottom-right-radius: min(4px, self.width / 2);
+                                            background: Theme.data;
+                                        }
+
+                                        Words {
+                                            x: column.has-bar ? max(2px, parent.reach) + 8px : 0px;
+                                            width: parent.width - self.x;
+                                            height: 100%;
+                                            text: row.cells[at];
+                                            vertical-alignment: center;
+                                            horizontal-alignment: column.is-number && !column.has-bar ? right : left;
+                                            font-weight: at == 0 ? 500 : 400;
+                                            overflow: elide;
+                                            accessible-role: none;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rule { }
+
+            Rectangle {
+                height: 50px;
+                background: Theme.panel;
+
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 14px;
+                    spacing: 10px;
+                    cross-axis-alignment: center;
+
+                    Glyph {
+                        source: root.noted-is-news ? Icons.off-list : Icons.report;
+                        colorize: root.noted-is-news ? Theme.orange : Theme.soft;
+                    }
+                    Words { horizontal-stretch: 1; text: root.noted; overflow: elide; }
+                    PushButton { text: @tr("What the PCs note…"); clicked => { root.choose-notes(); } }
+                }
+            }
+        }
+    }
+
+    if root.toast != "": Toast {
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 66px;
+        width: min(self.preferred-width, root.width - 32px);
+        text: root.toast;
+    }
+
+    if root.choosing: NotesSheet {
+        form: root.notes-form;
+        terms-there: root.terms-there;
+        terms-here: root.terms-here;
+        not-ours: root.not-ours;
+        only-names: root.only-names;
+        problem: root.notes-problem;
+        save(form) => { root.save-notes(form); }
+        forget => { root.forget-notes(); }
+        closed => { root.choosing = false; }
+        init => { self.focus(); }
+    }
+}
