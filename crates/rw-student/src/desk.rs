@@ -522,8 +522,8 @@ impl Desk {
                 }
             }
             Command::Terminal(terminal) => self.use_terminal(session, terminal),
-            // The warden, the notekeeper and the stocktaker see to these.
-            Command::Rules(_) | Command::Usage(_) | Command::Equipment(_) => {
+            // The warden, the notekeeper, the stocktaker and the caretaker see to these.
+            Command::Rules(_) | Command::Usage(_) | Command::Equipment(_) | Command::System => {
                 Err(Refusal::Unsupported)
             }
         };
@@ -1093,8 +1093,11 @@ impl Desk {
     }
 }
 
-/// Does something slow without holding up the desk.
-fn aside(reply: Answering, work: impl FnOnce() -> Result<Reply, Refusal> + Send + 'static) {
+/// Does something slow without holding up whoever has been asked for it.
+pub(crate) fn aside(
+    reply: Answering,
+    work: impl FnOnce() -> Result<Reply, Refusal> + Send + 'static,
+) {
     spawn_blocking(move || {
         let _ = reply.send(work());
     });

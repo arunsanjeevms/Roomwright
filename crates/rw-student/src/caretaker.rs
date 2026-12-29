@@ -14,7 +14,8 @@ use rw_policy::{
     sites::BrowserLists,
 };
 use rw_proto::{
-    Command, HardwareAddress, Power, PowerAction, PowerState, Refusal, Reply, RunCommand,
+    Command, HardwareAddress, Power, PowerAction, PowerState, Refusal, Reply, Role, RunCommand,
+    SystemReport,
 };
 use rw_store::Outcome;
 use tokio::{
@@ -25,7 +26,7 @@ use tokio::{
 
 use crate::{
     DeskHandle, Inventory, Leaving, SessionId,
-    desk::{Answering, Running},
+    desk::{Answering, Running, aside},
     logbook::Logbook,
 };
 
@@ -79,6 +80,8 @@ pub trait Machine: Send + Sync + 'static {
     fn processes(&self) -> Vec<ProcessCost>;
     /// The hardware that this PC consists of and that is plugged in.
     fn equipment(&self) -> Inventory;
+    /// What this PC is and has, and who uses it. That may take a few seconds.
+    fn report(&self) -> SystemReport;
     /// What time it is, and the milliseconds of a clock that only runs forward.
     fn clock(&self) -> (Timestamp, u64) {
         real_clock()
@@ -158,6 +161,16 @@ impl CaretakerHandle {
     pub(crate) async fn cards(&self) -> Vec<HardwareAddress> {
         let machine = Arc::clone(&self.machine);
         spawn_blocking(move || machine.cards()).await.unwrap_or_default()
+    }
+
+    /// Looks up what a console with this role may know about the PC.
+    pub(crate) fn report(&self, role: Role) -> Running {
+        let machine = Arc::clone(&self.machine);
+        let (reply, answer) = oneshot::channel();
+        aside(reply, move || {
+            Ok(Reply::System(Box::new(machine.report().for_role(role).within_limits())))
+        });
+        Running(answer)
     }
 }
 
