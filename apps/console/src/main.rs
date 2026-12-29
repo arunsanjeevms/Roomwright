@@ -6,7 +6,7 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
     rc::{Rc, Weak},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -18,6 +18,7 @@ use roomwright_console::{
     own_screen::{self, RealScreen},
     pictures::Pictures,
     practice::PracticeClass,
+    recording_keys::{Kept, KeyChain},
 };
 use rw_console::{Console, ConsoleConfig, WindowPlace};
 use rw_link::Identity;
@@ -87,7 +88,15 @@ fn run() -> anyhow::Result<()> {
         let _ = slint::invoke_from_event_loop(pump);
     });
     let pictures = Pictures::start(mailbox.signals()).context("starting the picture threads")?;
-    let config = ConsoleConfig { folder, listen: None };
+    let keys = KeyChain::new(&folder);
+    let mut config = ConsoleConfig {
+        room: Arc::new(|folder| rw_win::files::room(folder).ok()),
+        zone: TimeZone::system(),
+        ..ConsoleConfig::new(folder)
+    };
+    if !practice {
+        config.recordings = folders::videos()?.join("Roomwright");
+    }
     let started = runtime.block_on(Console::start(config, identity, pictures.handler()));
     let (console, events) = match started {
         Err(error) if error.is_in_use() => bail!("it is already open in another window"),
@@ -98,6 +107,13 @@ fn run() -> anyhow::Result<()> {
         let name = system::user_name().unwrap_or_else(|_| "Teacher".into());
         handle.change_settings(|settings| settings.display_name = name)?;
     }
+    // Without them, everything else still works.
+    let kept = keys.load().unwrap_or_else(|error| {
+        tracing::error!(%error, "the keys for recordings can't be read");
+        Kept { is_damaged: true, ..Kept::default() }
+    });
+    let has_lost_password = kept.current.is_none() && kept.is_damaged;
+    handle.set_recording_keys(kept.current, kept.older);
     let class = match practice {
         true => Some(runtime.block_on(PracticeClass::start(&handle))?),
         false => None,
@@ -114,7 +130,7 @@ fn run() -> anyhow::Result<()> {
         events,
         pictures,
         mailbox,
-        surroundings(practice)?,
+        surroundings(practice, keys)?,
         runtime.handle().clone(),
     )?;
     CURRENT.set(Rc::downgrade(&app));
@@ -132,6 +148,9 @@ fn run() -> anyhow::Result<()> {
         CloseRequestResponse::HideWindow
     });
     app.window().window().on_winit_window_event(drag_and_drop);
+    if has_lost_password {
+        app.ask_for_password_again();
+    }
     app.window().show()?;
     slint::run_event_loop_until_quit()?;
 
@@ -209,7 +228,7 @@ fn start_log(folder: &Path) {
     }
 }
 
-fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
+fn surroundings(practice: bool, keys: KeyChain) -> anyhow::Result<Surroundings> {
     Ok(Surroundings {
         place_window: Box::new(place_window),
         raise: Box::new(|window| {
@@ -226,11 +245,12 @@ fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
                     ("Save the enrolment file", "Roomwright enrolment file", "rwenrol")
                 }
                 NewFile::List => ("Save the list", "Text file", "txt"),
+                NewFile::Film => ("Save a copy of the recording", "MP4 film", "mp4"),
             };
             let dialog = FileDialog {
                 pick: Pick::Save { suggested_name },
                 title: title.into(),
-                kind: Some((kind.into(), extension.into())),
+                kind: Some((kind.into(), vec![extension.into()])),
             };
             dialog.show(move |chosen| {
                 done(chosen.unwrap_or_else(|error| {
@@ -245,8 +265,18 @@ fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
                 Wanted::Folders => (Pick::Folder, "Folders to hand out"),
                 Wanted::Place => (Pick::Folder, "Where to save collected files"),
                 Wanted::List => (Pick::Open, "A list with one entry on each line"),
+                Wanted::Recording => (Pick::Open, "A recording to watch"),
+                Wanted::RecordingFolder => (Pick::Folder, "Where to save recordings"),
+                Wanted::Copies => (Pick::Folder, "Where to save the copies"),
             };
-            let kind = (wanted == Wanted::List).then(|| ("Text file".into(), "txt".into()));
+            let kind = |label: &str, endings: &[&str]| {
+                Some((label.to_owned(), endings.iter().map(|&ending| ending.into()).collect()))
+            };
+            let kind = match wanted {
+                Wanted::List => kind("Text file", &["txt"]),
+                Wanted::Recording => kind("Recordings", &["mp4", "mkv", "rwrec", "jpg"]),
+                _ => None,
+            };
             let dialog = FileDialog { pick, title: title.into(), kind };
             let chosen = |chosen: Result<Vec<PathBuf>, _>| {
                 done(chosen.unwrap_or_else(|error| {
@@ -256,7 +286,7 @@ fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
             };
             match wanted {
                 Wanted::Files | Wanted::Folders => dialog.show_several(chosen),
-                Wanted::Place | Wanted::List => {
+                _ => {
                     dialog.show(|one| chosen(one.map(Vec::from_iter)));
                 }
             }
@@ -279,6 +309,7 @@ fn surroundings(practice: bool) -> anyhow::Result<Surroundings> {
         copy: Box::new(|text| clipboard::set_text(text).map_err(|error| error.to_string())),
         paste: Box::new(|| clipboard::text().map_err(|error| error.to_string())),
         screen: Box::new(RealScreen::new(practice)),
+        keep_key: Box::new(move |key| keys.keep(key).map_err(|error| error.to_string())),
         plays_video: Box::new(|| h264::probe().decode),
         open_practice: (!practice).then(|| -> OpenPractice {
             Box::new(|| {
