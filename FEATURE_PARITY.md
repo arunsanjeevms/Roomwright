@@ -136,6 +136,7 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | MAN-09 | Remote command line | 7 | Next | Differs: Admin only. The student sees it for as long as it is open, and both logs say who opened it, but not what was typed. [terminal tests](crates/rw-console/tests/terminal.rs), [interface tests](apps/console/tests/interface/terminal.rs). Not tried on a real student PC yet |
 | MAN-10 | Action log on both sides | 1 | Tested | [lesson tests](crates/rw-console/tests/lesson.rs), [interface tests](apps/console/tests/interface.rs) |
 | MAN-11 | Several signed-in sessions on one Remote Desktop server | 7 | Planned | Citrix can't be tested here |
+| MAN-12 | Hardware list of every PC, with an alarm when memory, a drive or a device goes missing | 7 | Next | The student PC compares its parts with its own list every 20 seconds and at every start, also while no console is open. A part that turns up in another PC is known by its serial number. Built-in cameras, Bluetooth devices and laptop screens aren't watched, because a key or the lid switches them off. [comparison tests](crates/rw-student/src/stock.rs), [network tests](crates/rw-console/tests/equipment.rs), [interface tests](apps/console/tests/interface/equipment.rs). Not tried on a real student PC yet |
 
 ## Connect
 
