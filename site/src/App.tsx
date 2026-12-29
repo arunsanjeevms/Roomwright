@@ -3,6 +3,7 @@ import { Features } from "./Features";
 import { Hero } from "./Hero";
 import { Icon } from "./Icon";
 import { LeftOut } from "./LeftOut";
+import { Missing } from "./Missing";
 import { Pricing } from "./Pricing";
 import { Questions } from "./Questions";
 import { Speed } from "./Speed";
@@ -35,6 +36,7 @@ export function App() {
         <Hero />
         <Tour />
         <Student />
+        <Missing />
         <Features />
         <LeftOut />
         <Speed />
