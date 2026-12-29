@@ -7,7 +7,9 @@ use std::{
     sync::Arc,
 };
 
+use jiff::Timestamp;
 use rw_proto::{Launch, Reply, RunningProgram};
+use rw_student::{OpenPage, OpenProgram};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
 use super::{
@@ -68,12 +70,25 @@ pub fn name_of(program: Program) -> Option<&'static str> {
     facet(program).map(|facet| facet.name)
 }
 
+pub fn named(name: &str) -> Option<Program> {
+    ALL.into_iter().find(|program| name_of(*program) == Some(name))
+}
+
+/// An open program. Each time it is started, it gets another number.
+#[derive(Clone, Copy)]
+struct Open {
+    program: Program,
+    process: u32,
+    started: Timestamp,
+}
+
 pub struct Programs {
     screen: Weak<PracticeScreen>,
     facts: Arc<Facts>,
     pub files: FileWindow,
     /// Those that are open, with the one that was used last at the end.
-    open: RefCell<Vec<Program>>,
+    open: RefCell<Vec<Open>>,
+    last_process: Cell<u32>,
     has_backup: Cell<bool>,
     /// Someone closed the student's work without saving it.
     lost: Cell<bool>,
@@ -87,13 +102,19 @@ impl Programs {
             facts,
             files: FileWindow::new(screen, files),
             open: RefCell::default(),
+            last_process: Cell::new(100),
             has_backup: Cell::new(true),
             lost: Cell::default(),
         }
     }
 
     pub fn is_open(&self, program: Program) -> bool {
-        self.open.borrow().contains(&program)
+        self.open.borrow().iter().any(|open| open.program == program)
+    }
+
+    fn start(&self, program: Program) -> Open {
+        self.last_process.update(|last| last + 1);
+        Open { program, process: self.last_process.get(), started: Timestamp::now() }
     }
 
     /// Whether work has been lost since the last time someone asked.
@@ -119,8 +140,9 @@ impl Programs {
     fn bring(&self, program: Program) {
         if program != Program::Desktop {
             let mut open = self.open.borrow_mut();
-            open.retain(|other| *other != program);
-            open.push(program);
+            let before = open.iter().position(|open| open.program == program);
+            let one = before.map_or_else(|| self.start(program), |at| open.remove(at));
+            open.push(one);
         }
         self.put_in_front(program);
     }
@@ -128,7 +150,7 @@ impl Programs {
     /// Opens it behind the others.
     pub fn show_behind(&self, program: Program) {
         if !self.is_open(program) {
-            self.open.borrow_mut().insert(0, program);
+            self.open.borrow_mut().insert(0, self.start(program));
             self.mark_open();
         }
     }
@@ -181,8 +203,8 @@ impl Programs {
     fn end(&self, program: Program) {
         let next = {
             let mut open = self.open.borrow_mut();
-            open.retain(|other| *other != program);
-            open.last().copied().unwrap_or(Program::Desktop)
+            open.retain(|other| other.program != program);
+            open.last().map_or(Program::Desktop, |open| open.program)
         };
         let is_in_front = self.screen.upgrade().is_some_and(|s| s.get_program() == program);
         if is_in_front {
@@ -211,7 +233,7 @@ impl Programs {
         let open = self.open.borrow();
         let mut programs: Vec<RunningProgram> = open
             .iter()
-            .filter_map(|program| Some((*program, facet(*program)?)))
+            .filter_map(|open| Some((open.program, facet(open.program)?)))
             .map(|(program, facet)| {
                 let title = vec![self.title(program)];
                 running(facet.name, facet.file, title, facet.memory, false)
@@ -245,6 +267,67 @@ impl Programs {
         }
     }
 
+    // ---- What the rules look at and close
+
+    pub fn in_use(&self) -> Vec<OpenProgram> {
+        let describe = |open: &Open| {
+            let Facet { name, file, .. } = facet(open.program)?;
+            let path = match open.program {
+                // Windows itself shows the folders on a real PC.
+                Program::Files => r"C:\Windows\explorer.exe".into(),
+                _ => format!(r"C:\Program Files\{name}\{file}"),
+            };
+            Some(OpenProgram {
+                process: open.process,
+                started: open.started,
+                name: name.into(),
+                file: file.into(),
+                path: Some(path),
+                product: None,
+            })
+        };
+        self.open.borrow().iter().filter_map(describe).collect()
+    }
+
+    /// Closes one program, and says which one that was.
+    pub fn end_copy(&self, process: u32, force: bool) -> Option<Program> {
+        let is_it = |open: &&Open| open.process == process;
+        let program = self.open.borrow().iter().find(is_it).map(|open| open.program)?;
+        if force {
+            self.lost.set(matches!(program, Program::Writer | Program::Code));
+            self.end(program);
+        } else {
+            self.leave(program);
+        }
+        Some(program)
+    }
+
+    /// The page in the browser, which never has more than one tab.
+    pub fn page(&self) -> Option<OpenPage> {
+        let is_browser = |open: &&Open| open.program == Program::Browser;
+        let window = self.open.borrow().iter().find(is_browser)?.process.into();
+        let screen = self.screen.upgrade()?;
+        let visited = screen.get_visited();
+        let (address, title) = match visited.as_str() {
+            "" => PAGES[screen.get_page() as usize % PAGES.len()],
+            visited => (visited, visited),
+        };
+        Some(OpenPage { window, address: Some(address.into()), title: title.into() })
+    }
+
+    /// Goes from this page to another, or closes the browser. False if somebody has
+    /// left the page already.
+    pub fn leave_page(&self, page: &OpenPage, instead: Option<&str>) -> bool {
+        if self.page().as_ref() != Some(page) {
+            return false;
+        }
+        match instead {
+            Some(address) => self.visit(without_scheme(address).unwrap_or(address)),
+            None => self.end(Program::Browser),
+        }
+        true
+    }
+
     // ---- What a teacher asks for from the console
 
     /// Closes a program by its file, in the words of a real PC if it can't.
@@ -260,8 +343,7 @@ impl Programs {
         if windows.is_empty() && !force {
             return Err(format!("{name} has no window. It can only be closed by force"));
         }
-        let program = ALL.into_iter().find(|program| name_of(*program) == Some(name.as_str()));
-        let left = match program {
+        let left = match named(&name) {
             None => {
                 self.has_backup.set(false);
                 0
@@ -282,9 +364,8 @@ impl Programs {
     /// Opens a website or one of the programs that are there.
     pub fn launch(&self, launch: &Launch) -> Result<(), String> {
         let what = launch.what.trim();
-        let address = what.strip_prefix("https://").or_else(|| what.strip_prefix("http://"));
-        if let Some(address) = address {
-            self.visit(address.trim_end_matches('/'));
+        if let Some(address) = without_scheme(what) {
+            self.visit(address);
             self.show(Program::Browser);
             return Ok(());
         }
@@ -321,10 +402,16 @@ impl Programs {
     }
 }
 
+/// An address the way browsers show it. `None` if it isn't one.
+fn without_scheme(address: &str) -> Option<&str> {
+    let rest = address.strip_prefix("https://").or_else(|| address.strip_prefix("http://"));
+    rest.map(|rest| rest.trim_end_matches('/'))
+}
+
 #[cfg(test)]
 mod tests {
     use rw_proto::RunCommand;
-    use rw_student::Platform;
+    use rw_student::{InUse, Platform};
 
     use super::{
         super::{
@@ -397,6 +484,36 @@ mod tests {
         assert!(refused("cloudbackup.exe", false).contains("only be closed by force"));
         assert_eq!(close(&pc, "cloudbackup.exe", true), Ok(("Cloud Backup".into(), 0)));
         assert!(!files(&pc).contains(&"cloudbackup.exe".into()));
+    }
+
+    #[test]
+    fn rules_find_programs_and_pages_to_close() {
+        let (_screens, pc) = student(Program::Browser, 1);
+        let open = InUse::programs(&pc);
+        let [browser] = &open[..] else { panic!("{open:?}") };
+        assert_eq!((browser.name.as_str(), browser.file.as_str()), ("Browser", "browser.exe"));
+        let page = pc.pages().remove(0);
+        assert_eq!(page.address.as_deref(), Some(PAGES[0].0));
+
+        pc.leave(&page, Some("https://school.example/rules/")).unwrap();
+        let instead = pc.pages().remove(0);
+        assert_eq!(instead.address.as_deref(), Some("school.example/rules"));
+        // Somebody was faster.
+        pc.leave(&page, None).unwrap();
+        assert_eq!(pc.pages().len(), 1);
+        pc.leave(&instead, None).unwrap();
+        assert!(pc.pages().is_empty() && !files(&pc).contains(&"browser.exe".into()));
+
+        // Opened again, it is another copy.
+        let launch = Launch { what: "browser".into(), arguments: String::new() };
+        pc.run(&RunCommand::Open(launch)).unwrap();
+        let again = InUse::programs(&pc);
+        let again = again.iter().find(|program| program.file == "browser.exe").unwrap();
+        assert_ne!(again.process, browser.process);
+        pc.end(browser.process, true).unwrap();
+        assert!(files(&pc).contains(&"browser.exe".into()));
+        pc.end(again.process, true).unwrap();
+        assert!(!files(&pc).contains(&"browser.exe".into()));
     }
 
     #[test]
