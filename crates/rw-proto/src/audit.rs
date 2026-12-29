@@ -1,10 +1,16 @@
 //! What the action log says about a command.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 use crate::{
-    Command, HelpCommand, LetterKind, LookCommand, PowerAction, RulesCommand, RunCommand,
-    ShareCommand, TalkCommand, TerminalCommand, UsageCommand,
+    Command, HelpCommand, LetterKind, LookCommand, PowerAction, Refusal, Reply, RulesCommand,
+    RunCommand, ShareCommand, TalkCommand, TerminalCommand, UsageCommand,
     files::{FileCommand, first_of, summary},
     usage,
 };
@@ -19,11 +25,52 @@ const ONE_LOOK: Duration = Duration::from_secs(60);
 pub struct LogFilter {
     wall: bool,
     programs: Option<Instant>,
-    usage: bool,
+    notes: Arc<NotesLogged>,
+}
+
+/// What the log already says about reading notes over one connection.
+#[derive(Debug, Default)]
+pub struct NotesLogged {
+    read: AtomicBool,
+    /// Kept apart, so that a failure never hides that notes were read later on.
+    refused: AtomicBool,
+}
+
+/// Whether a command belongs into the log.
+#[derive(Clone, Debug)]
+pub enum Logged {
+    Never,
+    Always,
+    /// Only once notes were handed over or refused, and each of these only once. The
+    /// console asks every few minutes, and mostly there is nothing to hand over.
+    WithNotes(Arc<NotesLogged>),
+}
+
+impl Logged {
+    /// Decides it when the answer is there, or `None` if none came.
+    pub fn after(&self, answer: Option<Result<&Reply, &Refusal>>) -> bool {
+        match (self, answer) {
+            (Self::Never, _) | (Self::WithNotes(_), None) => false,
+            (Self::Always, _) => true,
+            (Self::WithNotes(_), Some(Ok(Reply::Usage(page)))) if page.notes.is_empty() => false,
+            (Self::WithNotes(before), Some(Ok(_))) => !before.read.swap(true, Ordering::Relaxed),
+            (Self::WithNotes(before), Some(Err(_))) => {
+                !before.refused.swap(true, Ordering::Relaxed)
+            }
+        }
+    }
 }
 
 impl LogFilter {
-    pub fn wants(&mut self, command: &Command, now: Instant) -> bool {
+    pub fn sort(&mut self, command: &Command, now: Instant) -> Logged {
+        match command {
+            Command::Usage(UsageCommand::Read { .. }) => Logged::WithNotes(Arc::clone(&self.notes)),
+            command if self.wants(command, now) => Logged::Always,
+            _ => Logged::Never,
+        }
+    }
+
+    fn wants(&mut self, command: &Command, now: Instant) -> bool {
         match command {
             Command::Look(LookCommand::Refresh(_) | LookCommand::StopWall) => false,
             // Scrolling changes the wall all the time. Once per connection says it.
@@ -44,8 +91,6 @@ impl LogFilter {
             Command::Terminal(terminal) => {
                 matches!(terminal, TerminalCommand::Open { .. } | TerminalCommand::Close(_))
             }
-            // The console asks every few minutes, so that reports are never far behind.
-            Command::Usage(UsageCommand::Read { .. }) => !std::mem::replace(&mut self.usage, true),
             _ => true,
         }
     }
@@ -197,7 +242,8 @@ impl Command {
 mod tests {
     use super::*;
     use crate::{
-        Launch, MonitorChoice, Shell, StreamId, TerminalId, TerminalSize, TransferId, WallOptions,
+        Launch, MonitorChoice, Shell, StreamId, TerminalId, TerminalSize, TransferId, UsageNote,
+        UsagePage, Used, WallOptions,
         files::{Afterwards, Delivery, FileStamp, Folder, IfThere, Location, Search},
     };
 
@@ -225,11 +271,31 @@ mod tests {
         assert!(!filter.wants(&programs, now + Duration::from_secs(100)));
         assert!(filter.wants(&programs, now + Duration::from_secs(300)));
 
-        let read = |after| Command::Usage(UsageCommand::Read { log: 1, after });
-        assert!(filter.wants(&read(0), now) && !filter.wants(&read(9), now));
-
         let desktop = Command::Run(RunCommand::ShowDesktop);
         assert!(filter.wants(&desktop, now) && filter.wants(&desktop, now));
+    }
+
+    #[test]
+    fn reading_notes_is_logged_when_some_are_handed_over() {
+        let (now, mut filter) = (Instant::now(), LogFilter::default());
+        let mut read =
+            || filter.sort(&Command::Usage(UsageCommand::Read { log: 1, after: 0 }), now);
+        let used = Used::Pc { arrived: true, active: 0 };
+        let note = UsageNote { user: "amira".into(), began: 1, ended: 2, used };
+        let page = |notes| Reply::Usage(UsagePage { log: 1, last: 1, notes, has_more: false });
+        let (nothing, some) = (page(Vec::new()), page(vec![note]));
+        let refusal = Refusal::NeedsRole(crate::Role::Teacher);
+
+        assert!(!read().after(Some(Ok(&nothing))) && !read().after(None));
+        assert!(read().after(Some(Err(&refusal))) && !read().after(Some(Err(&refusal))));
+        // Neither of these hides that notes were read in the end.
+        assert!(read().after(Some(Ok(&some))));
+        assert!(!read().after(Some(Ok(&some))) && !read().after(Some(Ok(&nothing))));
+
+        let desktop = Command::Run(RunCommand::ShowDesktop);
+        assert!(filter.sort(&desktop, now).after(None));
+        let look = Command::Look(LookCommand::StopWall);
+        assert!(!filter.sort(&look, now).after(Some(Ok(&Reply::Done))));
     }
 
     #[test]

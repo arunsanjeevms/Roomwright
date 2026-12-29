@@ -20,7 +20,7 @@ mod talk;
 mod terminal;
 mod usage;
 
-pub use audit::LogFilter;
+pub use audit::{LogFilter, Logged};
 pub use help::{HelpCommand, Hold, InputEvent, KeyStep, Modifiers};
 pub use ids::{HardwareAddress, MessageId, PublicKey, RequestId, StreamId, TerminalId, TransferId};
 pub use input::PointerButton;
