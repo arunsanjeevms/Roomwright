@@ -25,9 +25,9 @@ use rw_policy::{
     ruleset::RuleSet,
     sites::{OnBlock, SitePattern, SitePolicy},
 };
-use rw_proto::{PowerAction, Role};
+use rw_proto::{LastUser, PowerAction, Role};
 use rw_store::SettingsFile;
-use rw_student::{Desk, Machine, StudentAction, StudentSettings, leave_notes};
+use rw_student::{Desk, Machine, StudentAction, StudentSettings, leave_list, leave_notes};
 use tempfile::TempDir;
 use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
 
@@ -70,6 +70,8 @@ const CLASS: [(&str, Program, usize, f32); 24] = [
 ];
 const COLUMNS: usize = 6;
 const TRIES: u32 = 4;
+/// In milliseconds.
+const DAY: i64 = 24 * 60 * 60 * 1000;
 /// Who does something by themselves, by their place in the list.
 const IDLE: usize = 11;
 const CURIOUS: usize = 15;
@@ -113,6 +115,12 @@ impl PracticeClass {
         enrolment.may_note_pages = true;
         let teacher = enrolment.console_name.clone();
         let today = Timestamp::now().to_zoned_datetime(TimeZone::system()).date();
+        // The PCs were switched off then.
+        let yesterday = today
+            .yesterday()
+            .ok()
+            .and_then(|day| day.at(15, 42, 0, 0).to_zoned_datetime(TimeZone::system()).ok());
+        let yesterday = yesterday.context("yesterday")?.timestamp().as_millisecond();
         // Each waits for the disk many times, so they do it at the same time.
         let coming = (0..CLASS.len()).map(|index| {
             let (machine, wishes) = PracticePc::new(&screens, index);
@@ -133,6 +141,9 @@ impl PracticeClass {
                 })?;
                 let notes = pupil.notes_until(today, &TimeZone::system());
                 leave_notes(&own_folder, &teacher, NOTED, &notes)?;
+                let last_user = LastUser { name: account(CLASS[index].0), until: yesterday };
+                let since = yesterday - 80 * DAY;
+                leave_list(&own_folder, since, pc::parts(index), last_user)?;
                 let mut pc = MadeUpPc {
                     name: PracticePc::name(index),
                     folder: own_folder,

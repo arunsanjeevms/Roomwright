@@ -10,12 +10,13 @@ use std::{
 use rw_media::{CaptureError, Grab, ScreenSource};
 use rw_policy::apps::TrustedDirs;
 use rw_proto::{
-    HardwareAddress, InputEvent, KeyStep, MediaPacket, MonitorChoice, MonitorInfo, PowerAction,
-    Reply, RunCommand, RunningProgram, ScreenState, Shell, StudentStatus, TerminalSize,
+    HardwareAddress, InputEvent, KeyStep, MediaPacket, MonitorChoice, MonitorInfo, Part,
+    PowerAction, Reply, RunCommand, RunningProgram, ScreenState, Shell, StudentStatus,
+    TerminalSize,
 };
 use rw_student::{
-    AskAgain, CommandLine, Disk, InFront, InUse, Machine, MachineRules, News, OpenPage,
-    OpenProgram, Platform, ProcessCost, Scene, ShellSetting, SimulatedShell,
+    AskAgain, CommandLine, Disk, InFront, InUse, Inventory, Machine, MachineRules, News, OpenPage,
+    OpenProgram, Platform, ProcessCost, Scene, ShellSetting, SimulatedShell, made_up_parts,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -27,6 +28,9 @@ use super::{
 
 /// Drawing never takes this long. The thread has ended, then.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// Overnight somebody has taken a memory module out of this one.
+const ROBBED: usize = 20;
+const STOLEN: &str = "DIMM B1";
 const LEAVING: &str = "the practice class is over";
 
 pub struct PracticePc {
@@ -72,6 +76,11 @@ impl PracticePc {
         self.send(Job::InUse(self.seat, reply));
         answer.recv_timeout(PATIENCE).unwrap_or_default()
     }
+}
+
+/// What belongs to this PC.
+pub fn parts(seat: usize) -> Vec<Part> {
+    made_up_parts(seat as u32 + 1)
 }
 
 /// Which programs have their windows open on this PC.
@@ -244,6 +253,14 @@ impl Machine for PracticePc {
 
     fn processes(&self) -> Vec<ProcessCost> {
         self.in_use().costs
+    }
+
+    fn equipment(&self) -> Inventory {
+        let mut parts = parts(self.seat);
+        if self.seat == ROBBED {
+            parts.retain(|part| part.place.as_deref() != Some(STOLEN));
+        }
+        Inventory { parts, unread: Vec::new() }
     }
 }
 
