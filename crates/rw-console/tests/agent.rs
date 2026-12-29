@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::{net::SocketAddr, sync::Arc};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use common::{Teacher, eventually};
 use rw_console::{
@@ -22,8 +22,8 @@ use rw_policy::{
 use rw_proto::{
     Blocked, Capabilities, Command, HelpCommand, Hold, Letter, LetterKind, LookCommand,
     MediaPayload, MessageId, MonitorChoice, Power, PowerAction, PublicKey, Refusal, Reply, Role,
-    RunCommand, ScreenState, Shell, StreamId, TerminalCommand, TerminalEvent, TerminalId,
-    TerminalSize, WallOptions,
+    RunCommand, ScreenState, Shell, SiteDetail, StreamId, TerminalCommand, TerminalEvent,
+    TerminalId, TerminalSize, UsageNote, UsageSettings, Used, WallOptions,
     files::{Afterwards, Folder, FoundFile, IfThere, Location, PART_SIZE},
 };
 use rw_store::SettingsFile;
@@ -440,4 +440,58 @@ async fn nobodys_recording_goes_on_with_somebody_else() {
     let users: Vec<_> = recordings().into_iter().filter_map(|it| it.entry.user).collect();
     assert_eq!(users, ["student2", "student1"]);
     eventually("the first one is complete", || recordings()[1].entry.length.is_some()).await;
+}
+
+/// Reads the PC's notes until there is one of this student with this program.
+async fn noted(teacher: &Teacher, service: &Service, user: &str, wanted: &str) -> Vec<UsageNote> {
+    for _ in 0..200 {
+        // Whatever is younger than a minute isn't worth a note yet.
+        service.machine.let_pass(Duration::from_secs(61));
+        teacher.handle.collect_usage();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let mut notes = Vec::new();
+        teacher.handle.read_usage(0..i64::MAX, |collected| notes.push(collected.note)).unwrap();
+        let is_it = |used: &Used| matches!(used, Used::Program { file, .. } if file == wanted);
+        if notes.iter().any(|note| note.user == user && is_it(&note.used)) {
+            return notes;
+        }
+    }
+    panic!("gave up waiting for {wanted} of {user}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_student_is_told_about_notes_and_has_their_own() {
+    let (teacher, service, _) = start_as(Role::Admin).await;
+    let settings =
+        UsageSettings { programs: true, sites: SiteDetail::Names, processes: false, keep_days: 30 };
+    teacher.handle.set_usage(settings, 90).unwrap();
+    let is_saved = || teacher.handle.settings().reports.waiting.is_empty();
+    eventually("the PC knows, although nobody is there", is_saved).await;
+
+    let (student, served) = sign_in(&service.board, 1).await;
+    eventually("the first one is told", || student.pc.scene().notes.is_some()).await;
+    student.pc.open_page("https://atlas.example/rivers", "Rivers");
+    noted(&teacher, &service, "student1", "browser.exe").await;
+    student.pc.make_private(true);
+    student.pc.open_page("https://secret.example/", "Secret");
+    student.pc.open_program("Star Hopper", "starhopper.exe");
+    noted(&teacher, &service, "student1", "starhopper.exe").await;
+    student.agent.abort();
+    served.await.unwrap();
+
+    let (next, _served) = sign_in(&service.board, 2).await;
+    eventually("the second one is told", || next.pc.scene().notes.is_some()).await;
+    next.pc.open_program("Atlas", "atlas.exe");
+    let notes = noted(&teacher, &service, "student2", "atlas.exe").await;
+    let sites: Vec<_> = notes
+        .iter()
+        .filter_map(|note| match &note.used {
+            Used::Site { site, .. } => Some((note.user.as_str(), site.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert!(!sites.is_empty() && sites.iter().all(|it| *it == ("student1", "atlas.example")));
+    let is_game =
+        |used: &Used| matches!(used, Used::Program { file, .. } if file == "starhopper.exe");
+    assert!(notes.iter().all(|note| note.user == "student1" || !is_game(&note.used)));
 }
