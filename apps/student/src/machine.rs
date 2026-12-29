@@ -9,7 +9,7 @@ use std::{
 };
 
 use jiff::Timestamp;
-use rw_proto::{HardwareAddress, PowerAction};
+use rw_proto::{HardwareAddress, PowerAction, SystemReport};
 use rw_store::SettingsFile;
 use rw_student::{Inventory, Machine, MachineRules, ProcessCost};
 use rw_win::{
@@ -21,7 +21,7 @@ use rw_win::{
     policies::{Journal, Place, Wanted},
     power,
     registry::Root,
-    services, session,
+    report, services, session,
     usage::{Cost, CostWatcher},
 };
 use serde::{Deserialize, Serialize};
@@ -245,6 +245,10 @@ impl Machine for RealMachine {
     fn equipment(&self) -> Inventory {
         let (parts, unread) = hardware::list();
         Inventory { parts, unread }
+    }
+
+    fn report(&self) -> SystemReport {
+        report::read()
     }
 }
 
