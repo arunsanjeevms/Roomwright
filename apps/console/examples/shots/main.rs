@@ -654,8 +654,8 @@ fn write_rules(show: &Show) -> Done {
     show.type_text("x");
     show.click("Save");
     show.save("write-rules-wrong")?;
-    show.escape();
-    show.escape();
+    // The first one warns, the second leaves the editor, and the third its list.
+    (0..3).for_each(|_| show.escape());
     Ok(())
 }
 
