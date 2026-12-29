@@ -1,0 +1,274 @@
+// What hardware the PCs have, and what has gone missing from them.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Fine, Glyph, PushButton, IconButton, Tone, TextField, CheckRow, Segmented, Notice, Sheet
+} from "@rw/controls.slint";
+
+export enum PartIcon {
+    device, pc, chip, memory, drive, disc, battery, network, screen, keyboard, mouse, camera, sound,
+    printer, stick, phone,
+}
+
+// What a teacher can do about a part.
+export enum PartDeed { none, add, remove }
+
+export struct EquipmentRow {
+    icon: PartIcon,
+    name: string,
+    // Such as "8 GB, DIMM B1".
+    detail: string,
+    pc: string,
+    serial: string,
+    state: string,
+    note: string,
+    missing: bool,
+    deed: PartDeed,
+    // Its PC is connected, so it can be told.
+    ready: bool,
+}
+
+global Parts {
+    pure public function icon(what: PartIcon) -> image {
+        if (what == PartIcon.pc) { return Icons.desktop; }
+        if (what == PartIcon.chip) { return Icons.chip; }
+        if (what == PartIcon.memory) { return Icons.memory; }
+        if (what == PartIcon.drive) { return Icons.drive; }
+        if (what == PartIcon.disc) { return Icons.disc; }
+        if (what == PartIcon.battery) { return Icons.battery; }
+        if (what == PartIcon.network) { return Icons.network; }
+        if (what == PartIcon.screen) { return Icons.screen; }
+        if (what == PartIcon.keyboard) { return Icons.keyboard; }
+        if (what == PartIcon.mouse) { return Icons.mouse; }
+        if (what == PartIcon.camera) { return Icons.camera; }
+        if (what == PartIcon.sound) { return Icons.sound; }
+        if (what == PartIcon.printer) { return Icons.printer; }
+        if (what == PartIcon.stick) { return Icons.stick; }
+        if (what == PartIcon.phone) { return Icons.phone; }
+        return Icons.plug;
+    }
+}
+
+component PartCell inherits VerticalLayout {
+    in property <string> text;
+    in property <string> note;
+    in property <color> ink: Theme.ink;
+    in property <int> weight: 400;
+    in property <bool> wraps;
+    alignment: center;
+    Words { text: root.text; overflow: elide; color: root.ink; font-weight: root.weight; }
+    if root.note != "": Fine { text: root.note; overflow: elide; wrap: root.wraps ? word-wrap : no-wrap; }
+}
+
+component PartLine inherits Rectangle {
+    in property <EquipmentRow> entry;
+    in property <bool> odd;
+    callback change;
+
+    // What is known about a loss needs a second line.
+    height: root.entry.missing ? 64px : 48px;
+    background: root.entry.missing ? Theme.red-wash : root.odd ? transparent : Theme.board;
+    accessible-role: list-item;
+    accessible-label: root.entry.pc + ", " + root.entry.name + (root.entry.detail != "" ? ", " + root.entry.detail : "") + ". " + root.entry.state + (root.entry.note != "" ? ". " + root.entry.note : "") + (root.entry.serial != "" ? @tr(". Serial number {}", root.entry.serial) : "");
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 12px;
+        cross-axis-alignment: center;
+
+        Glyph { source: Parts.icon(root.entry.icon); size: 20px; colorize: root.entry.missing ? Theme.red : Theme.soft; }
+        PartCell { width: 128px; text: root.entry.pc; weight: 600; }
+        PartCell { horizontal-stretch: 5; preferred-width: 0px; text: root.entry.name; note: root.entry.detail; }
+        PartCell { width: 138px; text: root.entry.serial; }
+        PartCell {
+            horizontal-stretch: 6;
+            preferred-width: 0px;
+            text: root.entry.state;
+            note: root.entry.note;
+            wraps: root.entry.missing;
+            ink: root.entry.missing ? Theme.red : Theme.ink;
+            weight: root.entry.missing ? 600 : 400;
+        }
+
+        HorizontalLayout {
+            width: 118px;
+            alignment: end;
+            if root.entry.deed != PartDeed.none: PushButton {
+                text: root.entry.deed == PartDeed.add ? @tr("Add to list") : @tr("Take off list");
+                enabled: root.entry.ready;
+                clicked => { root.change(); }
+            }
+        }
+    }
+}
+
+export component EquipmentSheet inherits Sheet {
+    in property <[EquipmentRow]> rows;
+    // 0 is what is missing, 1 everything and 2 what has happened.
+    in-out property <int> page;
+    in-out property <string> search;
+    in property <string> words;
+    // Whose equipment it is. Empty for everyone's.
+    in property <string> scope;
+    // What "All right as it is" would do, as a question. Empty if there's nothing to do.
+    in property <string> question;
+    in property <bool> sound;
+    in property <string> problem;
+    callback refresh;
+    callback show-all;
+    callback change(row: int);
+    callback accept;
+    callback save;
+    callback sound-changed(on: bool);
+    title: @tr("Equipment");
+    sheet-width: 980px;
+
+    property <bool> asks;
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 10px;
+        cross-axis-alignment: center;
+
+        Segmented {
+            label: @tr("What to show");
+            options: [@tr("Missing"), @tr("Everything"), @tr("What happened")];
+            current <=> root.page;
+            chosen => { root.asks = false; root.refresh(); }
+        }
+
+        find := TextField {
+            horizontal-stretch: 1;
+            icon: Icons.search;
+            label: @tr("Find a part");
+            placeholder: @tr("A part, a PC or a serial number");
+            text <=> root.search;
+            edited => { root.refresh(); }
+        }
+
+        if root.scope != "": PushButton { text: @tr("Show all PCs"); clicked => { find.focus(); root.show-all(); } }
+    }
+
+    VerticalLayout {
+        vertical-stretch: 0;
+        spacing: 2px;
+        Words { text: root.words; font-weight: 600; wrap: word-wrap; accessible-role: AccessibleRole.text; }
+        if root.scope != "": Fine { text: root.scope; overflow: elide; }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        preferred-height: 392px;
+        min-height: 140px;
+        border-width: 1px;
+        border-color: Theme.frame;
+        border-radius: Theme.corner;
+        clip: true;
+
+        if root.rows.length == 0: VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            padding: 20px;
+            HorizontalLayout {
+                alignment: center;
+                Glyph { source: root.search != "" ? Icons.search : root.page == 0 ? Icons.check : Icons.memory; size: 26px; colorize: root.search == "" && root.page == 0 ? Theme.green : Theme.edge; }
+            }
+            Fine {
+                horizontal-alignment: center;
+                text: root.search != "" ? @tr("Nothing matches.")
+                    : root.page == 0 ? @tr("Nothing is missing. If memory, a drive or anything that is plugged in goes away, it appears here and an alarm tells you.")
+                    : root.page == 1 ? @tr("No PC has told what it has yet. They do that when they connect.")
+                    : @tr("Nothing has come or gone yet.");
+                font-size: Theme.body;
+                wrap: word-wrap;
+            }
+        }
+
+        ListView {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            for entry[index] in root.rows: PartLine {
+                entry: entry;
+                odd: mod(index, 2) == 1;
+                // The button goes away, and mustn't take the keyboard with it.
+                change => { find.focus(); root.change(index); }
+            }
+        }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+
+    if root.asks && root.question != "": Rectangle {
+        vertical-stretch: 0;
+        border-radius: Theme.corner;
+        background: Theme.orange-wash;
+
+        HorizontalLayout {
+            padding: 10px;
+            spacing: 8px;
+            cross-axis-alignment: center;
+            Glyph { source: Icons.warning; colorize: Theme.orange; }
+            Words { horizontal-stretch: 1; text: root.question; font-weight: 500; wrap: word-wrap; }
+            PushButton { text: @tr("No"); clicked => { find.focus(); root.asks = false; } }
+            PushButton { text: @tr("Yes, it's all right"); tone: Tone.primary; clicked => { find.focus(); root.asks = false; root.accept(); } }
+        }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        PushButton { text: @tr("Save as a table…"); icon: Icons.report; clicked => { root.save(); } }
+        PushButton {
+            text: @tr("All right as it is…");
+            enabled: root.question != "" && !root.asks;
+            clicked => { root.asks = true; }
+        }
+        CheckRow {
+            horizontal-stretch: 1;
+            text: @tr("Sound the alarm on this PC too");
+            checked: root.sound;
+            toggled(on) => { root.sound-changed(on); }
+        }
+        PushButton { text: @tr("Close"); clicked => { root.closed(); } }
+    }
+
+    init => { find.focus(); }
+}
+
+// Runs across the window until somebody has seen it.
+export component AlarmBar inherits Rectangle {
+    in property <string> text;
+    callback show;
+    callback hide;
+
+    height: 44px;
+    background: Theme.red-wash;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+
+    // It flashes a few times when it comes, and then rests.
+    flash := Rectangle {
+        background: Theme.red;
+        opacity: 0.9;
+        animate opacity { duration: 420ms; iteration-count: 7; direction: alternate; easing: ease-in-out; }
+        init => { self.opacity = 0; }
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 10px;
+        spacing: 10px;
+        cross-axis-alignment: center;
+        Glyph { source: Icons.warning; colorize: flash.opacity > 0.45 ? Theme.on-marker : Theme.red; }
+        Words { horizontal-stretch: 1; text: root.text; font-weight: 600; color: flash.opacity > 0.45 ? Theme.on-marker : Theme.ink; overflow: elide; accessible-role: none; }
+        PushButton { text: @tr("Show equipment"); clicked => { root.show(); } }
+        IconButton { icon: Icons.close; label: @tr("Close the alarm"); clicked => { root.hide(); } }
+    }
+}
