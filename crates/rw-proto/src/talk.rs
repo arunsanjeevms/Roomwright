@@ -56,6 +56,11 @@ impl Letter {
         matches!(self.kind, LetterKind::Message { keep_open: true, .. })
     }
 
+    /// Whether the student can't type anything while it is open.
+    pub fn locks_input(&self) -> bool {
+        matches!(self.kind, LetterKind::Message { lock_input: true, .. })
+    }
+
     /// Whether an answer fits this question.
     pub fn accepts(&self, answer: &Answer) -> bool {
         let LetterKind::Question { choices, several, own_words } = &self.kind else {

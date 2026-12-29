@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Answer, Blocked, CodecError, HardwareAddress, HelpCommand, InputEvent, MIN_PROTOCOL_VERSION,
-    MediaPacket, MessageId, MonitorChoice, MonitorInfo, PROTOCOL_VERSION, PowerState,
+    MediaPacket, MessageId, MonitorChoice, MonitorInfo, PROTOCOL_VERSION, PowerState, PublicKey,
     RecordOptions, RequestId, Role, RulesCommand, RulesState, RunCommand, RunningProgram,
     ScreenState, ShareCommand, ShareEvent, StreamId, TalkCommand, TerminalCommand, TerminalEvent,
     UsageCommand, UsagePage, UsageState, ViewOptions, WallOptions,
@@ -181,8 +181,21 @@ pub struct StudentStatus {
     pub eyes_up: bool,
     /// Which teacher has the mouse and keyboard.
     pub controlled_by: Option<String>,
+    /// Everyone whose console is connected. A console leaves itself out.
+    pub teachers: Vec<TeacherHere>,
     /// Whoever is signed in may change anything on this PC.
     pub is_admin: bool,
+}
+
+/// A teacher whose console is connected to a PC, and what it keeps in place there.
+/// Nobody can end what a colleague holds, so they have to know whom to ask.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeacherHere {
+    pub console: PublicKey,
+    pub name: String,
+    pub locks_input: bool,
+    pub eyes_up: bool,
+    pub shares: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
