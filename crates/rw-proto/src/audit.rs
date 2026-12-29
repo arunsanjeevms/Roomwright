@@ -101,6 +101,8 @@ impl Command {
                 LookCommand::CloseView(_) => "look.view.close",
                 LookCommand::Refresh(_) => "look.refresh",
                 LookCommand::Snapshot(_) => "look.snapshot",
+                LookCommand::Record(_) => "look.record.start",
+                LookCommand::StopRecording => "look.record.stop",
             },
             Command::Help(help) => match help {
                 HelpCommand::TakeControl(_) => "help.control.start",

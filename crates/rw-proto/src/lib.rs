@@ -24,8 +24,8 @@ pub use help::{HelpCommand, Hold, InputEvent, KeyStep, Modifiers};
 pub use ids::{HardwareAddress, MessageId, PublicKey, RequestId, StreamId, TerminalId, TransferId};
 pub use input::PointerButton;
 pub use media::{
-    Codec, MediaPacket, MediaPayload, MonitorChoice, MonitorInfo, Patch, ScreenState, ViewOptions,
-    WallOptions,
+    Codec, MediaPacket, MediaPayload, MonitorChoice, MonitorInfo, Patch, RecordOptions,
+    ScreenState, ViewOptions, WallOptions,
 };
 pub use message::{
     Capabilities, Command, Hello, LookCommand, Refusal, Reply, SealedCommand, StudentEvent,

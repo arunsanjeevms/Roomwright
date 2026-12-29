@@ -3,9 +3,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Answer, Blocked, CodecError, HardwareAddress, HelpCommand, InputEvent, MIN_PROTOCOL_VERSION,
-    MediaPacket, MessageId, MonitorChoice, MonitorInfo, PROTOCOL_VERSION, PowerState, RequestId,
-    Role, RulesCommand, RulesState, RunCommand, RunningProgram, ScreenState, ShareCommand,
-    ShareEvent, StreamId, TalkCommand, TerminalCommand, TerminalEvent, ViewOptions, WallOptions,
+    MediaPacket, MessageId, MonitorChoice, MonitorInfo, PROTOCOL_VERSION, PowerState,
+    RecordOptions, RequestId, Role, RulesCommand, RulesState, RunCommand, RunningProgram,
+    ScreenState, ShareCommand, ShareEvent, StreamId, TalkCommand, TerminalCommand, TerminalEvent,
+    ViewOptions, WallOptions,
     files::{FileCommand, FileReply},
     frame::Channel,
 };
@@ -64,6 +65,9 @@ pub enum LookCommand {
     /// Ask for a complete picture, after joining late or losing a packet.
     Refresh(StreamId),
     Snapshot(MonitorChoice),
+    /// Starts to send pictures for a recording, in place of an earlier one.
+    Record(RecordOptions),
+    StopRecording,
 }
 
 /// Something a console asks a student PC to do. Every command gets a reply.
@@ -86,6 +90,8 @@ impl Command {
     /// checks it, so a modified console gains nothing.
     pub fn required_role(&self) -> Role {
         match self {
+            // Looking is over in a moment. What is recorded stays.
+            Command::Look(LookCommand::Record(_) | LookCommand::StopRecording) => Role::Teacher,
             Command::Look(_) => Role::Viewer,
             Command::Help(_)
             | Command::Talk(_)
@@ -241,6 +247,22 @@ mod tests {
         assert_eq!(sealed.open().unwrap(), command);
         assert_eq!(command.required_role(), Role::Viewer);
         assert_eq!(command.audit_name(), "look.refresh");
+    }
+
+    #[test]
+    fn whoever_may_only_look_may_not_record() {
+        let options = RecordOptions {
+            stream: StreamId(3),
+            monitor: MonitorChoice::Primary,
+            interval_ms: 1000,
+            max_width: 1280,
+            max_height: 720,
+            quality: 60,
+            codec: crate::Codec::H264,
+        };
+        for look in [LookCommand::Record(options), LookCommand::StopRecording] {
+            assert_eq!(Command::Look(look).required_role(), Role::Teacher);
+        }
     }
 
     #[test]

@@ -56,6 +56,22 @@ pub struct ViewOptions {
     pub for_class: bool,
 }
 
+/// Settings for recording a screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordOptions {
+    pub stream: StreamId,
+    pub monitor: MonitorChoice,
+    /// The shortest time from one picture to the next. While nothing changes, there is
+    /// none at all.
+    pub interval_ms: u32,
+    /// The picture is scaled to fit inside this box and never enlarged.
+    pub max_width: u16,
+    pub max_height: u16,
+    pub quality: u8,
+    /// With JPEG, every picture is complete. A PC that can't make videos uses it as well.
+    pub codec: Codec,
+}
+
 /// Why a picture is, or isn't, available.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ScreenState {
