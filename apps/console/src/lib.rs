@@ -20,6 +20,7 @@ mod recording_words;
 mod reports;
 mod reports_words;
 pub mod room;
+mod roster;
 mod rules;
 mod rules_form;
 mod rules_words;
@@ -27,6 +28,7 @@ mod run;
 mod share;
 mod talk;
 mod terminal;
+mod text_file;
 mod times;
 mod transfers;
 

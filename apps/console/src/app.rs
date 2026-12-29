@@ -39,6 +39,7 @@ use crate::{
     recording::{KeepKey, RecordWork},
     reports::Reports,
     room::{Area, Filter, Metrics, Room, parse_group},
+    roster::Plan,
     rules::RulesWork,
     share::OnShow,
     talk::Talk,
@@ -135,6 +136,8 @@ pub enum NewFile {
     Enrolment,
     /// Text with programs or websites.
     List,
+    /// A table with names and groups.
+    Names,
     /// A copy of a recording that every player opens.
     Film,
     /// A report for Excel and its relatives.
@@ -229,6 +232,8 @@ pub struct App {
     pub(crate) command_lines: CommandLines,
     /// Which PCs didn't do something a moment ago, and why.
     failures: RefCell<Vec<(PublicKey, String)>>,
+    /// What the list with names on show would change.
+    pub(crate) names: RefCell<Plan>,
 
     view_timer: Timer,
     toast_timer: Timer,
@@ -258,6 +263,7 @@ impl App {
             mailbox,
             room: RefCell::default(),
             look: RefCell::default(),
+            names: RefCell::default(),
             pictures,
             around,
             runtime,
@@ -327,6 +333,7 @@ impl App {
         self.connect_rules();
         self.connect_recording();
         self.connect_reports();
+        self.connect_roster();
         self.connect_command_lines();
         {
             let mut room = self.room.borrow_mut();
@@ -927,6 +934,7 @@ impl App {
             }
             SheetKind::Regroup
             | SheetKind::EditRules
+            | SheetKind::Names
             | SheetKind::Transfer
             | SheetKind::StillGoing
             | SheetKind::About
@@ -990,7 +998,7 @@ impl App {
         self.sync_room();
     }
 
-    fn sync_room(&self) {
+    pub(crate) fn sync_room(&self) {
         let settings = self.console.settings();
         self.room.borrow_mut().sync(&settings);
         self.view_changed();

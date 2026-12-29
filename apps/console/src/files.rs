@@ -59,6 +59,8 @@ pub enum Wanted {
     Place,
     /// A text file with programs or websites.
     List,
+    /// A table with names and groups.
+    Names,
     /// A recording to watch, or one picture out of a folder of them.
     Recording,
     /// Where recordings go from now on.

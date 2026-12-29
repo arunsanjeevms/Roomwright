@@ -245,6 +245,7 @@ fn surroundings(practice: bool, keys: KeyChain) -> anyhow::Result<Surroundings> 
                     ("Save the enrolment file", "Roomwright enrolment file", "rwenrol")
                 }
                 NewFile::List => ("Save the list", "Text file", "txt"),
+                NewFile::Names => ("Save the names", "CSV table", "csv"),
                 NewFile::Film => ("Save a copy of the recording", "MP4 film", "mp4"),
                 NewFile::Workbook => ("Save the report", "Excel workbook", "xlsx"),
                 NewFile::Csv => ("Save the report", "CSV table", "csv"),
@@ -267,6 +268,7 @@ fn surroundings(practice: bool, keys: KeyChain) -> anyhow::Result<Surroundings> 
                 Wanted::Folders => (Pick::Folder, "Folders to hand out"),
                 Wanted::Place => (Pick::Folder, "Where to save collected files"),
                 Wanted::List => (Pick::Open, "A list with one entry on each line"),
+                Wanted::Names => (Pick::Open, "A list with names for your PCs"),
                 Wanted::Recording => (Pick::Open, "A recording to watch"),
                 Wanted::RecordingFolder => (Pick::Folder, "Where to save recordings"),
                 Wanted::Copies => (Pick::Folder, "Where to save the copies"),
@@ -276,6 +278,7 @@ fn surroundings(practice: bool, keys: KeyChain) -> anyhow::Result<Surroundings> 
             };
             let kind = match wanted {
                 Wanted::List => kind("Text file", &["txt"]),
+                Wanted::Names => kind("CSV table", &["csv", "txt"]),
                 Wanted::Recording => kind("Recordings", &["mp4", "mkv", "rwrec", "jpg"]),
                 _ => None,
             };
