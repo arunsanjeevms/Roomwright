@@ -27,6 +27,7 @@ import { EditRulesSheet, MoreTimeSheet, RulesChip, RulesForm, RulesRow, RulesShe
 import { TimeRow } from "times.slint";
 import { NameRow, NamesSheet } from "names.slint";
 import { AlarmBar, EquipmentRow, EquipmentSheet } from "equipment.slint";
+import { TeacherRow, TeachersSheet } from "teachers.slint";
 import { RecordChip, RecordForm, RecordingRow, RecordingsSheet, RecordSettingsSheet } from "recording.slint";
 
 export component MainWindow inherits Window {
@@ -60,6 +61,16 @@ export component MainWindow inherits Window {
     in property <string> pace;
     in property <string> connected;
     in property <bool> practice;
+    // Several teachers can share this PC. They can't in the practice class.
+    in property <bool> has-teachers;
+    // There is somebody else, or a password.
+    in property <bool> can-sign-out;
+    in property <[TeacherRow]> teachers;
+    in-out property <int> teachers-editing: -1;
+    in-out property <int> teachers-removing: -1;
+    in-out property <bool> teachers-adding;
+    in property <bool> teachers-busy;
+    in property <string> teachers-unlocked;
     // The chosen PC lets this console type commands.
     in property <bool> can-command;
     // The rules of everyone shown, such as "Exam until 10:45". Empty if there are none.
@@ -254,6 +265,8 @@ export component MainWindow inherits Window {
     callback speed-chosen(index: int);
     callback show-collected;
     callback quit-anyway;
+    // Not now after all.
+    callback stay;
     callback use-rules;
     callback end-rules;
     callback pause-rules(on: bool);
@@ -312,6 +325,12 @@ export component MainWindow inherits Window {
     callback open-practice;
     callback open-reports;
     callback quit;
+    callback sign-out;
+    callback teachers-touched;
+    callback save-teacher-password(row: int, old: string, new: string, again: string);
+    callback drop-teacher-password(row: int, old: string);
+    callback remove-teacher(row: int);
+    callback add-teacher(name: string, password: string, again: string, with-plan: bool);
 
     title: root.practice ? @tr("Practice class - Roomwright") : "Roomwright";
     icon: Icons.mark;
@@ -364,7 +383,9 @@ export component MainWindow inherits Window {
             MenuSeparator { }
             MenuItem { title: @tr("Settings…"); enabled: root.free; shortcut: @keys(Control + ","); activated => { root.open(SheetKind.settings); } }
             MenuItem { title: @tr("Action log…"); enabled: root.free; activated => { root.open(SheetKind.action-log); } }
+            if root.has-teachers: MenuItem { title: @tr("Teachers…"); enabled: root.free; activated => { root.open(SheetKind.teachers); } }
             MenuSeparator { }
+            if root.can-sign-out: MenuItem { title: @tr("Sign out"); enabled: root.free; activated => { root.sign-out(); } }
             MenuItem { title: @tr("Close Roomwright"); activated => { root.quit(); } }
         }
 
@@ -885,6 +906,24 @@ export component MainWindow inherits Window {
         closed => { root.close-sheet(); }
     }
 
+    if root.sheet == SheetKind.teachers: TeachersSheet {
+        rows: root.teachers;
+        editing <=> root.teachers-editing;
+        removing <=> root.teachers-removing;
+        adding <=> root.teachers-adding;
+        busy: root.teachers-busy;
+        problem: root.problem;
+        unlocked: root.teachers-unlocked;
+        can-sign-out: root.can-sign-out;
+        save-password(row, old, new, again) => { root.save-teacher-password(row, old, new, again); }
+        drop-password(row, old) => { root.drop-teacher-password(row, old); }
+        remove(row) => { root.remove-teacher(row); }
+        add(name, password, again, with-plan) => { root.add-teacher(name, password, again, with-plan); }
+        touched => { root.teachers-touched(); }
+        sign-out => { root.close-sheet(); root.sign-out(); }
+        closed => { root.close-sheet(); }
+    }
+
     if root.sheet == SheetKind.names: NamesSheet {
         file: root.names-file;
         rows: root.names;
@@ -1063,7 +1102,7 @@ export component MainWindow inherits Window {
     if root.sheet == SheetKind.still-going: StillGoingSheet {
         what: root.still-going;
         leave => { root.quit-anyway(); }
-        closed => { root.close-sheet(); }
+        closed => { root.stay(); root.close-sheet(); }
     }
 
     if root.sheet == SheetKind.rules: RulesSheet {
