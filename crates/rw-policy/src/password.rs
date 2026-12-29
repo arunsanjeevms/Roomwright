@@ -57,8 +57,9 @@ impl HashedPassword {
     }
 }
 
-/// PBKDF2 with HMAC-SHA-256, for exactly one block of output.
-fn stretch(password: &str, salt: &[u8], rounds: u32) -> [u8; 32] {
+/// PBKDF2 with HMAC-SHA-256, for exactly one block of output. It makes a key out of a
+/// password, and takes the longer the more rounds there are.
+pub fn stretch(password: &str, salt: &[u8], rounds: u32) -> [u8; 32] {
     let keyed = Hmac::<Sha256>::new_from_slice(password.as_bytes())
         .expect("HMAC accepts a key of any length");
     let round = |parts: [&[u8]; 2]| -> [u8; 32] {
