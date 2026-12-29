@@ -12,11 +12,12 @@ use rw_policy::apps::TrustedDirs;
 use rw_proto::{
     HardwareAddress, InputEvent, KeyStep, MediaPacket, MonitorChoice, MonitorInfo, Part,
     PowerAction, Reply, RunCommand, RunningProgram, ScreenState, Shell, StudentStatus,
-    TerminalSize,
+    SystemReport, TerminalSize,
 };
 use rw_student::{
     AskAgain, CommandLine, Disk, InFront, InUse, Inventory, Machine, MachineRules, News, OpenPage,
     OpenProgram, Platform, ProcessCost, Scene, ShellSetting, SimulatedShell, made_up_parts,
+    made_up_report,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -240,7 +241,8 @@ impl Machine for PracticePc {
     }
 
     fn cards(&self) -> Vec<HardwareAddress> {
-        // The first bits say that no manufacturer has given this number away.
+        // The first bits say that no manufacturer has given this number away. The report
+        // tells the same one.
         vec![HardwareAddress([0x02, 0, 0, 0, 0, self.seat as u8 + 1])]
     }
 
@@ -261,6 +263,12 @@ impl Machine for PracticePc {
             parts.retain(|part| part.place.as_deref() != Some(STOLEN));
         }
         Inventory { parts, unread: Vec::new() }
+    }
+
+    fn report(&self) -> SystemReport {
+        let user = self.status().user;
+        let parts = self.equipment().parts;
+        made_up_report(self.seat as u32 + 1, &Self::name(self.seat), user.as_deref(), &parts)
     }
 }
 
