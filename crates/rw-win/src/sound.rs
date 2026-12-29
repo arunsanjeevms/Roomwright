@@ -12,11 +12,11 @@ use windows::{
         Foundation::ERROR_NOT_FOUND,
         Media::Audio::{
             Endpoints::IAudioEndpointVolume, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
-            eMultimedia, eRender,
+            PlaySoundW, SND_ALIAS, SND_ASYNC, eMultimedia, eRender,
         },
         System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree},
     },
-    core::PCWSTR,
+    core::{PCWSTR, w},
 };
 
 use crate::{Doing, WinError, dialogs::Com, wide};
@@ -42,6 +42,15 @@ impl From<WinError> for SoundError {
         } else {
             Self::Windows(error)
         }
+    }
+}
+
+/// Plays the sound that Windows has for something serious, without waiting for its end.
+pub fn alarm() {
+    // SAFETY: the name is a constant that ends in a zero.
+    let played = unsafe { PlaySoundW(w!("SystemHand"), None, SND_ALIAS | SND_ASYNC) };
+    if !played.as_bool() {
+        tracing::warn!("the alarm can't be heard");
     }
 }
 
