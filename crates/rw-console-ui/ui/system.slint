@@ -1,0 +1,234 @@
+// What PCs are and have: the computer, Windows, drives, the network, programs and accounts.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Fine, Glyph, PushButton, TextField, Segmented, Select, ProgressBar, Notice, Sheet
+} from "@rw/controls.slint";
+
+export struct SystemCell {
+    text: string,
+    note: string,
+    // How much of it is taken, from 0 to 1. Less than 0 where that says nothing.
+    used: float,
+    // Somebody should look at this.
+    warn: bool,
+}
+
+export struct SystemRow {
+    // A line that only starts something new has nothing else.
+    heading: string,
+    cells: [SystemCell],
+    // It has a second line or a bar.
+    tall: bool,
+    // Everything in it, for screen readers.
+    label: string,
+}
+
+component SystemLine inherits Rectangle {
+    in property <SystemRow> entry;
+    in property <[float]> widths;
+    in property <bool> odd;
+
+    height: root.entry.heading != "" ? 38px : root.entry.tall ? 50px : 34px;
+    background: root.odd ? transparent : Theme.board;
+    accessible-role: list-item;
+    accessible-label: root.entry.label;
+
+    if root.entry.heading != "": HorizontalLayout {
+        padding-left: 12px;
+        padding-bottom: 6px;
+        cross-axis-alignment: end;
+        Words { text: root.entry.heading; font-weight: 600; color: Theme.blue; overflow: elide; }
+    }
+
+    if root.entry.heading == "": HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 14px;
+
+        for cell[at] in root.entry.cells: VerticalLayout {
+            horizontal-stretch: root.widths[at];
+            preferred-width: 0px;
+            min-width: 0px;
+            alignment: center;
+            spacing: 3px;
+
+            HorizontalLayout {
+                spacing: 5px;
+                if cell.warn: VerticalLayout {
+                    alignment: center;
+                    Glyph { source: Icons.warning; size: 14px; colorize: Theme.orange; }
+                }
+                Words {
+                    horizontal-stretch: 1;
+                    text: cell.text;
+                    overflow: elide;
+                    font-weight: at == 0 || cell.warn ? 600 : 400;
+                    color: Theme.ink;
+                }
+            }
+
+            if cell.used >= 0: HorizontalLayout {
+                ProgressBar {
+                    max-width: 240px;
+                    value: cell.used;
+                    marker: cell.warn ? Theme.orange : Theme.blue;
+                    label: cell.text;
+                }
+                Rectangle { horizontal-stretch: 0.01; }
+            }
+
+            if cell.note != "": Fine { text: cell.note; overflow: elide; }
+        }
+    }
+}
+
+export component SystemSheet inherits Sheet {
+    in property <[SystemRow]> rows;
+    // Above the columns. Empty where every line says what it is about.
+    in property <[string]> titles;
+    // How the columns share the room.
+    in property <[float]> widths;
+    // Whom the report is about: everyone first, and then each PC.
+    in property <[string]> pcs;
+    in-out property <int> pc;
+    // 0 is an overview, 1 are programs, 2 the network and 3 accounts.
+    in-out property <int> page;
+    in-out property <string> search;
+    in property <string> words;
+    // Answers are still on their way.
+    in property <bool> waiting;
+    in property <bool> has-answers;
+    // Why there is nothing to see.
+    in property <string> empty;
+    in property <string> problem;
+    callback refresh;
+    callback ask-again;
+    callback save;
+    title: @tr("PC report");
+    sheet-width: 980px;
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 10px;
+        cross-axis-alignment: center;
+
+        if root.pcs.length > 1: Select {
+            width: 210px;
+            label: @tr("Whose report");
+            options: root.pcs;
+            current <=> root.pc;
+            chosen => { root.refresh(); }
+        }
+
+        Segmented {
+            label: @tr("What to show");
+            options: [@tr("Overview"), @tr("Programs"), @tr("Network"), @tr("Accounts")];
+            current <=> root.page;
+            chosen => { root.refresh(); }
+        }
+
+        find := TextField {
+            horizontal-stretch: 1;
+            icon: Icons.search;
+            label: @tr("Find something in the report");
+            placeholder: root.page == 1 ? @tr("A program or a publisher") : @tr("Find…");
+            text <=> root.search;
+            edited => { root.refresh(); }
+        }
+    }
+
+    Words {
+        vertical-stretch: 0;
+        text: root.words;
+        font-weight: 600;
+        wrap: word-wrap;
+        accessible-role: AccessibleRole.text;
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        preferred-height: 412px;
+        min-height: 140px;
+        border-width: 1px;
+        border-color: Theme.frame;
+        border-radius: Theme.corner;
+        clip: true;
+
+        if root.rows.length == 0: VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            padding: 20px;
+            HorizontalLayout {
+                alignment: center;
+                Glyph { source: root.search != "" ? Icons.search : Icons.desktop; size: 26px; colorize: Theme.edge; }
+            }
+            Fine {
+                horizontal-alignment: center;
+                text: root.search != "" && root.empty == "" ? @tr("Nothing matches.") : root.empty;
+                font-size: Theme.body;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            padding: 1px;
+
+            if root.titles.length > 0 && root.rows.length > 0: Rectangle {
+                height: 30px;
+                background: Theme.panel;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    // The list leaves room for its scroll bar here too.
+                    padding-right: 12px;
+                    spacing: 14px;
+                    cross-axis-alignment: center;
+                    for text[at] in root.titles: Fine {
+                        horizontal-stretch: root.widths[at];
+                        preferred-width: 0px;
+                        min-width: 0px;
+                        text: text;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.frame; }
+            }
+
+            ListView {
+                vertical-stretch: 1;
+                for entry[index] in root.rows: SystemLine {
+                    entry: entry;
+                    widths: root.widths;
+                    odd: mod(index, 2) == 1;
+                }
+            }
+        }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        PushButton {
+            text: @tr("Save as a workbook…");
+            icon: Icons.report;
+            enabled: root.has-answers;
+            clicked => { root.save(); }
+        }
+        PushButton { text: @tr("Ask again"); enabled: !root.waiting; clicked => { find.focus(); root.ask-again(); } }
+        Fine {
+            horizontal-stretch: 1;
+            text: @tr("Each student is told that you looked this up.");
+            overflow: elide;
+        }
+        PushButton { text: @tr("Close"); clicked => { root.closed(); } }
+    }
+
+    init => { find.focus(); }
+}
