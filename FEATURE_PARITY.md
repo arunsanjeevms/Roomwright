@@ -128,7 +128,7 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | MAN-01 | Find PCs on the network; add by hand | 1, 2 | Tested | [interface tests](apps/console/tests/interface.rs) |
 | MAN-02 | Connect either way round, across subnets and VPN | 1 | Tested | [lesson tests](crates/rw-console/tests/lesson.rs) |
 | MAN-03 | Encrypted, mutually authenticated links | 1 | Tested | Differs: a key for each device instead of a shared password. `cargo xtask e2e --students 30` |
-| MAN-04 | Nested groups; roster import and export | 2, 7 | Built | Nested groups work. The roster comes later |
+| MAN-04 | Nested groups; roster import and export | 2, 7 | Next | Lists are CSV files, as Excel saves them, with a column for the PC and one for the name or the group. The teacher sees what would change first. [roster tests](apps/console/src/roster.rs), [interface tests](apps/console/tests/interface/names.rs) |
 | MAN-05 | Several teachers per PC | 7 | Planned | One holds control at a time |
 | MAN-06 | Roles: Viewer, Teacher, Admin | 1, 7 | Tested | The student PC checks them. [lesson tests](crates/rw-console/tests/lesson.rs) |
 | MAN-07 | Console password and a profile per teacher | 7 | Planned | |
