@@ -1,5 +1,6 @@
 // Opens from the tray icon: who can see this PC, which rules apply, how much time is
-// left, what this PC notes, what was done here, and the hand-up button.
+// left, what this PC notes, what was done here, that its parts are watched, and the
+// hand-up button.
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "@rw/theme.slint";
@@ -216,6 +217,22 @@ export component PanelWindow inherits Window {
                             accessible-label: @tr("{}, {}", row.time, row.text);
                             Fine { text: row.time; width: 36px; vertical-alignment: top; font-size: Theme.body; }
                             Words { horizontal-stretch: 1; text: row.text; wrap: word-wrap; vertical-alignment: top; }
+                        }
+                    }
+
+                    // Nobody should learn of it only when something has gone.
+                    HorizontalLayout {
+                        padding-top: 8px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: start;
+                            Glyph { source: Icons.memory; colorize: Theme.soft; }
+                        }
+                        Fine {
+                            horizontal-stretch: 1;
+                            wrap: word-wrap;
+                            text: @tr("This PC knows its parts. If memory, a drive or a device goes missing, your teachers are told what, when, and who was signed in.");
+                            accessible-role: AccessibleRole.text;
                         }
                     }
                 }
