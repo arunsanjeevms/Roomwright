@@ -244,6 +244,7 @@ pub(crate) struct Shared {
     pub(crate) recordings: Recordings,
     pub(crate) usage: UsageDesk,
     dialling: Mutex<HashMap<PublicKey, AbortHandle>>,
+    waking: Mutex<HashMap<PublicKey, AbortHandle>>,
     listening: Mutex<Option<(SocketAddr, AbortHandle)>>,
     /// Set before the lists above are emptied, and checked while they are locked.
     /// Nothing can then slip in and keep a closed console running.
@@ -577,6 +578,7 @@ impl Shared {
             }
             sessions.insert(key, session.clone())
         };
+        self.stop_waking(&key);
         if let Some(older) = older {
             older.close();
         }
@@ -593,6 +595,33 @@ impl Shared {
         if reachable && !dialling.get(&key).is_some_and(|task| !task.is_finished()) {
             let task = tokio::spawn(dial_forever(Arc::clone(self), key));
             dialling.insert(key, task.abort_handle());
+        }
+    }
+
+    /// Goes on waking a PC for a minute, unless it is back sooner.
+    fn wake_again(self: &Arc<Self>, key: PublicKey, nearby: Vec<IpAddr>) {
+        let shared = Arc::downgrade(self);
+        let mut waking = lock(&self.waking);
+        if self.is_closing() || self.sessions().contains_key(&key) {
+            return;
+        }
+        let task = self.runtime.spawn(async move {
+            for pause in wake::AGAIN {
+                tokio::time::sleep(pause).await;
+                let Some(shared) = shared.upgrade() else { return };
+                let Some(pc) = shared.settings().pc(&key).cloned() else { return };
+                let _ = wake::wake(&pc.cards, pc.address.as_deref(), &nearby).await;
+            }
+        });
+        if let Some(before) = waking.insert(key, task.abort_handle()) {
+            before.abort();
+        }
+    }
+
+    /// Whoever switches the PC off again must not see it come back by itself.
+    fn stop_waking(&self, key: &PublicKey) {
+        if let Some(task) = lock(&self.waking).remove(key) {
+            task.abort();
         }
     }
 
@@ -652,6 +681,7 @@ impl Console {
             recordings,
             usage,
             dialling: Mutex::default(),
+            waking: Mutex::default(),
             listening: Mutex::default(),
             closing: AtomicBool::new(false),
             runtime: Handle::current(),
@@ -708,8 +738,10 @@ impl Drop for Console {
         }
         self.shared.moves.close();
         self.shared.recordings.close();
-        for (_, task) in lock(&self.shared.dialling).drain() {
-            task.abort();
+        for list in [&self.shared.dialling, &self.shared.waking] {
+            for (_, task) in lock(list).drain() {
+                task.abort();
+            }
         }
         for (_, session) in self.shared.sessions().drain() {
             session.close();
@@ -842,6 +874,7 @@ impl ConsoleHandle {
         if let Some(task) = lock(&self.shared.dialling).remove(pc) {
             task.abort();
         }
+        self.shared.stop_waking(pc);
         if let Some(session) = self.shared.sessions().remove(pc) {
             session.close();
         }
@@ -940,6 +973,7 @@ impl ConsoleHandle {
                 };
                 if result.is_ok() {
                     shared.call_often_again(key);
+                    shared.wake_again(key, nearby);
                 }
                 let outcome = result.clone().map_or_else(Outcome::Refused, |()| Outcome::Done);
                 let record = ActionRecord {

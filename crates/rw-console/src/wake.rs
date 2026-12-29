@@ -22,6 +22,16 @@ const PORT: u16 = 9;
 const ROUNDS: usize = 3;
 const PAUSE: Duration = Duration::from_millis(60);
 const NAME_LIMIT: Duration = Duration::from_secs(2);
+/// A PC that is still shutting down hears nothing, and some take a while. So it is
+/// called again after each of these pauses until it is back.
+pub(crate) const AGAIN: [Duration; 6] = [
+    Duration::from_secs(2),
+    Duration::from_secs(3),
+    Duration::from_secs(5),
+    Duration::from_secs(10),
+    Duration::from_secs(20),
+    Duration::from_secs(20),
+];
 
 fn packet(card: &HardwareAddress) -> [u8; 102] {
     let mut packet = [0xff; 102];
