@@ -23,6 +23,9 @@ import {
     CollectSheet, DropZone, FoundRow, HandOutSheet, HandOutView, ItemRow, MovingChip, SearchView,
     StillGoingSheet, TransferRow, TransferSheet, TransferView
 } from "files.slint";
+import {
+    EditRulesSheet, MoreTimeSheet, RulesChip, RulesForm, RulesRow, RulesSheet, TimeRow
+} from "rules.slint";
 
 export component MainWindow inherits Window {
     // The room
@@ -57,6 +60,9 @@ export component MainWindow inherits Window {
     in property <bool> practice;
     // The chosen PC lets this console type commands.
     in property <bool> can-command;
+    // The rules of everyone shown, such as "Exam until 10:45". Empty if there are none.
+    in property <string> rules-chip;
+    in property <bool> rules-chip-paused;
 
     // What the teacher is doing
     in-out property <bool> grid;
@@ -121,6 +127,22 @@ export component MainWindow inherits Window {
     in property <[TransferRow]> transfer-pcs;
     in property <int> transfer-speed;
     in property <string> still-going;
+    in property <string> rules-audience;
+    in property <string> rules-now;
+    in property <[RulesRow]> rule-sets;
+    in-out property <int> rule-set;
+    in property <[string]> rules-lasting;
+    in-out property <int> rules-last;
+    in-out property <RulesForm> rules-form;
+    in-out property <int> rules-tab;
+    in property <[TimeRow]> rules-times;
+    in property <string> rules-zone;
+    in property <[string]> rules-open-now;
+    in property <bool> rules-new;
+    in property <bool> rules-password;
+    in property <string> rules-users;
+    in property <string> rules-note;
+    in property <string> time-left;
 
     // A short confirmation along the bottom, such as "Saved 4 pictures".
     in property <string> toast;
@@ -200,6 +222,21 @@ export component MainWindow inherits Window {
     callback speed-chosen(index: int);
     callback show-collected;
     callback quit-anyway;
+    callback use-rules;
+    callback end-rules;
+    callback pause-rules(on: bool);
+    callback change-rules(index: int);
+    callback new-rules;
+    callback look-for-open;
+    callback add-open-program(index: int);
+    callback import-list(websites: bool);
+    callback export-list(websites: bool);
+    callback add-time;
+    callback take-time-out(index: int);
+    callback save-rules(password: string, forget: bool);
+    callback delete-rules;
+    callback leave-rules;
+    callback give-time(minutes: int);
     callback look;
     callback take-control;
     callback command-line;
@@ -234,6 +271,7 @@ export component MainWindow inherits Window {
     property <bool> reachable: root.free && root.selection.online > 0;
     property <bool> one-chosen: root.free && root.selection.count == 1;
     property <bool> anyone: root.free && root.audience.count > 0;
+    property <bool> have-rules: root.free && root.audience.rules != "";
 
     public function open(kind: SheetKind) {
         root.sheet-opening(kind);
@@ -301,6 +339,11 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Take hands down"); enabled: root.free && root.audience.hands > 0; shortcut: @keys(Control + H); activated => { root.lower-hands(); } }
             MenuSeparator { }
             MenuItem { title: root.share.on ? @tr("Stop showing the screen") : @tr("Show my screen…"); enabled: root.free && (root.share.on || root.anyone); shortcut: @keys(Control + D); activated => { root.show-or-stop(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Rules…"); enabled: root.free && root.audience.pcs > 0; shortcut: @keys(Control + R); activated => { root.open(SheetKind.rules); } }
+            MenuItem { title: @tr("Pause the rules"); checkable: true; checked: root.audience.rules-paused; enabled: root.have-rules; activated => { root.pause-rules(!root.audience.rules-paused); } }
+            MenuItem { title: @tr("End the rules"); enabled: root.have-rules; activated => { root.end-rules(); } }
+            MenuItem { title: @tr("Give more time…"); enabled: root.free && root.audience.limited > 0; activated => { root.open(SheetKind.more-time); } }
             MenuSeparator { }
             MenuItem { title: @tr("Press keys…"); enabled: root.anyone; shortcut: @keys(Control + K); activated => { root.open(SheetKind.keys); } }
         }
@@ -524,6 +567,13 @@ export component MainWindow inherits Window {
                             MenuItem { title: @tr("Hand out files…"); activated => { root.open(SheetKind.hand-out); } }
                             MenuItem { title: @tr("Collect files…"); activated => { root.open(SheetKind.collect); } }
                         }
+                        Menu {
+                            title: @tr("Rules");
+                            MenuItem { title: @tr("Choose rules…"); activated => { root.open(SheetKind.rules); } }
+                            MenuItem { title: root.audience.rules-paused ? @tr("Resume the rules") : @tr("Pause the rules"); enabled: root.audience.rules != ""; activated => { root.pause-rules(!root.audience.rules-paused); } }
+                            MenuItem { title: @tr("End the rules"); enabled: root.audience.rules != ""; activated => { root.end-rules(); } }
+                            MenuItem { title: @tr("Give more time…"); enabled: root.audience.limited > 0; activated => { root.open(SheetKind.more-time); } }
+                        }
                         MenuItem { title: @tr("Shut down, restart or sign out…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.power); } }
                         if root.selection.asleep > 0: MenuItem { title: root.selection.asleep == 1 ? @tr("Wake this PC") : @tr("Wake {} PCs", root.selection.asleep); activated => { root.wake(); } }
                         MenuSeparator { }
@@ -610,6 +660,9 @@ export component MainWindow inherits Window {
                 open-transfer(id) => { root.open-transfer(id); }
                 sound => { root.open(SheetKind.sound); }
                 power => { root.open(SheetKind.power); }
+                rules => { root.open(SheetKind.rules); }
+                pause-rules(on) => { root.pause-rules(on); }
+                more-time => { root.open(SheetKind.more-time); }
                 // The button goes away, and mustn't take the keyboard with it.
                 wake => { root.wake(); board.focus(); }
                 share-theirs => { root.open(SheetKind.share-theirs); }
@@ -658,6 +711,12 @@ export component MainWindow inherits Window {
                 }
 
                 Rectangle { horizontal-stretch: 1; }
+
+                if root.rules-chip != "": RulesChip {
+                    text: root.rules-chip;
+                    paused: root.rules-chip-paused;
+                    clicked => { if (root.free) { root.open(SheetKind.rules); } }
+                }
 
                 if root.moving.id != "": MovingChip {
                     transfer: root.moving;
@@ -890,6 +949,49 @@ export component MainWindow inherits Window {
     if root.sheet == SheetKind.still-going: StillGoingSheet {
         what: root.still-going;
         leave => { root.quit-anyway(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.rules: RulesSheet {
+        audience: root.rules-audience;
+        now: root.rules-now;
+        sets: root.rule-sets;
+        current <=> root.rule-set;
+        lasting: root.rules-lasting;
+        lasts <=> root.rules-last;
+        use => { root.use-rules(); root.close-sheet(); }
+        end => { root.end-rules(); root.close-sheet(); }
+        change(index) => { root.change-rules(index); }
+        new => { root.new-rules(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.edit-rules: EditRulesSheet {
+        form <=> root.rules-form;
+        tab <=> root.rules-tab;
+        times: root.rules-times;
+        zone: root.rules-zone;
+        open-now: root.rules-open-now;
+        is-new: root.rules-new;
+        has-password: root.rules-password;
+        users: root.rules-users;
+        note: root.rules-note;
+        problem: root.problem;
+        look-for-open => { root.look-for-open(); }
+        add-open(index) => { root.add-open-program(index); }
+        import(websites) => { root.import-list(websites); }
+        export(websites) => { root.export-list(websites); }
+        add-time => { root.add-time(); }
+        take-time-out(index) => { root.take-time-out(index); }
+        save(password, forget) => { root.save-rules(password, forget); }
+        delete => { root.delete-rules(); }
+        closed => { root.leave-rules(); }
+    }
+
+    if root.sheet == SheetKind.more-time: MoreTimeSheet {
+        audience: root.rules-audience;
+        left: root.time-left;
+        give(minutes) => { root.give-time(minutes); root.close-sheet(); }
         closed => { root.close-sheet(); }
     }
 
