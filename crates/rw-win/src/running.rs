@@ -436,7 +436,10 @@ fn until_zero(text: &[u16]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::process::{Child, Command};
+    use std::{
+        process::{Child, Command},
+        sync::atomic::{AtomicU32, Ordering},
+    };
 
     use windows::{
         Win32::{
@@ -466,8 +469,11 @@ mod tests {
 
     impl Player {
         fn start(role: &str) -> Self {
+            // Each has a name of its own, because programs are counted by their names.
+            static NEXT: AtomicU32 = AtomicU32::new(1);
+            let number = NEXT.fetch_add(1, Ordering::Relaxed);
             let folder = tempfile::tempdir().unwrap();
-            let file = format!("RW-test-{role}-{}.exe", std::process::id());
+            let file = format!("RW-test-{role}-{}-{number}.exe", std::process::id());
             let program = folder.path().join(&file);
             std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
             let process = Command::new(program)
