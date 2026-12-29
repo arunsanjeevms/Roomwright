@@ -6,7 +6,10 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -103,6 +106,10 @@ pub struct Teacher {
     pub last_close_up: LastPicture,
     /// What happened to the teacher's own screen.
     pub screen: Seen,
+    /// How often a password for recordings was kept.
+    pub kept_keys: Rc<Cell<u32>>,
+    /// How many bytes are free where recordings go.
+    pub free_space: Arc<AtomicU64>,
 }
 
 pub type LastPicture = Arc<Mutex<Option<(PublicKey, u64, MediaPacket)>>>;
@@ -130,7 +137,13 @@ impl Teacher {
         let stage = Stage::set_up().unwrap();
         let mailbox = Mailbox::new(|| ());
         let pictures = Pictures::start(mailbox.signals()).unwrap();
-        let config = ConsoleConfig { folder: folder.path().into(), listen: None };
+        let free_space = Arc::new(AtomicU64::new(u64::MAX));
+        let free = Arc::clone(&free_space);
+        let config = ConsoleConfig {
+            zone: TimeZone::UTC,
+            room: Arc::new(move |_| Some(free.load(Ordering::Relaxed))),
+            ..ConsoleConfig::new(folder.path().into())
+        };
         let last_close_up = LastPicture::default();
         let media: MediaHandler = Arc::new({
             let (last, show) = (Arc::clone(&last_close_up), pictures.handler());
@@ -155,6 +168,7 @@ impl Teacher {
         let clipboard = Rc::<RefCell<String>>::default();
         let raised = Rc::<Cell<u32>>::default();
         let screen = Seen::default();
+        let kept_keys = Rc::<Cell<u32>>::default();
         let around = Surroundings {
             place_window: Box::new(|_, _, _| ()),
             raise: Box::new({
@@ -198,6 +212,13 @@ impl Teacher {
                 move || Ok(clipboard.borrow().clone())
             }),
             screen: Box::new(MadeUpScreen { seen: screen.clone(), strip_on: RefCell::default() }),
+            keep_key: Box::new({
+                let kept = Rc::clone(&kept_keys);
+                move |_| {
+                    kept.set(kept.get() + 1);
+                    Ok(())
+                }
+            }),
             plays_video: Box::new(|| true),
             open_practice: (!practice).then(|| -> OpenPractice {
                 let opened = Rc::clone(&practice_opened);
@@ -228,6 +249,8 @@ impl Teacher {
             media,
             last_close_up,
             screen,
+            kept_keys,
+            free_space,
         }
     }
 
