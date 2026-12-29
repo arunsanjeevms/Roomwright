@@ -30,8 +30,10 @@ rw-student.workspace = true
 rw-terminal.workspace = true
 rw-ui.workspace = true
 rw-win.workspace = true
+serde.workspace = true
 slint = { workspace = true, features = ["unstable-winit-030"] }
 tempfile.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
