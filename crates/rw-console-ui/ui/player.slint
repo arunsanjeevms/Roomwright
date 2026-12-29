@@ -1,0 +1,276 @@
+// Watching a recording.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Fine, Heading, Glyph, Rule, IconButton, PushButton, Tone, TextField, ToggleSwitch, Select,
+    SliderBar, Toast, Notice
+} from "@rw/controls.slint";
+import { ScreenView } from "@rw/screen.slint";
+
+export enum PlayerState {
+    // It is being opened.
+    opening,
+    ready,
+    // It needs its password first.
+    locked,
+    // It can't be shown.
+    failed,
+}
+
+// Where something changed on the screen, from the beginning to the end.
+component Activity {
+    in property <[float]> marks;
+    height: 14px;
+    accessible-role: none;
+    property <length> each: self.width / max(1, root.marks.length);
+
+    for mark[index] in root.marks: Rectangle {
+        x: index * root.each;
+        y: parent.height - self.height;
+        width: max(1px, root.each - 1px);
+        height: mark <= 0 ? 0px : 3px + 11px * mark;
+        border-radius: 1px;
+        background: Theme.edge;
+    }
+}
+
+export component PlayerWindow inherits Window {
+    in property <PlayerState> state;
+    in property <string> heading;
+    in property <string> note;
+    in property <image> picture;
+    // Why it can't be shown, or that the password was wrong.
+    in property <string> problem;
+    // Both in seconds.
+    in-out property <float> position;
+    in property <float> length;
+    in property <string> clock;
+    in property <string> passed;
+    in property <[float]> activity;
+    in-out property <bool> playing;
+    in property <[string]> speeds;
+    in-out property <int> speed;
+    in-out property <bool> skip-still: true;
+    in property <bool> unlocking;
+    in property <string> toast;
+    callback toggle;
+    // The place has been changed by hand.
+    callback moved;
+    // So many seconds forward, or back.
+    callback jump(seconds: float);
+    // To the next picture, or the one before.
+    callback step(forward: bool);
+    callback how-changed;
+    callback save-picture;
+    callback save-copy;
+    callback unlock(password: string);
+
+    title: root.heading == "" ? @tr("Recording – Roomwright") : @tr("{} – Recording – Roomwright", root.heading);
+    icon: Icons.mark;
+    preferred-width: 1040px;
+    preferred-height: 760px;
+    min-width: 640px;
+    min-height: 420px;
+    background: Theme.sunken;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+
+    property <bool> actual-size;
+    property <bool> ready: root.state == PlayerState.ready;
+
+    public function focus-player() {
+        keys.focus();
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (!root.ready) { return reject; }
+            if (event.text == " ") { root.toggle(); return accept; }
+            if (event.text == Key.LeftArrow) { root.jump(-10); return accept; }
+            if (event.text == Key.RightArrow) { root.jump(10); return accept; }
+            if (event.text == ",") { root.step(false); return accept; }
+            if (event.text == ".") { root.step(true); return accept; }
+            if (event.text == Key.Home) { root.position = 0; root.moved(); return accept; }
+            if (event.text == Key.End) { root.position = root.length; root.moved(); return accept; }
+            return reject;
+        }
+
+        VerticalLayout {
+            Rectangle {
+                height: 52px;
+                background: Theme.panel;
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 14px;
+                    spacing: 6px;
+                    cross-axis-alignment: center;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Heading { text: root.heading; font-size: 15px; overflow: elide; }
+                        Fine { text: root.note; overflow: elide; }
+                    }
+
+                    IconButton {
+                        icon: Icons.fit;
+                        label: root.actual-size ? @tr("Fit into the window") : @tr("Actual size");
+                        checked: root.actual-size;
+                        enabled: root.ready;
+                        clicked => { root.actual-size = !root.actual-size; }
+                    }
+                    IconButton { icon: Icons.snapshot; label: @tr("Save this picture"); enabled: root.ready; clicked => { root.save-picture(); } }
+                    PushButton { text: @tr("Save as MP4…"); enabled: root.ready; clicked => { root.save-copy(); } }
+                }
+            }
+
+            Rule { }
+
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+
+                if root.ready: ScreenView {
+                    width: 100%;
+                    height: 100%;
+                    picture: root.picture;
+                    label: @tr("The recorded screen");
+                    actual-size: root.actual-size;
+                }
+
+                if root.ready && !root.actual-size: TouchArea { clicked => { keys.focus(); root.toggle(); } }
+
+                if root.state == PlayerState.opening: Heading { text: @tr("Opening…"); color: Theme.soft; horizontal-alignment: center; }
+
+                if root.state == PlayerState.failed: VerticalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    padding: 40px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Glyph { source: Icons.warning; size: 40px; colorize: Theme.orange; }
+                    }
+                    Heading { horizontal-alignment: center; text: @tr("This recording can't be shown"); }
+                    Words { horizontal-alignment: center; text: root.problem; wrap: word-wrap; }
+                }
+
+                if root.state == PlayerState.locked: VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        alignment: center;
+                        VerticalLayout {
+                            width: 380px;
+                            spacing: 12px;
+                            HorizontalLayout {
+                                alignment: center;
+                                Glyph { source: Icons.protected; size: 40px; colorize: Theme.blue; }
+                            }
+                            Heading { horizontal-alignment: center; text: @tr("This recording is encrypted"); }
+                            Words {
+                                horizontal-alignment: center;
+                                text: @tr("Type the password that it was made with.");
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                secret := TextField {
+                                    horizontal-stretch: 1;
+                                    label: @tr("Password of this recording");
+                                    secret: true;
+                                    enabled: !root.unlocking;
+                                    accepted(text) => { root.unlock(text); }
+                                }
+                                PushButton {
+                                    text: @tr("Open");
+                                    tone: Tone.primary;
+                                    enabled: !root.unlocking && secret.text != "";
+                                    clicked => { root.unlock(secret.text); }
+                                }
+                            }
+                            if root.problem != "": Notice { text: root.problem; }
+                        }
+                    }
+                    init => { secret.focus(); }
+                }
+
+                if root.toast != "": Toast {
+                    y: parent.height - self.height - 16px;
+                    width: min(parent.width - 80px, self.preferred-width);
+                    text: root.toast;
+                }
+            }
+
+            Rule { }
+
+            Rectangle {
+                height: 104px;
+                background: Theme.panel;
+
+                VerticalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-top: 8px;
+                    padding-bottom: 10px;
+
+                    HorizontalLayout {
+                        // Where the middle of the slider's knob can be.
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        Activity { marks: root.activity; }
+                    }
+
+                    SliderBar {
+                        label: @tr("Place in the recording, in seconds");
+                        enabled: root.ready;
+                        minimum: 0;
+                        maximum: max(0.001, root.length);
+                        step: 0.1;
+                        leap: 10;
+                        value <=> root.position;
+                        changed => { root.moved(); }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        cross-axis-alignment: center;
+
+                        IconButton { icon: Icons.chevron-left; label: @tr("Previous picture (,)"); enabled: root.ready; clicked => { root.step(false); } }
+                        PushButton {
+                            icon: root.playing ? Icons.pause : Icons.play;
+                            text: root.playing ? @tr("Pause") : @tr("Play");
+                            tone: Tone.primary;
+                            enabled: root.ready;
+                            clicked => { root.toggle(); }
+                        }
+                        IconButton { icon: Icons.chevron-right; label: @tr("Next picture (.)"); enabled: root.ready; clicked => { root.step(true); } }
+
+                        Rectangle { width: 8px; }
+                        Words { text: root.clock; font-weight: 600; font-size: Theme.lead; }
+                        Fine { text: root.passed; font-size: 13px; }
+
+                        Rectangle { horizontal-stretch: 1; }
+
+                        ToggleSwitch {
+                            label: @tr("Skip times when nothing changes");
+                            enabled: root.ready;
+                            checked <=> root.skip-still;
+                            toggled => { root.how-changed(); }
+                        }
+                        Words { text: @tr("Skip still times"); accessible-role: none; }
+                        Rectangle { width: 8px; }
+                        Select {
+                            width: 104px;
+                            label: @tr("Speed");
+                            enabled: root.ready;
+                            options: root.speeds;
+                            current <=> root.speed;
+                            chosen => { root.how-changed(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
