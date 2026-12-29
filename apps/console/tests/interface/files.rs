@@ -54,7 +54,7 @@ impl Teacher {
         items.iter().map(|item| (item.name.into(), item.note.into())).collect()
     }
 
-    fn problem(&self) -> String {
+    pub fn problem(&self) -> String {
         self.app.window().get_problem().into()
     }
 
@@ -90,7 +90,7 @@ impl Teacher {
         });
     }
 
-    fn logged(&self) -> Vec<String> {
+    pub fn logged(&self) -> Vec<String> {
         let window = self.app.window();
         window.invoke_open(SheetKind::ActionLog);
         window.get_action_log().iter().map(|row| row.action.into()).collect()
@@ -231,8 +231,9 @@ fn places_that_cant_be_are_explained() {
 fn files_can_be_stopped_and_sent_after_all() {
     let (teacher, students) = Teacher::with_class(2);
     let window = teacher.app.window();
-    let film = teacher.own_file("Film.mp4", 3 << 20);
-    teacher.handle().set_speed_limit(Some(100 << 10));
+    // Slow enough to be on its way all the time, and then quick, also on a busy PC.
+    let film = teacher.own_file("Film.mp4", 1 << 20);
+    teacher.handle().set_speed_limit(Some(20 << 10));
     teacher.will_pick(&[&film]);
     teacher.click("Hand out…");
     teacher.click("Add files…");
