@@ -1,0 +1,101 @@
+// Names and groups from a list: what it would change, before it does.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Words, Fine, PushButton, Tone, Sheet, Notice } from "@rw/controls.slint";
+
+export struct NameRow {
+    pc: string,
+    name: string,
+    // What it was called. Empty if that stays.
+    old-name: string,
+    group: string,
+    old-group: string,
+}
+
+component NameCell inherits VerticalLayout {
+    in property <string> new;
+    in property <string> old;
+    alignment: center;
+
+    Words {
+        text: root.new;
+        overflow: elide;
+        color: root.old != "" ? Theme.ink : Theme.soft;
+        font-weight: root.old != "" ? 600 : 400;
+    }
+
+    if root.old != "": Fine { text: @tr("was {}", root.old); overflow: elide; }
+}
+
+export component NamesSheet inherits Sheet {
+    in property <string> file;
+    in property <[NameRow]> rows;
+    in property <string> words;
+    in property <string> left-out;
+    in property <string> problem;
+    callback another;
+    callback use;
+    title: @tr("Names from a list");
+    sheet-width: 640px;
+
+    VerticalLayout {
+        spacing: 2px;
+        Words { text: root.words != "" ? root.words : root.file; font-weight: 600; wrap: word-wrap; }
+        if root.words != "": Fine { text: root.file; overflow: elide; }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+
+    if root.rows.length > 0: Rectangle {
+        height: min(root.rows.length, 7) * 46px + 34px;
+        border-width: 1px;
+        border-color: Theme.frame;
+        border-radius: Theme.corner;
+        clip: true;
+
+        VerticalLayout {
+            padding: 1px;
+
+            HorizontalLayout {
+                height: 32px;
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 14px;
+                Fine { width: 130px; text: @tr("PC"); vertical-alignment: center; font-weight: 600; }
+                Fine { horizontal-stretch: 1; preferred-width: 0px; text: @tr("Name"); vertical-alignment: center; font-weight: 600; }
+                Fine { horizontal-stretch: 1; preferred-width: 0px; text: @tr("Group"); vertical-alignment: center; font-weight: 600; }
+            }
+
+            ListView {
+                for row[index] in root.rows: Rectangle {
+                    height: 46px;
+                    background: mod(index, 2) == 0 ? Theme.board : transparent;
+                    accessible-role: list-item;
+                    accessible-label: row.pc + ", " + row.name + (row.old-name != "" ? @tr(", was {}", row.old-name) : "") + (row.group != "" ? ", " + row.group : "") + (row.old-group != "" ? @tr(", was {}", row.old-group) : "");
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 14px;
+                        Words { width: 130px; text: row.pc; overflow: elide; vertical-alignment: center; }
+                        NameCell { horizontal-stretch: 1; preferred-width: 0px; new: row.name; old: row.old-name; }
+                        NameCell { horizontal-stretch: 1; preferred-width: 0px; new: row.group; old: row.old-group; }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.left-out != "": Notice { text: root.left-out; }
+
+    HorizontalLayout {
+        spacing: 8px;
+        PushButton { text: @tr("Another list…"); clicked => { root.another(); } }
+        Rectangle { horizontal-stretch: 1; }
+        keep := PushButton { text: root.rows.length > 0 ? @tr("Cancel") : @tr("Close"); clicked => { root.closed(); } }
+        if root.rows.length > 0: PushButton { text: @tr("Use this list"); tone: Tone.primary; clicked => { root.use(); } }
+    }
+
+    init => { keep.focus(); }
+}

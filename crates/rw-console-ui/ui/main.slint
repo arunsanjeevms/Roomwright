@@ -25,6 +25,7 @@ import {
 } from "files.slint";
 import { EditRulesSheet, MoreTimeSheet, RulesChip, RulesForm, RulesRow, RulesSheet } from "rules.slint";
 import { TimeRow } from "times.slint";
+import { NameRow, NamesSheet } from "names.slint";
 import { RecordChip, RecordForm, RecordingRow, RecordingsSheet, RecordSettingsSheet } from "recording.slint";
 
 export component MainWindow inherits Window {
@@ -160,6 +161,10 @@ export component MainWindow inherits Window {
     in property <[TimeRow]> record-times;
     in property <string> record-folder;
     in property <bool> record-password;
+    in property <[NameRow]> names;
+    in property <string> names-file;
+    in property <string> names-words;
+    in property <string> names-left-out;
 
     // A short confirmation along the bottom, such as "Saved 4 pictures".
     in property <string> toast;
@@ -275,6 +280,9 @@ export component MainWindow inherits Window {
     callback refresh;
     callback pause-changed(paused: bool);
     callback sheet-opening(kind: SheetKind);
+    callback ask-for-names;
+    callback use-names;
+    callback save-names;
     callback rename(name: string);
     callback regroup(group: string);
     callback remove;
@@ -417,6 +425,9 @@ export component MainWindow inherits Window {
             MenuSeparator { }
             MenuItem { title: @tr("Rename…"); enabled: root.one-chosen; shortcut: @keys(F2); activated => { root.open(SheetKind.rename); } }
             MenuItem { title: @tr("Move to a group…"); enabled: root.chosen; shortcut: @keys(Control + G); activated => { root.open(SheetKind.regroup); } }
+            MenuItem { title: @tr("Names from a list…"); enabled: root.free && root.known-pcs > 0; activated => { root.ask-for-names(); } }
+            MenuItem { title: @tr("Save the names as a list…"); enabled: root.free && root.known-pcs > 0; activated => { root.save-names(); } }
+            MenuSeparator { }
             MenuItem { title: @tr("Remove…"); enabled: root.chosen; activated => { root.open(SheetKind.remove); } }
             MenuSeparator { }
             MenuItem { title: @tr("Arrange desks"); checkable: true; checked: root.arranging; enabled: root.free && !root.grid; activated => { root.arranging = !root.arranging; } }
@@ -825,6 +836,17 @@ export component MainWindow inherits Window {
         groups: root.groups;
         count: root.selection.count;
         save(group) => { root.regroup(group); root.close-sheet(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.names: NamesSheet {
+        file: root.names-file;
+        rows: root.names;
+        words: root.names-words;
+        left-out: root.names-left-out;
+        problem: root.problem;
+        another => { root.ask-for-names(); }
+        use => { root.use-names(); root.close-sheet(); }
         closed => { root.close-sheet(); }
     }
 
