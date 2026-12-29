@@ -7,11 +7,14 @@ use rw_policy::{
     limits::{COUNTDOWNS, DailyLimit, LimitAction, time_in_words},
     lists::Import,
     ruleset::{DeviceRules, Percent, RuleSet, ScreenRules, SoundRule},
-    schedule::{DaySet, MinuteOfDay, Weekday, WeeklySchedule, WeeklyWindow},
+    schedule::{DaySet, WeeklySchedule},
     sites::{self, OnBlock, SitePolicy},
 };
 
-use crate::ui::RulesForm;
+use crate::{
+    times::{self, TypedTime},
+    ui::RulesForm,
+};
 
 /// In the order of the dialog.
 const MODES: [ListMode; 4] =
@@ -46,23 +49,6 @@ pub struct Problem {
 impl Problem {
     pub fn new(tab: impl Into<Option<Tab>>, text: impl Into<String>) -> Self {
         Self { tab: tab.into(), text: text.into() }
-    }
-}
-
-/// A time of the week the way it is typed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TypedTime {
-    /// From Monday to Sunday.
-    pub days: [bool; 7],
-    pub from: String,
-    pub to: String,
-}
-
-impl Default for TypedTime {
-    /// The mornings of a school week.
-    fn default() -> Self {
-        let days = [true, true, true, true, true, false, false];
-        Self { days, from: "08:00".into(), to: "13:00".into() }
     }
 }
 
@@ -122,13 +108,7 @@ impl Draft {
             administrators: limit.is_some_and(|limit| limit.include_admins),
             timed: set.schedule.is_some(),
         };
-        let windows = set.schedule.as_ref().map(|schedule| schedule.windows.as_slice());
-        let mut times: Vec<TypedTime> =
-            windows.unwrap_or_default().iter().map(TypedTime::of).collect();
-        if times.is_empty() {
-            times.push(TypedTime::default());
-        }
-        Self { form, times }
+        Self { form, times: times::typed(set.schedule.as_ref()) }
     }
 
     /// The rules that this describes, under this number.
@@ -241,48 +221,10 @@ impl Draft {
         if !self.form.timed {
             return Ok(None);
         }
-        let several = self.times.len() > 1;
-        let read = |(index, time): (usize, &TypedTime)| {
-            time.read().map_err(|text| {
-                let which = if several { format!("Time {}: ", index + 1) } else { String::new() };
-                Problem::new(Tab::When, which + text)
-            })
-        };
-        let windows = self.times.iter().enumerate().map(read).collect::<Result<Vec<_>, _>>()?;
-        if windows.is_empty() {
+        if self.times.is_empty() {
             return Err(Problem::new(Tab::When, "Add a time, or choose “Always”."));
         }
-        Ok(Some(WeeklySchedule { windows }))
-    }
-}
-
-impl TypedTime {
-    fn of(window: &WeeklyWindow) -> Self {
-        Self {
-            days: Weekday::ALL.map(|day| window.days.contains(day)),
-            from: window.start.to_string(),
-            to: window.end.to_string(),
-        }
-    }
-
-    fn read(&self) -> Result<WeeklyWindow, &'static str> {
-        let days: DaySet = Weekday::ALL
-            .into_iter()
-            .zip(self.days)
-            .filter(|(_, on)| *on)
-            .map(|(day, _)| day)
-            .collect();
-        if days.is_empty() {
-            return Err("Choose at least one day.");
-        }
-        let time = |text: &str| text.parse::<MinuteOfDay>();
-        let (Ok(start), Ok(end)) = (time(&self.from), time(&self.to)) else {
-            return Err("Type when it starts and ends, such as 08:30.");
-        };
-        if start == end && start.get() != 0 {
-            return Err("It starts when it ends. For a whole day, type 00:00 twice.");
-        }
-        Ok(WeeklyWindow { days, start, end })
+        times::schedule(&self.times).map(Some).map_err(|text| Problem::new(Tab::When, text))
     }
 }
 
@@ -457,7 +399,11 @@ fn days_in_words(days: DaySet) -> String {
 
 #[cfg(test)]
 mod tests {
-    use rw_policy::{apps::AppPattern, sites::SitePattern};
+    use rw_policy::{
+        apps::AppPattern,
+        schedule::{Weekday, WeeklyWindow},
+        sites::SitePattern,
+    };
 
     use super::*;
 
@@ -657,7 +603,7 @@ mod tests {
         assert_eq!(read(Vec::new()).unwrap_err().tab, Some(Tab::When));
         // A row to start with is there before anyone asks for times.
         assert_eq!(draft(|_| ()).times, [TypedTime::default()]);
-        assert!(TypedTime::default().read().is_ok());
+        assert!(times::schedule(&[TypedTime::default()]).is_ok());
     }
 
     #[test]
@@ -704,7 +650,7 @@ mod tests {
              of the week"
         );
         assert_eq!(summary(&RuleSet::default()), "Restricts nothing yet");
-        let window = TypedTime::default().read().unwrap();
+        let times = times::schedule(&[TypedTime::default()]).unwrap();
         let mornings = RuleSet {
             sites: SitePolicy {
                 mode: ListMode::OnlyListed,
@@ -712,7 +658,7 @@ mod tests {
                 ..SitePolicy::default()
             },
             apps: AppPolicy { mode: ListMode::BlockAll, patterns: Vec::new() },
-            schedule: Some(WeeklySchedule { windows: vec![window] }),
+            schedule: Some(times),
             ..RuleSet::default()
         };
         assert_eq!(summary(&mornings), "Only 1 website · No programs · Mon–Fri 08:00 to 13:00");
