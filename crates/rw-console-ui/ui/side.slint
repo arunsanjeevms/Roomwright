@@ -156,6 +156,8 @@ export component SidePanel inherits Rectangle {
     callback rules;
     callback pause-rules(on: bool);
     callback more-time;
+    callback toggle-record;
+    callback recordings;
     callback wake;
     callback share-theirs;
     callback share-here;
@@ -355,6 +357,24 @@ export component SidePanel inherits Rectangle {
                             label: root.audience.rules-paused ? @tr("Resume rules") : @tr("Pause rules");
                             enabled: root.audience.rules != "";
                             clicked => { root.pause-rules(!root.audience.rules-paused); }
+                        }
+                    }
+
+                    Pair {
+                        Half {
+                            icon: Icons.record;
+                            tint: root.audience.recorded ? Theme.red : Theme.blue;
+                            text: root.audience.recorded ? @tr("Recording") : @tr("Record");
+                            label: root.audience.recorded ? @tr("Stop recording") : @tr("Record");
+                            active: root.audience.recorded;
+                            enabled: root.reachable || root.audience.recorded;
+                            clicked => { root.toggle-record(); }
+                        }
+
+                        Half {
+                            icon: Icons.play;
+                            text: @tr("Recordings…");
+                            clicked => { root.recordings(); }
                         }
                     }
 
