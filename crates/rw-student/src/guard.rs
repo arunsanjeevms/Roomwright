@@ -151,8 +151,8 @@ struct Watcher {
     is_first: bool,
     closing: HashMap<(u32, Timestamp), Closing>,
     leaving: HashMap<u64, Leaving>,
-    /// What the teacher has heard of a moment ago.
-    reported: HashMap<Blocked, Instant>,
+    /// What was told a moment ago, and whether the student had just tried it.
+    told: HashMap<(Blocked, bool), Instant>,
     problems: Vec<String>,
 }
 
@@ -163,7 +163,7 @@ impl Watcher {
             is_first: true,
             closing: HashMap::new(),
             leaving: HashMap::new(),
-            reported: HashMap::new(),
+            told: HashMap::new(),
             problems: Vec::new(),
         }
     }
@@ -181,7 +181,7 @@ impl Watcher {
         in_use: &dyn InUse,
         catch: &mut dyn FnMut(Caught),
     ) {
-        self.reported.retain(|_, at| now.saturating_duration_since(*at) < SAME_TRY);
+        self.told.retain(|_, at| now.saturating_duration_since(*at) < SAME_TRY);
         if self.rules.apps.is_unrestricted() {
             self.closing.clear();
         } else {
@@ -229,10 +229,9 @@ impl Watcher {
                         catch(Caught::Stopped { deed, tried: None });
                         continue;
                     }
-                    let is_new = self.is_new_try(&Blocked::Program(name.clone()), now);
-                    if is_new {
-                        // Some programs start by themselves when somebody signs in.
-                        let is_try = !self.is_first;
+                    // Some programs start by themselves when somebody signs in.
+                    let is_try = !self.is_first;
+                    if self.is_new(&Blocked::Program(name.clone()), is_try, now) {
                         let tried = is_try.then(|| Blocked::Program(name.clone()));
                         catch(Caught::Stopped { deed: Deed::StoppedProgram(name), tried });
                     }
@@ -296,8 +295,8 @@ impl Watcher {
                 self.report_problem(format!("A blocked page can't be left: {reason}"), catch);
             }
             if asks == 1 {
-                let is_try = self.is_new_try(&what, now) && !self.is_first;
-                let tried = is_try.then(|| what.clone());
+                let is_try = !self.is_first;
+                let tried = (self.is_new(&what, is_try, now) && is_try).then(|| what.clone());
                 let deed = Deed::LeftPage { what, text: text.clone() };
                 catch(Caught::Stopped { deed, tried });
             }
@@ -306,11 +305,13 @@ impl Watcher {
         }
     }
 
-    /// Whether this isn't the same as a moment ago.
-    fn is_new_try(&mut self, what: &Blocked, now: Instant) -> bool {
-        let is_new = !self.reported.contains_key(what);
+    /// Whether this isn't the same as a moment ago. Trying something again that was open
+    /// when the rules came isn't the same.
+    fn is_new(&mut self, what: &Blocked, is_try: bool, now: Instant) -> bool {
+        let key = (what.clone(), is_try);
+        let is_new = !self.told.contains_key(&key);
         if is_new {
-            self.reported.insert(what.clone(), now);
+            self.told.insert(key, now);
         }
         is_new
     }
@@ -486,6 +487,28 @@ mod tests {
         assert_eq!(scene.look(1), []);
         scene.pc.open_page("starhopper.example", "Star Hopper");
         assert_eq!(scene.look(60), [left("starhopper.example", None)]);
+    }
+
+    #[test]
+    fn trying_again_what_was_open_when_the_rules_came_is_a_try() {
+        let mut scene = Scene::new(no_games());
+        scene.pc.open_program("Star Hopper", "starhopper.exe");
+        let caught = scene.look(0);
+        let is_told = |caught: &Caught| matches!(caught, Caught::Stopped { tried: None, .. });
+        assert!(caught.iter().all(is_told), "{caught:?}");
+        scene.look(60);
+        scene.look(15);
+        scene.pc.open_program("Star Hopper", "starhopper.exe");
+        assert_eq!(scene.look(1), [stopped("Star Hopper")]);
+
+        // The same for a page, only a moment later.
+        let mut scene = Scene::new(only_rivers(OnBlock::CloseTab));
+        scene.pc.open_page("starhopper.example", "Star Hopper");
+        let caught = scene.look(0);
+        assert!(!caught.is_empty() && caught.iter().all(is_told), "{caught:?}");
+        assert_eq!(scene.look(1), []);
+        scene.pc.open_page("starhopper.example", "Star Hopper");
+        assert_eq!(scene.look(1), [left("starhopper.example", None)]);
     }
 
     #[test]
