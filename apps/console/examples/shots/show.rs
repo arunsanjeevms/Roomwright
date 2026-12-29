@@ -87,7 +87,7 @@ impl Show {
         let around = Surroundings {
             place_window: Box::new(|_, _, _| ()),
             raise: Box::new(|_| ()),
-            ask_where: Box::new(|_, done| done(None)),
+            ask_where: Box::new(|_, _, done| done(None)),
             ask_which: Box::new(move |wanted, done| {
                 let fitting = lesson.iter().filter(|(kind, _)| *kind == wanted);
                 done(fitting.map(|(_, path)| path.clone()).collect());
@@ -254,6 +254,10 @@ impl Show {
 
     pub fn colours(&self, scheme: ColorScheme) {
         Theme::get(self.app.window()).invoke_choose(scheme);
+        // The colours fade from one to the other, beginning with the next picture. Typing
+        // has put this stage's clock ahead, so it has to be told to go on.
+        let _ = self.main().picture();
+        self.stage.wait(Duration::from_millis(300));
     }
 
     /// Opens a student's screen in the close-up window for a while.
@@ -313,7 +317,13 @@ fn lesson_files(documents: &Path) -> io::Result<Vec<(Wanted, PathBuf)>> {
         let photo = photos.join(format!("River {}.jpg", number + 1));
         fs::write(photo, vec![0; size * 1024])?;
     }
-    let mut files = vec![(Wanted::Folders, photos), (Wanted::Place, documents.to_owned())];
+    let games = documents.join("Games.txt");
+    fs::write(&games, "chess.exe\nstar*.exe\nC:\\Games\n")?;
+    let mut files = vec![
+        (Wanted::Folders, photos),
+        (Wanted::Place, documents.to_owned()),
+        (Wanted::List, games),
+    ];
     for (name, size) in [("Worksheet 4.docx", 38), ("Reading list.pdf", 214)] {
         let file = documents.join(name);
         fs::write(&file, vec![0; size * 1024])?;

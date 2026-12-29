@@ -12,14 +12,14 @@ use std::{error::Error, path::PathBuf, time::Duration};
 
 use roomwright_console::ui::DeskState;
 use show::{Show, click_in};
-use slint::{language::ColorScheme, platform::Key};
+use slint::{Model, language::ColorScheme, platform::Key};
 
 type Done = Result<(), Box<dyn Error>>;
 
 /// A name and what to photograph. Scenes leave the lesson as they found it.
 type Scene = (&'static str, fn(&Show) -> Done);
 
-const CLASS: [Scene; 21] = [
+const CLASS: [Scene; 24] = [
     ("room", room),
     ("chosen", chosen),
     ("eyes-up", eyes_up),
@@ -38,6 +38,9 @@ const CLASS: [Scene; 21] = [
     ("hand-out", hand_out),
     ("collect", collect),
     ("sound", sound),
+    ("rules", rules),
+    ("time-limit", time_limit),
+    ("write-rules", write_rules),
     ("power", power),
     ("places", places),
     ("settings", settings),
@@ -373,6 +376,130 @@ fn sound(show: &Show) -> Done {
     show.click("Silence");
     show.save("sound-silence")?;
     show.click("End the limit");
+    Ok(())
+}
+
+fn rules(show: &Show) -> Done {
+    show.click("Rules…");
+    show.save("rules")?;
+    show.click("No games");
+    show.click("Use “No games”");
+    show.until("Hugo has tried it once more", || {
+        show.window().get_needs().iter().any(|need| need.title == "Hugo Silva")
+    });
+    show.save("rules-board")?;
+    show.colours(ColorScheme::Dark);
+    show.save("rules-board-dark")?;
+    show.colours(ColorScheme::Light);
+    show.look_at("Hugo Silva", |look| look.save("rules-student"))?;
+    show.save("rules-chosen")?;
+    show.escape();
+    show.click("Rules…");
+    show.save("rules-now")?;
+    show.colours(ColorScheme::Dark);
+    show.save("rules-now-dark")?;
+    show.colours(ColorScheme::Light);
+    show.escape();
+    show.click("Pause rules");
+    show.wait(A_MOMENT);
+    show.save("rules-paused")?;
+    show.click("Resume rules");
+    show.wait(A_MOMENT);
+
+    // Two of them get something else for half an hour.
+    show.main().holding(Key::Control, |_| {
+        ["Chloé Martin", "Noah Fischer"].iter().for_each(|name| show.click(name));
+    });
+    show.click("Rules…");
+    show.click("Rivers project");
+    show.pick("How long", 1);
+    show.save("rules-for-a-while")?;
+    show.click("Use “Rivers project”");
+    show.wait(A_MOMENT);
+    show.save("rules-two")?;
+    show.escape();
+    show.save("rules-several")?;
+    for _ in 0..2 {
+        show.click("Rules…");
+        if show.sees("End the rules") {
+            show.click("End the rules");
+        }
+        show.escape();
+        show.wait(A_MOMENT);
+    }
+    Ok(())
+}
+
+fn time_limit(show: &Show) -> Done {
+    show.click("Kira Tanaka");
+    show.click("Rules…");
+    show.click("One hour a day");
+    show.click("Use “One hour a day”");
+    show.wait(A_MOMENT);
+    show.save("time-limit")?;
+    show.click("Give more time…");
+    show.save("more-time")?;
+    show.click("Give 15 minutes");
+    show.wait(A_MOMENT);
+    show.look_at("Kira Tanaka", |look| look.save("time-limit-student"))?;
+    show.click("Rules…");
+    show.click("End the rules");
+    show.wait(A_MOMENT);
+    show.escape();
+    Ok(())
+}
+
+fn write_rules(show: &Show) -> Done {
+    show.click("Rules…");
+    show.click("Change Exam…");
+    for tab in ["Programs", "Websites", "The PC", "Time limit", "When"] {
+        show.click(tab);
+        show.save(&format!("write-rules-{}", tab.to_lowercase().replace(' ', "-")))?;
+    }
+    show.click("At certain times of the week");
+    show.click("Another time");
+    // Wherever these pictures are made.
+    show.window().set_rules_zone("Europe/London".into());
+    show.save("write-rules-times")?;
+    show.colours(ColorScheme::Dark);
+    show.save("write-rules-times-dark")?;
+    show.colours(ColorScheme::Light);
+    show.escape();
+    show.save("write-rules-leaving")?;
+    show.escape();
+
+    show.click("Rules…");
+    show.click("New rules…");
+    show.type_text("Project week");
+    show.save("write-rules-new")?;
+    show.click("All except these");
+    show.click("Choose from what is open…");
+    show.wait(A_MOMENT);
+    show.pick("Add one that is open", 1);
+    show.click("Add from a file…");
+    show.save("write-rules-list")?;
+    show.click("Websites");
+    show.click("Only these");
+    show.click("Websites, one on each line");
+    show.type_text("atlas.example\nrivers.example/photos");
+    show.click("Also blocked: words in the title");
+    show.type_text("game\nquiz");
+    show.pick("A blocked page", 1);
+    show.click("What the notice says");
+    show.with_control("a");
+    show.type_text("Back to the rivers, please!");
+    show.save("write-rules-pages")?;
+    show.colours(ColorScheme::Dark);
+    show.save("write-rules-pages-dark")?;
+    show.colours(ColorScheme::Light);
+    show.click("Time limit");
+    show.click("Limit how long each student can use the PC in a day");
+    show.click("Minutes a day");
+    show.type_text("x");
+    show.click("Save");
+    show.save("write-rules-wrong")?;
+    show.escape();
+    show.escape();
     Ok(())
 }
 
