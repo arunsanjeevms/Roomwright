@@ -279,11 +279,12 @@ export component MainWindow inherits Window {
     callback regroup(group: string);
     callback remove;
     callback save-settings(settings: SettingsView);
-    callback create-file(role: int, hours: int);
+    callback create-file(role: int, hours: int, pages: bool);
     callback add-address(address: string);
     callback search-network;
     callback tidy-plan;
     callback open-practice;
+    callback open-reports;
     callback quit;
 
     title: root.practice ? @tr("Practice class - Roomwright") : "Roomwright";
@@ -379,6 +380,7 @@ export component MainWindow inherits Window {
             MenuItem { title: root.audience.recorded ? @tr("Stop recording") : @tr("Record"); enabled: root.anyone || (root.free && root.audience.recorded); shortcut: @keys(Control + Shift + R); activated => { root.toggle-record(); } }
             MenuItem { title: @tr("Recordings…"); enabled: root.free; activated => { root.open(SheetKind.recordings); } }
             MenuItem { title: @tr("How to record…"); enabled: root.free; activated => { root.open(SheetKind.record-settings); } }
+            MenuItem { title: @tr("Reports…"); enabled: root.free; shortcut: @keys(Control + U); activated => { root.open-reports(); } }
             MenuSeparator { }
             MenuItem { title: @tr("Press keys…"); enabled: root.anyone; shortcut: @keys(Control + K); activated => { root.open(SheetKind.keys); } }
         }
@@ -806,7 +808,7 @@ export component MainWindow inherits Window {
         searching: root.searching;
         saved-to: root.saved-to;
         problem: root.problem;
-        create-file(role, hours) => { root.create-file(role, hours); }
+        create-file(role, hours, pages) => { root.create-file(role, hours, pages); }
         add-address(address) => { root.add-address(address); }
         search => { root.search-network(); }
         closed => { root.close-sheet(); }
