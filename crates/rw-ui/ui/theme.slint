@@ -33,6 +33,9 @@ export global Theme {
     out property <color> green: root.dark ? #74cf9f : #17734a;
     out property <color> orange: root.dark ? #f2ad63 : #9a4f06;
     out property <color> red: root.dark ? #f59a94 : #b52a26;
+    // What has been measured. It is none of the four above, so that a bar in a report
+    // never looks like something to click or like a warning.
+    out property <color> data: root.dark ? #c76bb0 : #c4559c;
     out property <color> blue-wash: root.dark ? #1f3350 : #e2ecf9;
     out property <color> green-wash: root.dark ? #1a3a2b : #dff1e7;
     out property <color> orange-wash: root.dark ? #43300f : #fcebd8;
