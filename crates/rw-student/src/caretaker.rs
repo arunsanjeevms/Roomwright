@@ -46,8 +46,23 @@ pub struct MachineRules {
     pub block_internet: bool,
 }
 
-/// What the caretaker and the warden need from Windows, or from a stand-in during
-/// tests. Every error is a sentence for the teacher.
+/// One copy of a program that is running, seen or unseen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProcessCost {
+    pub process: u32,
+    pub started: Timestamp,
+    /// What people call it.
+    pub name: String,
+    /// Its file, such as "winword.exe".
+    pub file: String,
+    /// Processor time since it started, on all cores together.
+    pub processor: Duration,
+    /// In bytes.
+    pub memory: u64,
+}
+
+/// What the caretaker, the warden and the notekeeper need from Windows, or from a
+/// stand-in during tests. Every error is a sentence for the teacher.
 pub trait Machine: Send + Sync + 'static {
     /// Whether this PC can do it at all. Many can't hibernate.
     fn can(&self, action: PowerAction) -> Result<(), String>;
@@ -60,6 +75,8 @@ pub trait Machine: Send + Sync + 'static {
     /// have changed. It may be asked again for the same rules at any time. Returns
     /// what it couldn't do.
     fn enforce(&self, rules: &MachineRules) -> Vec<String>;
+    /// Everything that runs on this PC and can be looked at.
+    fn processes(&self) -> Vec<ProcessCost>;
     /// What time it is, and the milliseconds of a clock that only runs forward.
     fn clock(&self) -> (Timestamp, u64) {
         real_clock()
