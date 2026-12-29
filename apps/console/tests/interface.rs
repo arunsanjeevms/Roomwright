@@ -3,6 +3,8 @@
 
 #[path = "interface/files.rs"]
 mod files;
+#[path = "interface/names.rs"]
+mod names;
 #[path = "interface/own_screen.rs"]
 mod own_screen;
 #[path = "interface/recording.rs"]
