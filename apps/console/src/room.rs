@@ -18,7 +18,7 @@ use slint::{Image, ModelRc, VecModel};
 use crate::{
     leaving::{self, Away, PcPower},
     rules_words::{DeskRules, Standing, Waiting},
-    ui::{DeskState, DeskView, Direction, FactView, NeedKind, NeedView, SelectionView},
+    ui::{DeskState, DeskView, Direction, FactView, NeedKind, NeedView, SelectionView, TapeState},
 };
 
 /// Someone who hasn't touched their PC for this long is worth a mention.
@@ -108,6 +108,7 @@ struct Desk {
     rules: DeskRules,
     /// How far files are on their way to or from it, if any are.
     moving: Option<f32>,
+    tape: TapeState,
 }
 
 impl Desk {
@@ -206,6 +207,7 @@ impl Room {
                     power: PcPower::default(),
                     rules: DeskRules::default(),
                     moving: None,
+                    tape: TapeState::None,
                 },
             };
             self.desks.push(desk);
@@ -237,6 +239,18 @@ impl Room {
             desk.moving = now;
         }
         has_changed
+    }
+
+    /// Takes in whose screens are recorded. The others aren't.
+    pub fn set_tapes(&mut self, tapes: HashMap<PublicKey, TapeState>) {
+        for desk in &mut self.desks {
+            desk.tape = tapes.get(&desk.pc.key).copied().unwrap_or(TapeState::None);
+        }
+    }
+
+    pub fn tape(&self, key: &PublicKey) -> TapeState {
+        let desk = self.desks.iter().find(|desk| desk.pc.key == *key);
+        desk.map_or(TapeState::None, |desk| desk.tape)
     }
 
     /// Takes in something that happened. Returns whether the board changed.
@@ -283,6 +297,7 @@ impl Room {
             | ConsoleEvent::Failed { .. }
             | ConsoleEvent::ShareChanged
             | ConsoleEvent::TransferChanged
+            | ConsoleEvent::RecordingChanged
             | ConsoleEvent::SharedInput { .. }
             | ConsoleEvent::Refused { .. }
             | ConsoleEvent::NotListening { .. }
@@ -767,6 +782,7 @@ impl Room {
                     },
                     moving: desk.moving.unwrap_or(-1.0),
                     ruled: desk.standing(now).is_some_and(|rules| rules.applies()),
+                    tape: desk.tape,
                 }
             })
             .collect()
