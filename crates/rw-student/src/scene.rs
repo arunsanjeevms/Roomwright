@@ -206,6 +206,11 @@ pub enum Deed {
         folder: String,
     },
     OpenedCommandLine,
+    /// Asked the PC what it is and has.
+    LookedUpPc {
+        /// Also who uses it, and which networks it knows.
+        and_people: bool,
+    },
     /// The rules with this name apply from now on.
     SetRules(String),
     /// No rules apply any more.
