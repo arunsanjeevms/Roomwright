@@ -212,6 +212,8 @@ impl Shared {
         if let Err(error) = changed {
             tracing::error!(%error, "what a PC has heard could not be saved");
         }
+        // The PC may have told how things stand before this was written down.
+        self.emit(ConsoleEvent::UsageChanged);
     }
 }
 
