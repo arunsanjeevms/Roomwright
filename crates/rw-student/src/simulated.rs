@@ -14,13 +14,14 @@ use rw_media::{CaptureError, Frame, ScreenSource, TestPattern};
 use rw_policy::apps::TrustedDirs;
 use rw_proto::{
     HardwareAddress, InputEvent, KeyStep, MediaPacket, MediaPayload, MonitorChoice, Part,
-    PowerAction, Reply, RunCommand, RunningProgram, Shell, StreamId, StudentStatus, TerminalSize,
+    PowerAction, Reply, RunCommand, RunningProgram, Shell, StreamId, StudentStatus, SystemReport,
+    TerminalSize,
 };
 
 use crate::{
     AskAgain, CommandLine, Disk, InFront, InUse, Inventory, Machine, MachineRules, News, OpenPage,
     OpenProgram, Platform, Player, ProcessCost, Scene, ShellSetting, Showing, SimulatedDisk,
-    SimulatedShell, Watching, caretaker, made_up_parts,
+    SimulatedShell, Watching, caretaker, made_up_parts, made_up_report, simulated_report::card,
 };
 
 /// How many of the last scenes it remembers.
@@ -484,9 +485,7 @@ impl Machine for SimulatedPc {
     }
 
     fn cards(&self) -> Vec<HardwareAddress> {
-        // The first bits say that no manufacturer has given this number away.
-        let [_, _, a, b] = self.seed.to_be_bytes();
-        vec![HardwareAddress([0x02, 0, 0, 0, a, b])]
+        vec![card(self.seed)]
     }
 
     fn enforce(&self, rules: &MachineRules) -> Vec<String> {
@@ -511,6 +510,12 @@ impl Machine for SimulatedPc {
 
     fn equipment(&self) -> Inventory {
         Inventory { parts: lock(&self.parts).clone(), unread: Vec::new() }
+    }
+
+    fn report(&self) -> SystemReport {
+        let user = lock(&self.status).user.clone();
+        let name = format!("PC{}", self.seed);
+        made_up_report(self.seed, &name, user.as_deref(), &lock(&self.parts))
     }
 
     fn clock(&self) -> (Timestamp, u64) {

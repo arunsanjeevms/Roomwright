@@ -27,6 +27,7 @@ mod session;
 mod simulated;
 mod simulated_disk;
 mod simulated_parts;
+mod simulated_report;
 mod simulated_shell;
 mod stock;
 mod stocktaker;
@@ -52,6 +53,7 @@ pub use scene::{
 pub use simulated::{Pressed, SimulatedPc};
 pub use simulated_disk::SimulatedDisk;
 pub use simulated_parts::made_up_parts;
+pub use simulated_report::made_up_report;
 pub use simulated_shell::{ShellSetting, SimulatedShell};
 pub use stock::Inventory;
 pub use stocktaker::leave_list;
