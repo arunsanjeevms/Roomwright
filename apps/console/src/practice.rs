@@ -16,8 +16,13 @@ mod texts;
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::Context;
-use rw_console::{ConsoleHandle, Place};
+use rw_console::{ConsoleHandle, Place, RulesSettings};
 use rw_link::Identity;
+use rw_policy::{
+    apps::{AppPattern, ListMode},
+    ruleset::RuleSet,
+    sites::{OnBlock, SitePattern, SitePolicy},
+};
 use rw_proto::{PowerAction, Role};
 use rw_store::SettingsFile;
 use rw_student::{Desk, Machine, StudentAction, StudentSettings};
@@ -27,6 +32,7 @@ use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
 use self::{
     pc::PracticePc,
     power::MadeUpPc,
+    programs::PAGES,
     screens::{Screens, Work},
 };
 use crate::ui::Program;
@@ -145,6 +151,7 @@ impl PracticeClass {
                     pc.place = Some(seat(index));
                 }
             }
+            suit_the_class(&mut settings.rules);
         })?;
 
         let curious = class[CURIOUS].0.desk.clone();
@@ -182,6 +189,28 @@ impl PracticeClass {
     }
 }
 
+/// Rules that say something about the programs and websites that this class has.
+fn suit_the_class(rules: &mut RulesSettings) {
+    for set in &mut rules.sets {
+        if set.apps.mode == ListMode::BlockListed {
+            set.apps.patterns.extend(AppPattern::parse("starhopper.exe").ok());
+        }
+    }
+    let atlas = PAGES[0].0;
+    let sites = ["atlas.example", "museum.example/water"];
+    rules.sets.push(RuleSet {
+        id: rules.new_id(),
+        name: "Rivers project".into(),
+        sites: SitePolicy {
+            mode: ListMode::OnlyListed,
+            patterns: sites.iter().filter_map(|site| SitePattern::parse(site).ok()).collect(),
+            on_block: OnBlock::Redirect(format!("https://{atlas}")),
+            ..SitePolicy::default()
+        },
+        ..RuleSet::default()
+    });
+}
+
 /// Pairs of desks with aisles between them.
 fn seat(index: usize) -> Place {
     let column = index % COLUMNS;
@@ -192,14 +221,17 @@ fn seat(index: usize) -> Place {
 mod tests {
     use std::{collections::HashSet, time::Instant};
 
-    use rw_console::{Console, ConsoleConfig, ConsoleEvent, Seat, ShareLook, ShareSource};
+    use rw_console::{
+        Console, ConsoleConfig, ConsoleEvent, Delivery, RulesOrder, Seat, ShareLook, ShareSource,
+    };
     use rw_media::{Frame, TestPattern, compare::difference};
     use rw_proto::{
-        Command, Letter, LetterKind, MessageId, MonitorChoice, Power, PublicKey, Reply, RunCommand,
+        Blocked, Command, Letter, LetterKind, MessageId, MonitorChoice, Power, PublicKey, Reply,
+        RunCommand,
     };
     use tokio::{sync::mpsc::UnboundedReceiver, time::timeout};
 
-    use super::{share::LARGEST, *};
+    use super::{screens::lock, share::LARGEST, *};
 
     const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -313,6 +345,83 @@ mod tests {
         // The class can end while some are off.
         ask(one, PowerAction::Sleep, 0).await;
         until(one, false).await;
+        lesson.class.stop().await;
+        drop(handle);
+        lesson.console.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn rules_make_the_class_do_something_else() {
+        let mut lesson = lesson(20).await;
+        let handle = lesson.console.handle();
+        let settings = handle.settings();
+        let key = |seat: usize| {
+            settings.pcs.iter().find(|pc| pc.label() == CLASS[seat].0).map(|pc| pc.key).unwrap()
+        };
+        let set = |name: &str| settings.rules.sets.iter().find(|set| set.name == name).unwrap().id;
+        let order = async |seat: usize, order: RulesOrder| {
+            let delivery = handle.order_rules(&key(seat), order).await;
+            assert_eq!(delivery.unwrap(), Delivery::Done);
+        };
+        let follow = |name: &str| RulesOrder::Use { set: set(name), until: None };
+        let status = |seat: usize| lock(&lesson.class.screens.facts[seat].status).clone();
+        let until = async |seat: usize, program: &str| {
+            let end = Instant::now() + PATIENCE;
+            while status(seat).active_app.as_deref() != Some(program) {
+                assert!(Instant::now() < end, "{} never uses {program}", CLASS[seat].0);
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let (player, reader, other_reader) = (7, 2, 5);
+        for seat in [player, reader, other_reader] {
+            while !handle.is_online(&key(seat)) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+
+        // They close the game, try it once more, and then go on without it.
+        order(player, follow("No games")).await;
+        let blocked = async {
+            loop {
+                let event = lesson.events.recv().await.expect("the console goes on");
+                if let ConsoleEvent::Blocked { pc, what } = event {
+                    break (pc, what);
+                }
+            }
+        };
+        let blocked = timeout(PATIENCE, blocked).await.expect("the teacher hears of it");
+        assert_eq!(blocked, (key(player), Blocked::Program("Star Hopper".into())));
+        until(player, "Writer").await;
+        order(player, RulesOrder::TakeAway).await;
+        until(player, "Star Hopper").await;
+
+        // Without the internet there is nothing to read.
+        order(reader, follow("Exam")).await;
+        until(reader, "Writer").await;
+        order(reader, RulesOrder::TakeAway).await;
+        until(reader, "Browser").await;
+
+        // One page is put in the place of another.
+        let page = |seat: usize| {
+            let programs = RunCommand::Programs;
+            let answer = handle.request(&key(seat), Command::Run(programs));
+            async move {
+                let Ok(Reply::Programs(programs)) = answer.await else { panic!("no programs") };
+                programs.into_iter().find(|it| it.name == "Browser").unwrap().windows.concat()
+            }
+        };
+        assert!(page(other_reader).await.starts_with(PAGES[2].1));
+        order(other_reader, follow("Rivers project")).await;
+        let end = Instant::now() + PATIENCE;
+        while !page(other_reader).await.starts_with(PAGES[0].1) {
+            assert!(Instant::now() < end, "the other page is still there");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        order(other_reader, RulesOrder::TakeAway).await;
+        while !page(other_reader).await.starts_with(PAGES[2].1) {
+            assert!(Instant::now() < end, "their own page never comes back");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         lesson.class.stop().await;
         drop(handle);
         lesson.console.stop().await;
