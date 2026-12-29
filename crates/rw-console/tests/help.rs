@@ -106,6 +106,20 @@ async fn one_teacher_at_a_time_has_the_mouse() {
 
     let refused = second.handle.request(&key, take()).await.unwrap_err();
     assert_eq!(refused.to_string(), "Ms Okonkwo is controlling this PC");
+    // Each hears about the other, and what the other keeps in place.
+    first.handle.set_hold(&key, Hold { lock_input: true, eyes_up: None });
+    let is_other = |name: &'static str, locks_input| {
+        move |event: &ConsoleEvent| {
+            matches!(event, ConsoleEvent::Status { status, .. } if matches!(
+                status.teachers.as_slice(),
+                [other] if other.name == name && other.locks_input == locks_input && !other.eyes_up
+            ))
+        }
+    };
+    second.wait_for("who locks it", is_other("Ms Okonkwo", true)).await;
+    first.wait_for("the colleague", is_other("Mr Lind", false)).await;
+    first.handle.set_hold(&key, Hold::default());
+    second.wait_for("it is open again", is_other("Ms Okonkwo", false)).await;
     second.handle.send_input(&key, InputEvent::Move { x: 9, y: 9 });
     first.handle.send_input(&key, click);
     let arrived = Pressed::Input(click, MonitorChoice::Primary);
