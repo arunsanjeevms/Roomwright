@@ -153,8 +153,6 @@ pub fn end_copy(process: u32, force: bool) -> Result<(), CloseError> {
 
 /// When a program was started.
 fn start_of(process: u32) -> Option<SystemTime> {
-    /// From the start of the year 1601, where Windows begins to count, to that of 1970.
-    const BEFORE_1970: Duration = Duration::from_secs(11_644_473_600);
     let [mut started, mut ended, mut inside, mut own] = [FILETIME::default(); 4];
     // SAFETY: the handle is owned right away, and every pointer outlives the call.
     unsafe {
@@ -163,7 +161,14 @@ fn start_of(process: u32) -> Option<SystemTime> {
         let handle = HANDLE(handle.as_raw_handle());
         GetProcessTimes(handle, &mut started, &mut ended, &mut inside, &mut own).ok()?;
     }
-    let steps = u64::from(started.dwHighDateTime) << 32 | u64::from(started.dwLowDateTime);
+    moment(started)
+}
+
+/// A date as Windows writes it.
+pub(crate) fn moment(time: FILETIME) -> Option<SystemTime> {
+    /// From the start of the year 1601, where Windows begins to count, to that of 1970.
+    const BEFORE_1970: Duration = Duration::from_secs(11_644_473_600);
+    let steps = u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
     let since_1601 = Duration::from_micros(steps / 10);
     since_1601.checked_sub(BEFORE_1970).map(|since_1970| SystemTime::UNIX_EPOCH + since_1970)
 }
@@ -281,12 +286,20 @@ pub(crate) fn processes() -> Result<Vec<(u32, String)>, WinError> {
         // SAFETY: `session` outlives the call.
         unsafe { ProcessIdToSessionId(process, &mut session) }.is_ok().then_some(session)
     };
+    // SAFETY: takes no arguments.
+    let here = session_of(unsafe { GetCurrentProcessId() });
+    let mut found = all_processes()?;
+    found.retain(|(process, _)| session_of(*process) == here);
+    Ok(found)
+}
+
+/// The same for all of this PC.
+pub(crate) fn all_processes() -> Result<Vec<(u32, String)>, WinError> {
     let mut found = Vec::new();
     let mut entry =
         PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
     // SAFETY: the snapshot is owned right away, and `entry` has the size it claims.
     unsafe {
-        let here = session_of(GetCurrentProcessId());
         let snapshot =
             CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).doing("listing the programs")?;
         let snapshot = OwnedHandle::from_raw_handle(snapshot.0);
@@ -294,7 +307,7 @@ pub(crate) fn processes() -> Result<Vec<(u32, String)>, WinError> {
         let mut more = Process32FirstW(list, &mut entry);
         while more.is_ok() {
             // The first two aren't programs.
-            if entry.th32ProcessID > 4 && session_of(entry.th32ProcessID) == here {
+            if entry.th32ProcessID > 4 {
                 found.push((entry.th32ProcessID, until_zero(&entry.szExeFile)));
             }
             more = Process32NextW(list, &mut entry);
