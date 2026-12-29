@@ -10,7 +10,7 @@ use rw_proto::{
     Command, HelpCommand, Hold, InputEvent, KeyStep, LONGEST_TEXT, Letter, LetterKind, LookCommand,
     MediaPacket, MessageId, MonitorChoice, PublicKey, Refusal, Reply, RunCommand, ScreenState,
     ShareCommand, ShareEvent, ShareOptions, Shell, StreamId, StudentEvent, StudentStatus,
-    TalkCommand, TerminalCommand, TerminalId, TerminalSize,
+    TalkCommand, TeacherHere, TerminalCommand, TerminalId, TerminalSize,
 };
 use tokio::{
     sync::{Notify, mpsc, oneshot, watch},
@@ -1000,10 +1000,10 @@ impl Desk {
             command_line: names(&|console| !console.terminals.is_empty()),
             recording: used_for(Purpose::Recording),
         };
-        let locking_letter = self.letters.iter().find(|kept| {
-            matches!(kept.letter.kind, LetterKind::Message { lock_input: true, .. })
-                && self.attached.contains_key(&kept.session)
-        });
+        let locking_letter = self
+            .letters
+            .iter()
+            .find(|kept| kept.letter.locks_input() && self.attached.contains_key(&kept.session));
         let locking_console = consoles.iter().find(|(_, console)| console.locks_input());
         let limits = consoles.iter().filter_map(|(_, console)| {
             let from = console.viewer.name.clone();
@@ -1036,6 +1036,32 @@ impl Desk {
         }
     }
 
+    /// Everyone who is connected, by name.
+    fn teachers(&self) -> Vec<TeacherHere> {
+        let locks_with_a_letter = |session: &SessionId| {
+            self.letters.iter().any(|kept| kept.session == *session && kept.letter.locks_input())
+        };
+        let mut teachers: Vec<TeacherHere> = Vec::new();
+        for (session, Attached { viewer, hold, share, .. }) in &self.attached {
+            let locks_input = hold.lock_input
+                || share.as_ref().is_some_and(|share| share.lock_input)
+                || locks_with_a_letter(session);
+            let (eyes_up, shares) = (hold.eyes_up.is_some(), share.is_some());
+            // An older connection of the same console may not have ended yet.
+            if let Some(same) = teachers.iter_mut().find(|same| same.console == viewer.key) {
+                same.locks_input |= locks_input;
+                same.eyes_up |= eyes_up;
+                same.shares |= shares;
+            } else {
+                let (console, name) = (viewer.key, viewer.name.clone());
+                teachers.push(TeacherHere { console, name, locks_input, eyes_up, shares });
+            }
+        }
+        teachers
+            .sort_by(|one, other| (&one.name, one.console.0).cmp(&(&other.name, other.console.0)));
+        teachers
+    }
+
     /// The oldest comes first. A message that has to stay goes before all others:
     /// it may be the reason why nothing else can be clicked.
     fn received(&self) -> Vec<Received> {
@@ -1053,6 +1079,7 @@ impl Desk {
         status.locked = self.locked;
         status.eyes_up = self.shown.eyes_up.is_some();
         status.controlled_by.clone_from(&self.shown.watching.control);
+        status.teachers = self.teachers();
         self.status.send_if_modified(|current| {
             let changed = *current != status;
             if changed {
