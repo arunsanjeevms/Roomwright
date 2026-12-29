@@ -3,7 +3,8 @@
 import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
 import { Words, Fine, Glyph, FocusRing } from "@rw/controls.slint";
-import { DeskView, DeskState, States } from "types.slint";
+import { DeskView, DeskState, States, TapeState } from "types.slint";
+import { TapeMark } from "recording.slint";
 
 component Badge {
     in property <image> icon;
@@ -39,6 +40,14 @@ component Badge {
     }
 }
 
+// A small sign in a corner of the picture.
+component Mark inherits Rectangle {
+    width: 20px;
+    height: 20px;
+    border-radius: Theme.corner - 2px;
+    background: Theme.panel;
+}
+
 export component DeskTile inherits Rectangle {
     in property <DeskView> desk;
     // Too small for a picture, so the tile shows only the name and state.
@@ -67,6 +76,8 @@ export component DeskTile inherits Rectangle {
         + (root.desk.locked ? ". " + @tr("Locked") : "")
         + (root.desk.moving >= 0 ? ". " + @tr("Files are on their way") : "")
         + (root.desk.ruled ? ". " + @tr("Has rules") : "")
+        + (root.desk.tape == TapeState.running ? ". " + @tr("Is being recorded")
+            : root.desk.tape == TapeState.problem ? ". " + @tr("Can't be recorded") : "")
         + (root.desk.note != "" ? ". " + root.desk.note : "");
     accessible-item-selectable: true;
     accessible-item-selected: root.desk.selected;
@@ -136,15 +147,19 @@ export component DeskTile inherits Rectangle {
                 marker: Theme.ink;
             }
 
-            // Beside the name it would leave too little room for that.
-            if root.desk.ruled: Rectangle {
+            // Beside the name they would leave too little room for that.
+            HorizontalLayout {
                 x: parent.width - self.width - 4px;
                 y: parent.height - self.height - 4px;
-                width: 20px;
-                height: 20px;
-                border-radius: Theme.corner - 2px;
-                background: Theme.panel;
-                Glyph { source: Icons.rules; size: 14px; colorize: Theme.blue; }
+                spacing: 4px;
+
+                if root.desk.tape != TapeState.none: Mark {
+                    TapeMark { tape: root.desk.tape; size: 14px; }
+                }
+
+                if root.desk.ruled: Mark {
+                    Glyph { source: Icons.rules; size: 14px; colorize: Theme.blue; }
+                }
             }
 
             VerticalLayout {
@@ -258,6 +273,8 @@ export component DeskTile inherits Rectangle {
             font-weight: 600;
             overflow: elide;
         }
+
+        if root.desk.tape != TapeState.none: TapeMark { tape: root.desk.tape; size: 12px; }
     }
 
     // Along the lower edge of the picture, where it covers no words.
