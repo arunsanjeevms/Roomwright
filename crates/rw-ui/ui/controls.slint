@@ -194,7 +194,7 @@ export component IconButton {
 
     Glyph {
         source: root.icon;
-        colorize: !root.enabled ? Theme.edge : root.checked ? Theme.blue : root.tint;
+        colorize: !root.enabled ? Theme.edge : root.checked && root.tint == Theme.ink ? Theme.blue : root.tint;
     }
 
     press := Pressable {
@@ -872,6 +872,8 @@ export component SliderBar {
     in property <float> minimum: 0;
     in property <float> maximum: 100;
     in property <float> step: 1;
+    // How far the arrow keys go.
+    in property <float> leap: root.step;
     in-out property <float> value;
     in property <bool> enabled: true;
     // Every small move, and once when the person lets go.
@@ -888,10 +890,10 @@ export component SliderBar {
     accessible-value: root.value;
     accessible-value-minimum: root.minimum;
     accessible-value-maximum: root.maximum;
-    accessible-value-step: root.step;
+    accessible-value-step: root.leap;
     accessible-enabled: root.enabled;
-    accessible-action-increment => { root.move-to(root.value + root.step); root.released(root.value); }
-    accessible-action-decrement => { root.move-to(root.value - root.step); root.released(root.value); }
+    accessible-action-increment => { root.move-to(root.value + root.leap); root.released(root.value); }
+    accessible-action-decrement => { root.move-to(root.value - root.leap); root.released(root.value); }
 
     function move-to(wanted: float) {
         root.value = clamp(root.minimum + round((wanted - root.minimum) / root.step) * root.step, root.minimum, root.maximum);
@@ -947,12 +949,12 @@ export component SliderBar {
         enabled: root.enabled;
         key-pressed(event) => {
             if (event.text == Key.LeftArrow || event.text == Key.DownArrow) {
-                root.move-to(root.value - root.step);
+                root.move-to(root.value - root.leap);
                 root.released(root.value);
                 return accept;
             }
             if (event.text == Key.RightArrow || event.text == Key.UpArrow) {
-                root.move-to(root.value + root.step);
+                root.move-to(root.value + root.leap);
                 root.released(root.value);
                 return accept;
             }
