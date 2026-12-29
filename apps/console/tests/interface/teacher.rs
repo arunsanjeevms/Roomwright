@@ -43,6 +43,16 @@ pub struct Student {
     pub desk: DeskHandle,
     pub node: Node,
     pub folder: TempDir,
+    seed: u32,
+    private: [u8; 32],
+}
+
+/// A student PC that is switched off.
+pub struct Off {
+    folder: TempDir,
+    seed: u32,
+    private: [u8; 32],
+    port: u16,
 }
 
 impl Student {
@@ -153,7 +163,7 @@ impl Teacher {
             }),
             ask_where: Box::new({
                 let save_as = Rc::clone(&save_as);
-                move |_suggested, done| done(save_as.borrow().clone())
+                move |_what, _suggested, done| done(save_as.borrow().clone())
             }),
             ask_which: Box::new({
                 let (picks, asked_for) = (Rc::clone(&picks), Rc::clone(&asked_for));
@@ -259,20 +269,39 @@ impl Teacher {
         SettingsFile::new(folder.path().join("student.toml"))
             .save(&StudentSettings { consoles: vec![file.into()], ..StudentSettings::default() })
             .unwrap();
+        self.open_student(folder, seed, Identity::generate().unwrap(), 0)
+    }
+
+    pub fn switch_off(&self, student: Student) -> Off {
+        let Student { node, folder, seed, private, .. } = student;
+        let port = node.address().port();
+        self.runtime.block_on(node.stop());
+        Off { folder, seed, private, port }
+    }
+
+    /// It comes back with the same key and at the same address, and the console knows.
+    pub fn switch_on(&self, off: Off) -> Student {
+        let identity = Identity::from_private(off.private.into()).unwrap();
+        let student = self.open_student(off.folder, off.seed, identity, off.port);
+        self.handle().reconnect();
+        student
+    }
+
+    fn open_student(&self, folder: TempDir, seed: u32, identity: Identity, port: u16) -> Student {
         let pc = Arc::new(SimulatedPc::new(seed));
         let config = NodeConfig {
             name: format!("LAB-{seed:02}"),
             folder: folder.path().into(),
-            listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
+            listen: Some(SocketAddr::from(([127, 0, 0, 1], port))),
             media: Capabilities::default(),
             dry_run: true,
         };
         let _runtime = self.runtime.enter();
         let desk = Desk::start(pc.clone());
-        let identity = Identity::generate().unwrap();
+        let private = *identity.private_bytes();
         let starting = Node::start(config, identity, desk.clone(), pc.clone());
         let node = self.runtime.block_on(starting).unwrap();
-        Student { pc, desk, node, folder }
+        Student { pc, desk, node, folder, seed, private }
     }
 
     /// Lets the program run for a moment.
