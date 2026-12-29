@@ -8,7 +8,10 @@ const icons = new Map(
   Object.entries(files).map(([path, svg]) => [
     path.replace(/^.*\/|\.svg$/g, ""),
     // The files are black so that the app can tint them. Here the text colour does.
-    svg.replaceAll("#000", "currentColor"),
+    svg
+      .replaceAll("#000", "currentColor")
+      // As if every line were 1 long, so that all of them can be drawn in the same way.
+      .replaceAll(/<(path|rect|circle)/g, '<$1 pathLength="1"'),
   ]),
 );
 
