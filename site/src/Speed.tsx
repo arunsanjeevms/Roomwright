@@ -1,6 +1,8 @@
 import { type CSSProperties, useEffect, useState } from "react";
 
+import { Count } from "./Count";
 import { Icon } from "./Icon";
+import { Title } from "./Title";
 import { useCalm, useSeen } from "./hooks";
 import { about, lines } from "./lines";
 import { REPOSITORY } from "./links";
@@ -53,15 +55,20 @@ function Ingredients() {
             Rust
           </dt>
           <dd>
-            <b>{about(lines.rust)} lines</b> for everything it does: the teacher console, the
-            student service, the encrypted connection and the installer.
+            <b>
+              <Count to={lines.rust} words={about} /> lines
+            </b>{" "}
+            for everything it does: the teacher console, the student service, the encrypted
+            connection and the installer.
           </dd>
         </div>
         <div className="slint">
           <dt>Slint</dt>
           <dd>
-            <b>{about(lines.slint)} lines</b> for how its windows look. They are turned into Rust
-            when it is built.
+            <b>
+              <Count to={lines.slint} words={about} /> lines
+            </b>{" "}
+            for how its windows look. They are turned into Rust when it is built.
           </dd>
         </div>
         <div>
@@ -93,17 +100,21 @@ export function Speed() {
   return (
     <section className="speed" id="rust" aria-labelledby="rust-title">
       <div className="heading">
-        <h2 id="rust-title">Built completely in Rust</h2>
-        <p>
+        <Title id="rust-title" text="Built completely in Rust" />
+        <p data-rise>
           Programs in Rust run about as fast as those in C and C++, and its compiler rejects the
-          memory mistakes behind many of the worst security holes. Software that reaches every PC
-          in a school should have both, so everything Roomwright does is written in Rust.
+          memory mistakes behind many of the worst security holes. Software that reaches every PC in
+          a school should have both, so everything Roomwright does is written in Rust.
         </p>
       </div>
       <Ingredients />
       <div className="heading">
-        <h3 id="speed-title">Thirty PCs locked in {measured.lock} milliseconds</h3>
-        <p>
+        <Title
+          as="h3"
+          id="speed-title"
+          text={`Thirty PCs locked in ${measured.lock} milliseconds`}
+        />
+        <p data-rise>
           Press a button to replay what we measured, slowed down {SLOWER} times so that you can see
           it happen.
         </p>
@@ -121,7 +132,7 @@ export function Speed() {
         </div>
         <div className="replay-side">
           <p className="stopwatch">
-            {event.ms} <span>milliseconds for all 30</span>
+            <Count to={event.ms} /> <span>milliseconds for all 30</span>
           </p>
           <div className="replay-buttons" role="group" aria-label="What to replay">
             {events.map(({ name }, index) => (
@@ -141,7 +152,7 @@ export function Speed() {
       </div>
       <dl className="facts">
         {facts.map(([title, text]) => (
-          <div key={title}>
+          <div key={title} data-rise>
             <dt>{title}</dt>
             <dd>{text}</dd>
           </div>
