@@ -7,6 +7,7 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -17,12 +18,15 @@ use roomwright_console::{
     files::Wanted,
     pictures::Pictures,
     practice::PracticeClass,
+    profiles::{FIRST, Profiles},
+    sign_in::SignIn,
+    teachers::SignedIn,
     ui::{
         DeskState, DeskView, LookWindow, MainWindow, PlayerState, PlayerWindow, ReportsWindow,
-        SheetKind, TerminalWindow, Theme,
+        SheetKind, SignInWindow, TerminalWindow, Theme,
     },
 };
-use rw_console::{Console, ConsoleConfig};
+use rw_console::{Console, ConsoleConfig, ConsoleSettings};
 use rw_link::Identity;
 use rw_ui::offscreen::{Actor, Stage};
 use slint::{
@@ -48,6 +52,8 @@ const SCALE: f32 = 1.5;
 /// A picture that the teacher can hand out.
 const PICTURE: &str = "The water cycle.png";
 
+const PASSWORD: &str = "blue whale 7";
+
 type Done = Result<(), Box<dyn Error>>;
 
 pub struct Show {
@@ -61,7 +67,7 @@ pub struct Show {
     documents: PathBuf,
     /// The text that the teacher copied last.
     clipboard: Rc<RefCell<String>>,
-    _folder: TempDir,
+    folder: TempDir,
 }
 
 impl Show {
@@ -74,7 +80,10 @@ impl Show {
         let pictures = Pictures::start(mailbox.signals())?;
         let config =
             ConsoleConfig { zone: TimeZone::system(), ..ConsoleConfig::new(folder.path().into()) };
-        let starting = Console::start(config, Identity::generate()?, pictures.handler());
+        let profiles = Profiles::new(folder.path());
+        let identity = Arc::new(profiles.open(FIRST, "")?);
+        let own = Identity::from_private((*identity.private_bytes()).into())?;
+        let starting = Console::start(config, own, pictures.handler());
         let (console, events) = runtime.block_on(starting)?;
         let handle = console.handle();
         handle.change_settings(|settings| {
@@ -108,6 +117,7 @@ impl Show {
                 Ok(())
             }),
             paste: Box::new(move || Ok(pasted.borrow().clone())),
+            teacher: Some(SignedIn { profiles, id: FIRST, identity }),
             open_practice: None,
             screen: Box::new(MadeUpScreen::new(&stage)?),
             keep_key: Box::new(|_| Ok(())),
@@ -127,7 +137,7 @@ impl Show {
             runtime,
             documents,
             clipboard,
-            _folder: folder,
+            folder,
         };
         show.colours(ColorScheme::Light);
         if with_class {
@@ -304,6 +314,29 @@ impl Show {
     pub fn dialog(&self, sheet: SheetKind) {
         self.window().invoke_open(sheet);
         self.wait(Duration::from_millis(50));
+    }
+
+    /// Two colleagues begin to use this PC, one of them without a password.
+    pub fn colleagues(&self) -> Done {
+        let profiles = Profiles::new(self.folder.path());
+        let identity = profiles.open(FIRST, "")?;
+        for (name, password) in [("Mr Lind", Some(PASSWORD)), ("Dr Adler", None)] {
+            let settings =
+                ConsoleSettings { display_name: name.into(), ..ConsoleSettings::default() };
+            profiles.add(&identity, &settings, password)?;
+        }
+        Ok(profiles.set_password(FIRST, &identity, Some(PASSWORD))?)
+    }
+
+    /// The window that comes before the console, for the first few of the teachers.
+    pub fn sign_in(&self, teachers: usize, action: impl FnOnce(&Door) -> Done) -> Done {
+        let profiles = Profiles::new(self.folder.path());
+        let mut all = profiles.list()?;
+        all.truncate(teachers);
+        let sign_in = SignIn::new(profiles, all, |_, _| ())?;
+        let height = sign_in.window().get_usual_height();
+        self.stage.show(sign_in.window(), 420.0, height, SCALE)?;
+        action(&Door { show: self, sign_in })
     }
 
     /// Looks at reports for a while.
@@ -510,6 +543,39 @@ impl Playing<'_> {
         let actor = self.show.stage.on(&self.window);
         actor.picture()?;
         self.show.wait(Duration::from_millis(250));
+        actor.save(&self.show.out.join(format!("{name}.png")))
+    }
+}
+
+/// The window that asks who is teaching.
+pub struct Door<'a> {
+    show: &'a Show,
+    sign_in: Rc<SignIn>,
+}
+
+impl Door<'_> {
+    fn window(&self) -> &SignInWindow {
+        self.sign_in.window()
+    }
+
+    pub fn colours(&self, scheme: ColorScheme) {
+        Theme::get(self.window()).invoke_choose(scheme);
+    }
+
+    pub fn click(&self, name: &str) {
+        click_in(self.show, self.window(), name);
+        self.show.wait(Duration::from_millis(100));
+    }
+
+    pub fn type_text(&self, text: &str) {
+        self.show.stage.on(self.window()).type_text(text);
+        self.show.breathe();
+    }
+
+    pub fn save(&self, name: &str) -> Done {
+        let actor = self.show.stage.on(self.window());
+        actor.picture()?;
+        self.show.wait(Duration::from_millis(400));
         actor.save(&self.show.out.join(format!("{name}.png")))
     }
 }
