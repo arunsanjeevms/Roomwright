@@ -68,7 +68,7 @@ export component FocusRing inherits Rectangle {
 }
 
 // The part every clickable control shares: pointer, keyboard and focus.
-component Pressable inherits Rectangle {
+export component Pressable inherits Rectangle {
     in property <bool> enabled: true;
     out property <bool> hovered: touch.has-hover;
     out property <bool> pressed: touch.pressed;
