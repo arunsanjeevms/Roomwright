@@ -60,6 +60,16 @@ pub fn idle_time() -> Duration {
     Duration::from_millis(u64::from(idle))
 }
 
+/// The app that somebody is using.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppInFront {
+    pub window: u64,
+    /// What people call it.
+    pub name: String,
+    /// Its file, such as "notepad.exe".
+    pub file: String,
+}
+
 /// Finds out which app is in front, under the name people know it by.
 #[derive(Default)]
 pub struct AppWatcher {
@@ -68,7 +78,7 @@ pub struct AppWatcher {
 
 impl AppWatcher {
     /// `None` when no app is in front, or it can't be asked.
-    pub fn in_front(&mut self) -> Option<String> {
+    pub fn in_front(&mut self) -> Option<AppInFront> {
         // SAFETY: takes no arguments, and a null window is handled below.
         let window = unsafe { GetForegroundWindow() };
         if window.is_invalid() {
@@ -79,14 +89,12 @@ impl AppWatcher {
         if path.to_lowercase().ends_with("\\applicationframehost.exe") {
             path = process_path(inner_process(window)?)?;
         }
-        if let Some(name) = self.names.get(&path) {
-            return Some(name.clone());
-        }
-        let name = description(&path).or_else(|| {
-            Path::new(&path).file_stem().map(|stem| stem.to_string_lossy().into_owned())
-        })?;
-        self.names.insert(path, name.clone());
-        Some(name)
+        let file = Path::new(&path).file_name()?.to_string_lossy().into_owned();
+        let name = self.names.entry(path).or_insert_with_key(|path| {
+            let stem = || Path::new(path).file_stem().unwrap_or_default().to_string_lossy();
+            description(path).unwrap_or_else(|| stem().into_owned())
+        });
+        Some(AppInFront { window: window.0 as u64, name: name.clone(), file })
     }
 }
 
