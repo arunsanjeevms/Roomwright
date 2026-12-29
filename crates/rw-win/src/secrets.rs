@@ -123,6 +123,23 @@ impl SecretFile {
         file.write_all(&sealed).and_then(|()| file.sync_all()).map_err(|e| self.file_error(e))
     }
 
+    /// Puts a new secret in the place of the old one, once it is on disk and can be read
+    /// again. Until then, nothing happens to the old one.
+    pub fn replace(&self, plain: &[u8]) -> Result<(), SecretFileError> {
+        let new = Self { path: self.path.with_extension("new"), ..*self };
+        match fs::remove_file(&new.path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                return Err(new.file_error(error));
+            }
+            _ => {}
+        }
+        new.create(plain)?;
+        if new.load()?.is_none_or(|written| written.as_slice() != plain) {
+            return Err(new.file_error(io::ErrorKind::InvalidData.into()));
+        }
+        fs::rename(&new.path, &self.path).map_err(|error| self.file_error(error))
+    }
+
     fn file_error(&self, source: io::Error) -> SecretFileError {
         SecretFileError::File { path: self.path.clone(), source }
     }
@@ -144,6 +161,18 @@ mod tests {
 
         fs::write(&path, b"damaged").unwrap();
         assert!(matches!(file.load(), Err(SecretFileError::Unreadable { .. })));
+    }
+
+    #[test]
+    fn a_secret_can_be_replaced_even_after_a_try_that_broke_off() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("console.rwkey");
+        let file = SecretFile::new(&path, "test key", Scope::User);
+        file.create(b"the old one").unwrap();
+        fs::write(folder.path().join("console.new"), b"half").unwrap();
+        file.replace(b"the new one").unwrap();
+        assert_eq!(file.load().unwrap().unwrap().as_slice(), b"the new one");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
     }
 
     #[test]
