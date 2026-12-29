@@ -14,4 +14,4 @@ pub use csv::to_csv;
 pub use read::read_csv;
 pub use report::{About, By, Question, Report};
 pub use table::{Cell, Column, Table, Width};
-pub use xlsx::to_xlsx;
+pub use xlsx::{to_workbook, to_xlsx};

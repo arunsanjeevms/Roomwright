@@ -33,14 +33,26 @@ const SHEET_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsh
 /// Dates are in this time zone. A second sheet says what the report is about, one line
 /// for each of these pairs.
 pub fn to_xlsx(table: &Table, about: &[(&str, String)], zone: &TimeZone) -> Vec<u8> {
+    to_workbook(&[("Report", table)], about, zone)
+}
+
+/// The same with several tables, each on a sheet of its own with this name. Excel takes
+/// no more than 31 letters for it, and only a few signs.
+pub fn to_workbook(
+    tables: &[(&str, &Table)],
+    about: &[(&str, String)],
+    zone: &TimeZone,
+) -> Vec<u8> {
     let mut sheets = Vec::new();
-    let mut parts = table.rows.chunks(MOST_ROWS);
-    let first = parts.next().unwrap_or_default();
-    sheets.push(("Report".to_owned(), sheet(table, first, zone)));
-    sheets.push(("About".to_owned(), about_sheet(about)));
-    for (number, rows) in (2..).zip(parts) {
-        sheets.push((format!("Report {number}"), sheet(table, rows, zone)));
+    for (name, table) in tables {
+        let mut parts = table.rows.chunks(MOST_ROWS);
+        let first = parts.next().unwrap_or_default();
+        sheets.push(((*name).to_owned(), sheet(table, first, zone)));
+        for (number, rows) in (2..).zip(parts) {
+            sheets.push((format!("{name} {number}"), sheet(table, rows, zone)));
+        }
     }
+    sheets.push(("About".to_owned(), about_sheet(about)));
 
     let mut zip = Zip::default();
     let mut add =
@@ -239,6 +251,20 @@ mod tests {
             assert!(sheet.contains(wanted), "{wanted} isn't in {sheet}");
         }
         assert!(part(&files, "xl/worksheets/sheet2.xml").contains("Monday &amp; Tuesday"));
+    }
+
+    #[test]
+    fn every_table_gets_a_sheet() {
+        let table = example();
+        let tables = [("PCs", &table), ("Drives", &table)];
+        let files = unpack(&to_workbook(&tables, &[], &TimeZone::UTC));
+        let list = part(&files, "xl/workbook.xml");
+        for wanted in
+            ["\"PCs\" sheetId=\"1\"", "\"Drives\" sheetId=\"2\"", "\"About\" sheetId=\"3\""]
+        {
+            assert!(list.contains(wanted), "{wanted} isn't in {list}");
+        }
+        assert!(part(&files, "xl/worksheets/sheet2.xml").contains("Most memory"));
     }
 
     #[test]
