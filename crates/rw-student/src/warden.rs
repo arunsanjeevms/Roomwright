@@ -34,7 +34,7 @@ const SAVE_EVERY: Duration = Duration::from_secs(60);
 /// Other programs may change back what the rules have changed.
 const ENFORCE_AGAIN: Duration = Duration::from_secs(5 * 60);
 /// Seconds without touching anything. Someone who only reads still counts as there.
-const AWAY_AFTER: u32 = 5 * 60;
+pub(crate) const AWAY_AFTER: u32 = 5 * 60;
 /// While nothing can change by itself.
 const LONG: Duration = Duration::from_secs(60 * 60);
 /// So many wrong passwords in this time, and no more are looked at.

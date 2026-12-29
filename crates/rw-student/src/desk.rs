@@ -19,11 +19,14 @@ use tokio::{
 };
 
 use crate::{
-    AskAgain, CommandLine, Deed, Disk, EyesUp, InUse, Leaving, News, Received, RulesHere, Scene,
-    SessionId, SharedScreen, SoundLimit, StudentAction, TimeLeft, Viewer, Watching,
+    AskAgain, CommandLine, Deed, Disk, EyesUp, InUse, Leaving, News, NotesShown, Received,
+    RulesHere, Scene, SessionId, SharedScreen, SoundLimit, StudentAction, TimeLeft, Viewer,
+    Watching,
     files::Files,
     guard::{Caught, Guard, Guarded},
+    observer::Observer,
     streams::{self, Hub},
+    tally::Glance,
     terminals::Terminal,
     warden::ToWarden,
 };
@@ -106,6 +109,9 @@ pub(crate) enum Order {
     /// goes beyond them.
     Rules(Option<Box<RulesHere>>, mpsc::Sender<ToWarden>),
     Time(Option<TimeLeft>),
+    /// This is noted from now on, or nothing. The notekeeper wants to know what is
+    /// going on here.
+    Notes(Option<NotesShown>, mpsc::Sender<Glance>),
     /// Something for the student to know.
     Tell(News),
     /// Answers once everything before it has been carried out.
@@ -182,6 +188,10 @@ impl DeskHandle {
 
     pub(crate) async fn time(&self, time: Option<TimeLeft>) {
         let _ = self.orders.send(Order::Time(time)).await;
+    }
+
+    pub(crate) async fn notes(&self, notes: Option<NotesShown>, keeper: mpsc::Sender<Glance>) {
+        let _ = self.orders.send(Order::Notes(notes, keeper)).await;
     }
 
     pub(crate) async fn tell(&self, news: News) {
@@ -284,6 +294,9 @@ pub struct Desk {
     warden: Option<mpsc::Sender<ToWarden>>,
     /// Watches over programs and pages, while there are rules for them.
     guard: Option<Guard>,
+    notes: Option<NotesShown>,
+    /// Looks at what is going on here, while that is noted.
+    observer: Option<Observer>,
     locked: bool,
     loudest: Option<u8>,
     shown: Scene,
@@ -313,6 +326,8 @@ impl Desk {
             time: None,
             warden: None,
             guard: None,
+            notes: None,
+            observer: None,
             locked: false,
             loudest: None,
             shown: Scene::default(),
@@ -340,6 +355,7 @@ impl Desk {
         self.letters.clear();
         self.leaving = None;
         (self.rules, self.time, self.guard) = (None, None, None);
+        (self.notes, self.observer) = (None, None);
         let _ = self.settle();
     }
 
@@ -407,6 +423,7 @@ impl Desk {
                 self.keep_to(rules);
             }
             Order::Time(time) => self.time = time,
+            Order::Notes(notes, keeper) => self.observe(notes, keeper),
             Order::CatchUp(done) => {
                 let _ = done.send(());
                 return;
@@ -505,8 +522,8 @@ impl Desk {
                 }
             }
             Command::Terminal(terminal) => self.use_terminal(session, terminal),
-            // The warden sees to these.
-            Command::Rules(_) => Err(Refusal::Unsupported),
+            // The warden and the notekeeper see to these.
+            Command::Rules(_) | Command::Usage(_) => Err(Refusal::Unsupported),
         };
         // The answer says how it went, so what follows from the command comes first.
         let settled = self.settle().map_err(Refusal::Failed);
@@ -538,6 +555,30 @@ impl Desk {
             (Some(guarded), Some(guard)) => guard.change(guarded),
             (Some(guarded), None) => self.guard = self.start_guard(guarded),
             (None, _) => self.guard = None,
+        }
+    }
+
+    /// Has this much noted from now on.
+    fn observe(&mut self, notes: Option<NotesShown>, keeper: mpsc::Sender<Glance>) {
+        let what = |notes: &Option<NotesShown>| notes.as_ref().map(|notes| notes.settings);
+        if what(&self.notes) != what(&notes) {
+            let from = notes.as_ref().or(self.notes.as_ref()).map(|notes| notes.from.clone());
+            let deed = what(&notes).map_or(Deed::KeepsNoNotes, Deed::KeepsNotes);
+            self.platform.tell(&News { from: from.unwrap_or_default(), deed });
+        }
+        self.notes = notes;
+        let wanted = what(&self.notes).filter(|what| what.needs_a_look());
+        match (wanted, &self.observer) {
+            (Some(what), Some(observer)) => observer.change(what),
+            (Some(what), None) => {
+                // One that finds no room is missed, but the next one follows soon.
+                let tell = move |glance| drop(keeper.try_send(glance));
+                let observer = Observer::start(self.platform.clone(), what, tell);
+                self.observer = observer
+                    .inspect_err(|error| tracing::error!(%error, "nothing can be noted"))
+                    .ok();
+            }
+            (None, _) => self.observer = None,
         }
     }
 
@@ -991,6 +1032,7 @@ impl Desk {
             sound: limits.chain(by_the_rules).min_by_key(|limit| limit.loudest),
             rules: self.rules.as_ref().map(|rules| rules.shown.clone()),
             time: self.time.clone(),
+            notes: self.notes.clone(),
         }
     }
 
