@@ -24,7 +24,8 @@ use roomwright_console::{
 use rw_console::{Console, ConsoleConfig, ConsoleHandle, ConsoleSettings, KnownPc, MediaHandler};
 use rw_link::{EnrolmentFile, Identity};
 use rw_proto::{
-    Capabilities, Command, InputEvent, MediaPacket, MediaPayload, PublicKey, Role, TalkCommand,
+    Capabilities, Command, InputEvent, MediaPacket, MediaPayload, Part, PublicKey, Role,
+    TalkCommand,
 };
 use rw_store::SettingsFile;
 use rw_student::{
@@ -59,6 +60,10 @@ pub struct Off {
 }
 
 impl Student {
+    pub fn key(&self) -> PublicKey {
+        self.node.public_key()
+    }
+
     pub fn watching(&self) -> Watching {
         self.pc.watching()
     }
@@ -108,6 +113,8 @@ pub struct Teacher {
     pub screen: Seen,
     /// How often a password for recordings was kept.
     pub kept_keys: Rc<Cell<u32>>,
+    /// How often the alarm has sounded.
+    pub alarms: Rc<Cell<u32>>,
     /// How many bytes are free where recordings go.
     pub free_space: Arc<AtomicU64>,
 }
@@ -129,6 +136,11 @@ impl Teacher {
                 ..ConsoleSettings::default()
             })
             .unwrap();
+        Self::open_in(folder, practice)
+    }
+
+    /// With all that an earlier lesson has left in this folder.
+    pub fn open_in(folder: TempDir, practice: bool) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -169,6 +181,7 @@ impl Teacher {
         let raised = Rc::<Cell<u32>>::default();
         let screen = Seen::default();
         let kept_keys = Rc::<Cell<u32>>::default();
+        let alarms = Rc::<Cell<u32>>::default();
         let around = Surroundings {
             place_window: Box::new(|_, _, _| ()),
             raise: Box::new({
@@ -220,6 +233,10 @@ impl Teacher {
                 }
             }),
             plays_video: Box::new(|| true),
+            sound_alarm: Box::new({
+                let alarms = Rc::clone(&alarms);
+                move || alarms.set(alarms.get() + 1)
+            }),
             open_practice: (!practice).then(|| -> OpenPractice {
                 let opened = Rc::clone(&practice_opened);
                 Box::new(move || {
@@ -250,6 +267,7 @@ impl Teacher {
             last_close_up,
             screen,
             kept_keys,
+            alarms,
             free_space,
         }
     }
@@ -298,7 +316,8 @@ impl Teacher {
         SettingsFile::new(folder.path().join("student.toml"))
             .save(&StudentSettings { consoles, ..StudentSettings::default() })
             .unwrap();
-        self.open_student(folder, seed, Identity::generate().unwrap(), 0)
+        let pc = Arc::new(SimulatedPc::new(seed));
+        self.open_student(folder, pc, seed, Identity::generate().unwrap(), 0)
     }
 
     pub fn switch_off(&self, student: Student) -> Off {
@@ -310,14 +329,27 @@ impl Teacher {
 
     /// It comes back with the same key and at the same address, and the console knows.
     pub fn switch_on(&self, off: Off) -> Student {
+        self.switch_on_without(off, |_| false)
+    }
+
+    /// Somebody has opened it in the meantime.
+    pub fn switch_on_without(&self, off: Off, taken: impl Fn(&Part) -> bool) -> Student {
         let identity = Identity::from_private(off.private.into()).unwrap();
-        let student = self.open_student(off.folder, off.seed, identity, off.port);
+        let pc = Arc::new(SimulatedPc::new(off.seed));
+        pc.take_away(taken);
+        let student = self.open_student(off.folder, pc, off.seed, identity, off.port);
         self.handle().reconnect();
         student
     }
 
-    fn open_student(&self, folder: TempDir, seed: u32, identity: Identity, port: u16) -> Student {
-        let pc = Arc::new(SimulatedPc::new(seed));
+    fn open_student(
+        &self,
+        folder: TempDir,
+        pc: Arc<SimulatedPc>,
+        seed: u32,
+        identity: Identity,
+        port: u16,
+    ) -> Student {
         let config = NodeConfig {
             name: format!("LAB-{seed:02}"),
             folder: folder.path().into(),

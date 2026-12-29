@@ -3,6 +3,8 @@
 
 #[path = "interface/colleague.rs"]
 mod colleague;
+#[path = "interface/equipment.rs"]
+mod equipment;
 #[path = "interface/files.rs"]
 mod files;
 #[path = "interface/names.rs"]
@@ -640,7 +642,8 @@ fn desks_are_chosen_with_the_mouse_and_the_keyboard() {
     teacher.main().right_click(x, y);
     assert_eq!(teacher.chosen(), ["LAB-03"]);
     // "Look at screen" is its first line.
-    teacher.main().click(x + 60.0, y + 22.0);
+    teacher.main().key(Key::DownArrow);
+    teacher.main().key(Key::Return);
     teacher.until("the menu works", || teacher.app.look_window().is_some());
     assert_eq!(teacher.app.look_window().unwrap().get_student(), "LAB-03");
     teacher.close();
