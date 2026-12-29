@@ -109,11 +109,11 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 
 | ID | Feature | Milestone | Status | Evidence and notes |
 |---|---|---|---|---|
-| REC-01 | Record by hand, on a weekly schedule, or while connected | 6 | Planned | Students see a banner |
-| REC-02 | Interval, quality, monitor, only on change, split by size | 6 | Planned | |
-| REC-03 | Delete recordings after a set number of days | 6 | Planned | |
-| REC-04 | Encrypt recordings; export to MP4 | 6 | Planned | |
-| REC-05 | Save as MP4, MKV or numbered JPEG pictures | 6 | Planned | |
+| REC-01 | Record by hand, on a weekly schedule, or while connected | 6 | Next | Students see a banner. The console has to be open. [recording tests](crates/rw-console/tests/recording.rs), [interface tests](apps/console/tests/interface/recording.rs). Not tried on a real student PC yet |
+| REC-02 | Interval, quality, monitor, only on change, split by size | 6 | Next | A still screen always adds nothing, so there is no switch for it. Every monitor or the main one. [recorder tests](crates/rw-console/src/recorder.rs), [interface tests](apps/console/tests/interface/recording.rs). Not tried on a real student PC yet |
+| REC-03 | Delete recordings after a set number of days | 6 | Next | [recording tests](crates/rw-console/src/recording.rs) |
+| REC-04 | Encrypt recordings; export to MP4 | 6 | Next | Every new password gets a key of its own. Single pictures can't be encrypted. [vault tests](crates/rw-record/src/vault.rs), [interface tests](apps/console/tests/interface/recording.rs) |
+| REC-05 | Save as MP4, MKV or numbered JPEG pictures | 6 | Next | Screens only, without sound. Windows' own player reads both kinds of film. [film tests](crates/rw-media/tests/recordings.rs), [recording tests](crates/rw-console/tests/recording.rs) |
 | REP-01 | App use, active and idle time, sign-ins | 6 | Planned | Off by default |
 | REP-02 | Websites visited, by student, PC and time | 6 | Planned | Differs: Off by default, then site names only. An administrator can add page addresses and titles at install. Text after `?` or `#` and private windows are never recorded |
 | REP-03 | Filter by date, PC, student and app; tables and charts | 6 | Planned | |
@@ -142,7 +142,7 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | ID | Feature | Milestone | Status | Evidence and notes |
 |---|---|---|---|---|
 | CON-01 | Shared history in PostgreSQL | 8 | Planned | |
-| CON-02 | Save recordings to a network folder | 6 | Planned | |
+| CON-02 | Save recordings to a network folder | 6 | Next | If the folder can't be reached, the console says so and tries again. [recorder tests](crates/rw-console/src/recorder.rs). Not tried with a real file server yet |
 | CON-03 | Upload to S3-compatible storage, Google Cloud, Azure, WebDAV | 8 | Planned | |
 | CON-04 | Upload over SFTP | 8 | Planned | Depends on finding a library that needs no C compiler |
 | CON-05 | Send events to a web address as JSON | 8 | Planned | |
