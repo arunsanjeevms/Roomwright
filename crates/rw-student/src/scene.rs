@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use rw_policy::{apps::AppPolicy, sites::SitePolicy};
 use rw_proto::{
     Answer, Blocked, InputEvent, Letter, MessageId, PowerAction, PublicKey, Reply, Role,
-    RunCommand, ShareOptions,
+    RunCommand, ShareOptions, UsageSettings,
 };
 use serde::{Deserialize, Serialize};
 
@@ -89,6 +89,16 @@ pub struct RulesShown {
     pub until: Option<i64>,
 }
 
+/// What this PC notes about how it is used, for the student to look up.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotesShown {
+    /// Who wanted it.
+    pub from: String,
+    pub settings: UsageSettings,
+    /// Who can read the notes.
+    pub readers: Vec<String>,
+}
+
 /// Rules as far as they concern whoever is signed in.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RulesHere {
@@ -149,6 +159,8 @@ pub struct Scene {
     /// The rules that apply right now.
     pub rules: Option<RulesShown>,
     pub time: Option<TimeLeft>,
+    /// `None` while nothing is noted.
+    pub notes: Option<NotesShown>,
 }
 
 /// Something that a teacher or their rules have just done here, for the student to
@@ -198,6 +210,10 @@ pub enum Deed {
     SetRules(String),
     /// No rules apply any more.
     LiftedRules,
+    /// From now on this PC keeps notes about how it is used.
+    KeepsNotes(UsageSettings),
+    /// It no longer does.
+    KeepsNoNotes,
     /// Gave this many more minutes for today.
     GaveTime(u32),
     /// The time for today is nearly over.

@@ -6,7 +6,8 @@
 //! because on a real PC they run in different processes. What concerns the PC as a
 //! whole goes to a caretaker beside the network, which works without a user. A
 //! warden next to it keeps the rules, and a guard beside the desk sees that
-//! programs and web pages follow them.
+//! programs and web pages follow them. In the same way a notekeeper writes down how the
+//! PC is used, if an administrator wants that, and an observer beside the desk looks.
 
 mod caretaker;
 mod desk;
@@ -15,6 +16,8 @@ mod files;
 mod guard;
 mod logbook;
 mod node;
+mod notekeeper;
+mod observer;
 mod player;
 mod remote;
 mod rulebook;
@@ -24,20 +27,22 @@ mod simulated;
 mod simulated_disk;
 mod simulated_shell;
 mod streams;
+mod tally;
 mod terminals;
 mod warden;
 
-pub use caretaker::{Machine, MachineRules};
+pub use caretaker::{Machine, MachineRules, ProcessCost};
 pub use desk::{ConsolePort, Desk, DeskHandle, Platform, Running};
 pub use enrolled::{DEFAULT_PORT, EnrolledConsole, StudentSettings};
 pub use files::{Disk, SPARE_ROOM};
-pub use guard::{InUse, OpenPage, OpenProgram};
+pub use guard::{InFront, InUse, OpenPage, OpenProgram};
 pub use node::{Node, NodeConfig, NodeError};
 pub use player::{AskAgain, Player, Showing};
 pub use remote::{Switchboard, run_agent};
 pub use scene::{
-    Deed, Ending, EyesUp, Leaving, News, Password, Received, Refused, RulesHere, RulesShown, Scene,
-    SessionId, SharedScreen, SoundLimit, StudentAction, TimeLeft, Viewer, Watching,
+    Deed, Ending, EyesUp, Leaving, News, NotesShown, Password, Received, Refused, RulesHere,
+    RulesShown, Scene, SessionId, SharedScreen, SoundLimit, StudentAction, TimeLeft, Viewer,
+    Watching,
 };
 pub use simulated::{Pressed, SimulatedPc};
 pub use simulated_disk::SimulatedDisk;
