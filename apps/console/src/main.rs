@@ -5,20 +5,24 @@ use std::{
     fs,
     net::SocketAddr,
     path::{Path, PathBuf},
+    process::Command,
     rc::{Rc, Weak},
     sync::{Arc, Mutex},
     time::Duration,
 };
 
 use anyhow::{Context, bail};
-use jiff::tz::TimeZone;
+use jiff::{Timestamp, tz::TimeZone};
 use roomwright_console::{
     app::{App, Mailbox, NewFile, OpenPractice, Surroundings},
     files::Wanted,
     own_screen::{self, RealScreen},
     pictures::Pictures,
     practice::PracticeClass,
+    profiles::{FIRST, Hold, Profile, Profiles},
     recording_keys::{Kept, KeyChain},
+    sign_in::SignIn,
+    teachers::{SignedIn, needs_sign_in},
 };
 use rw_console::{Console, ConsoleConfig, WindowPlace};
 use rw_link::Identity;
@@ -29,7 +33,6 @@ use rw_win::{
     dialogs::{self, FileDialog, Pick},
     folders, launch, network,
     place::{Area, opening},
-    secrets::{Scope, SecretFile},
     system,
 };
 use slint::{
@@ -37,6 +40,7 @@ use slint::{
     winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent},
 };
 use tempfile::TempDir;
+use tokio::runtime::Runtime;
 use zeroize::Zeroizing;
 
 /// The windows are gone by then, so nobody could tell that the program still runs.
@@ -44,6 +48,27 @@ const LONGEST_FAREWELL: Duration = Duration::from_secs(10);
 
 thread_local! {
     static CURRENT: RefCell<Weak<App>> = const { RefCell::new(Weak::new()) };
+}
+
+/// Everything that is open while the main window is.
+struct Running {
+    app: Rc<App>,
+    console: Console,
+    class: Option<PracticeClass>,
+    runtime: Runtime,
+    /// The practice class's own folder goes away with it.
+    _folder: Option<TempDir>,
+    /// Lets the next console open this folder.
+    _hold: Option<Hold>,
+}
+
+struct Options {
+    practice: bool,
+    /// Usually this user's own folder. Another one is for trying things out without
+    /// touching the real data.
+    folder: Option<PathBuf>,
+    /// The one that signs out may still be closing.
+    signed_out: bool,
 }
 
 fn main() {
@@ -55,24 +80,147 @@ fn main() {
 }
 
 fn run() -> anyhow::Result<()> {
-    let practice = std::env::args_os().nth(1).is_some_and(|option| option == "--practice");
-    // The made-up class gets a console with a folder of its own, which goes away
-    // with it. The real one's settings and key stay out of it.
-    let own_folder = match practice {
-        true => Some(TempDir::with_prefix("Roomwright practice ").context("making a folder")?),
-        false => None,
-    };
-    let folder = match &own_folder {
-        Some(own) => own.path().to_owned(),
-        None => data_folder()?,
-    };
-    fs::create_dir_all(&folder).with_context(|| format!("creating {}", folder.display()))?;
-    start_log(&folder);
-    let identity = identity(&folder)?;
-
+    let options = options()?;
     // It takes a moment, and nobody should have to wait for it.
     std::thread::spawn(h264::probe);
+    slint::BackendSelector::new()
+        .with_winit_window_attributes_hook(own_screen::window_attributes)
+        .select()?;
+    if !closing::protect_event_loop() {
+        tracing::warn!("the event loop could not be protected");
+    }
 
+    let running = Rc::new(RefCell::new(Ok(None)));
+    let sign_in = if options.practice {
+        *running.borrow_mut() = Ok(Some(open_practice()?));
+        None
+    } else {
+        let root = match &options.folder {
+            Some(folder) => folder.clone(),
+            None => folders::local_app_data()?.join("Roomwright").join("Console"),
+        };
+        fs::create_dir_all(&root).with_context(|| format!("creating {}", root.display()))?;
+        start_log(&root);
+        let profiles = Profiles::new(root);
+        let patience = if options.signed_out { LONGEST_FAREWELL } else { Duration::ZERO };
+        let Some(hold) = profiles.hold(patience + Duration::from_secs(2))? else {
+            bail!("it is already open in another window");
+        };
+        let teachers = profiles.list()?;
+        if needs_sign_in(&teachers) {
+            Some(ask_who(profiles, teachers, hold, &running)?)
+        } else {
+            let identity = profiles.open(FIRST, "")?;
+            *running.borrow_mut() = Ok(Some(open_console(profiles, FIRST, identity, hold)?));
+            None
+        }
+    };
+    slint::run_event_loop_until_quit()?;
+
+    end_within(LONGEST_FAREWELL);
+    CURRENT.set(Weak::new());
+    drop(sign_in);
+    let running = std::mem::replace(&mut *running.borrow_mut(), Ok(None))?;
+    let Some(Running { app, console, class, runtime, _folder, _hold }) = running else {
+        // Nobody has signed in.
+        return Ok(());
+    };
+    if app.signs_out()
+        && let Err(error) = start_again(&options)
+    {
+        dialogs::tell("Roomwright didn't start again", &capital(&format!("{error}.")));
+    }
+    drop(app);
+    if let Some(class) = class {
+        runtime.block_on(class.stop());
+    }
+    runtime.block_on(console.stop());
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    Ok(())
+}
+
+fn options() -> anyhow::Result<Options> {
+    let mut options = Options { practice: false, folder: None, signed_out: false };
+    let mut arguments = std::env::args_os().skip(1);
+    while let Some(option) = arguments.next() {
+        match option.to_str() {
+            Some("--practice") => options.practice = true,
+            Some("--signed-out") => options.signed_out = true,
+            Some("--folder") => {
+                let folder = arguments.next().context("--folder needs a path")?;
+                options.folder = Some(folder.into());
+            }
+            _ => bail!("the option {} is unknown", option.display()),
+        }
+    }
+    Ok(options)
+}
+
+/// The new one waits until this one has closed.
+fn start_again(options: &Options) -> std::io::Result<()> {
+    let mut again = Command::new(std::env::current_exe()?);
+    if let Some(folder) = &options.folder {
+        again.arg("--folder").arg(folder);
+    }
+    again.arg("--signed-out").spawn().map(drop)
+}
+
+/// Shows the window that asks who is teaching. It opens the console for them.
+fn ask_who(
+    profiles: Profiles,
+    teachers: Vec<Profile>,
+    hold: Hold,
+    running: &Rc<RefCell<anyhow::Result<Option<Running>>>>,
+) -> anyhow::Result<Rc<SignIn>> {
+    let (all, running) = (profiles.clone(), Rc::clone(running));
+    let sign_in = SignIn::new(profiles, teachers, move |id, identity| {
+        let opened = open_console(all, id, identity, hold);
+        if opened.is_err() {
+            let _ = slint::quit_event_loop();
+        }
+        *running.borrow_mut() = opened.map(Some);
+    })?;
+    let window = sign_in.window();
+    window.window().on_close_requested(|| {
+        let _ = slint::quit_event_loop();
+        CloseRequestResponse::HideWindow
+    });
+    window.show()?;
+    Ok(sign_in)
+}
+
+/// The made-up class gets a console with a folder of its own. The real one's settings
+/// and key stay out of it.
+fn open_practice() -> anyhow::Result<Running> {
+    let folder = TempDir::with_prefix("Roomwright practice ").context("making a folder")?;
+    start_log(folder.path());
+    let config = ConsoleConfig::new(folder.path().to_owned());
+    let running = open(config, Identity::generate()?, None)?;
+    Ok(Running { _folder: Some(folder), ..running })
+}
+
+fn open_console(
+    profiles: Profiles,
+    id: u32,
+    identity: Identity,
+    hold: Hold,
+) -> anyhow::Result<Running> {
+    let mut config = ConsoleConfig::new(profiles.folder(id));
+    config.recordings = folders::videos()?.join("Roomwright");
+    if let Err(error) = profiles.learn(id, Timestamp::now()) {
+        tracing::warn!(%error, "what colleagues know about the PCs can't be read");
+    }
+    let copy = Identity::from_private(Zeroizing::new(*identity.private_bytes()))?;
+    let teacher = SignedIn { profiles, id, identity: Arc::new(copy) };
+    let running = open(config, identity, Some(teacher))?;
+    Ok(Running { _hold: Some(hold), ..running })
+}
+
+fn open(
+    config: ConsoleConfig,
+    identity: Identity,
+    teacher: Option<SignedIn>,
+) -> anyhow::Result<Running> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -88,15 +236,12 @@ fn run() -> anyhow::Result<()> {
         let _ = slint::invoke_from_event_loop(pump);
     });
     let pictures = Pictures::start(mailbox.signals()).context("starting the picture threads")?;
-    let keys = KeyChain::new(&folder);
-    let mut config = ConsoleConfig {
+    let keys = KeyChain::new(&config.folder);
+    let config = ConsoleConfig {
         room: Arc::new(|folder| rw_win::files::room(folder).ok()),
         zone: TimeZone::system(),
-        ..ConsoleConfig::new(folder)
+        ..config
     };
-    if !practice {
-        config.recordings = folders::videos()?.join("Roomwright");
-    }
     let started = runtime.block_on(Console::start(config, identity, pictures.handler()));
     let (console, events) = match started {
         Err(error) if error.is_in_use() => bail!("it is already open in another window"),
@@ -114,25 +259,12 @@ fn run() -> anyhow::Result<()> {
     });
     let has_lost_password = kept.current.is_none() && kept.is_damaged;
     handle.set_recording_keys(kept.current, kept.older);
-    let class = match practice {
-        true => Some(runtime.block_on(PracticeClass::start(&handle))?),
-        false => None,
+    let class = match teacher {
+        None => Some(runtime.block_on(PracticeClass::start(&handle))?),
+        Some(_) => None,
     };
-
-    slint::BackendSelector::new()
-        .with_winit_window_attributes_hook(own_screen::window_attributes)
-        .select()?;
-    if !closing::protect_event_loop() {
-        tracing::warn!("the event loop could not be protected");
-    }
-    let app = App::start(
-        handle,
-        events,
-        pictures,
-        mailbox,
-        surroundings(practice, keys)?,
-        runtime.handle().clone(),
-    )?;
+    let around = surroundings(teacher, keys)?;
+    let app = App::start(handle, events, pictures, mailbox, around, runtime.handle().clone())?;
     CURRENT.set(Rc::downgrade(&app));
     app.pump();
     let closing = Rc::downgrade(&app);
@@ -152,17 +284,7 @@ fn run() -> anyhow::Result<()> {
         app.ask_for_password_again();
     }
     app.window().show()?;
-    slint::run_event_loop_until_quit()?;
-
-    end_within(LONGEST_FAREWELL);
-    CURRENT.set(Weak::new());
-    drop(app);
-    if let Some(class) = class {
-        runtime.block_on(class.stop());
-    }
-    runtime.block_on(console.stop());
-    runtime.shutdown_timeout(Duration::from_secs(1));
-    Ok(())
+    Ok(Running { app, console, class, runtime, _folder: None, _hold: None })
 }
 
 /// Takes in files that are dragged onto the main window. Every file comes by itself.
@@ -192,35 +314,6 @@ fn end_within(limit: Duration) {
     });
 }
 
-/// Usually this user's own folder. `--folder <path>` uses another one, to try
-/// things out without touching the real data. `--practice` uses neither.
-fn data_folder() -> anyhow::Result<PathBuf> {
-    let mut arguments = std::env::args_os().skip(1);
-    match arguments.next() {
-        None => Ok(folders::local_app_data()?.join("Roomwright").join("Console")),
-        Some(option) if option == "--folder" => {
-            arguments.next().map(PathBuf::from).context("--folder needs a path")
-        }
-        Some(other) => bail!("the option {} is unknown", other.display()),
-    }
-}
-
-/// This console's key. One that can't be read is never replaced: every student
-/// PC would stop trusting this console.
-fn identity(folder: &Path) -> anyhow::Result<Identity> {
-    let file = SecretFile::new(folder.join("console.rwkey"), "console identity", Scope::User);
-    if let Some(stored) = file.load()? {
-        let private = <[u8; 32]>::try_from(stored.as_slice())
-            .map(Zeroizing::new)
-            .ok()
-            .context("this console's key file has the wrong length")?;
-        return Ok(Identity::from_private(private)?);
-    }
-    let identity = Identity::generate()?;
-    file.create(identity.private_bytes())?;
-    Ok(identity)
-}
-
 fn start_log(folder: &Path) {
     // Without a log file the console still works.
     if let Ok(file) = rw_store::open_log(folder, "console") {
@@ -228,7 +321,8 @@ fn start_log(folder: &Path) {
     }
 }
 
-fn surroundings(practice: bool, keys: KeyChain) -> anyhow::Result<Surroundings> {
+fn surroundings(teacher: Option<SignedIn>, keys: KeyChain) -> anyhow::Result<Surroundings> {
+    let practice = teacher.is_none();
     Ok(Surroundings {
         place_window: Box::new(place_window),
         raise: Box::new(|window| {
@@ -318,10 +412,11 @@ fn surroundings(practice: bool, keys: KeyChain) -> anyhow::Result<Surroundings> 
         keep_key: Box::new(move |key| keys.keep(key).map_err(|error| error.to_string())),
         plays_video: Box::new(|| h264::probe().decode),
         sound_alarm: Box::new(rw_win::sound::alarm),
+        teacher,
         open_practice: (!practice).then(|| -> OpenPractice {
             Box::new(|| {
                 let program = std::env::current_exe()?;
-                std::process::Command::new(program).arg("--practice").spawn().map(drop)
+                Command::new(program).arg("--practice").spawn().map(drop)
             })
         }),
         zone: TimeZone::system(),
