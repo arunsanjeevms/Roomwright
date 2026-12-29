@@ -110,6 +110,9 @@ pub struct Sharing {
 
 struct Viewer {
     seat: Seat,
+    /// The latest time that the PC was asked to show the screen. What is said about
+    /// older ones no longer counts.
+    offer: u32,
     /// The connection to send to, while they watch.
     link: Option<(u64, LinkSender)>,
     can_play: bool,
@@ -119,6 +122,7 @@ struct Viewer {
 #[derive(Default)]
 struct Crowd {
     ended: bool,
+    offers: u32,
     viewers: HashMap<PublicKey, Viewer>,
 }
 
@@ -136,7 +140,11 @@ struct Needs {
 
 impl Viewer {
     fn new() -> Self {
-        Self { seat: Seat::Waiting, link: None, can_play: false, in_step: false }
+        Self { seat: Seat::Waiting, offer: 0, link: None, can_play: false, in_step: false }
+    }
+
+    fn stand_up(&mut self, seat: Seat) {
+        *self = Self { seat, offer: self.offer, ..Self::new() };
     }
 
     fn is_late(&self) -> bool {
@@ -160,7 +168,7 @@ impl Viewer {
 impl Audience {
     fn new(pcs: impl IntoIterator<Item = PublicKey>) -> Self {
         let viewers = pcs.into_iter().map(|pc| (pc, Viewer::new())).collect();
-        Self(Arc::new(Mutex::new(Crowd { ended: false, viewers })))
+        Self(Arc::new(Mutex::new(Crowd { viewers, ..Crowd::default() })))
     }
 
     fn crowd(&self) -> MutexGuard<'_, Crowd> {
@@ -175,15 +183,26 @@ impl Audience {
         self.crowd().viewers.get(pc).map(|viewer| viewer.seat)
     }
 
-    /// Whether it changed anything.
-    pub(crate) fn set_seat(&self, pc: &PublicKey, seat: Seat) -> bool {
+    /// The PC is about to be asked. Returns the number for that.
+    fn offer(&self, pc: &PublicKey) -> u32 {
         let mut crowd = self.crowd();
-        let Some(viewer) = crowd.viewers.get_mut(pc) else { return false };
-        if seat != Seat::Watching {
-            viewer.link = None;
-            viewer.in_step = false;
+        crowd.offers += 1;
+        let offer = crowd.offers;
+        if let Some(viewer) = crowd.viewers.get_mut(pc) {
+            viewer.offer = offer;
         }
-        std::mem::replace(&mut viewer.seat, seat) != seat
+        offer
+    }
+
+    /// The student has closed what this offer had opened, or the PC refused it. Returns
+    /// whether that is news.
+    pub(crate) fn leave_seat(&self, pc: &PublicKey, offer: u32, seat: Seat) -> bool {
+        let mut crowd = self.crowd();
+        let viewer = crowd.viewers.get_mut(pc);
+        let Some(viewer) = viewer.filter(|viewer| viewer.offer == offer) else { return false };
+        let is_news = viewer.seat != seat;
+        viewer.stand_up(seat);
+        is_news
     }
 
     pub(crate) fn add(&self, pc: PublicKey) {
@@ -194,15 +213,19 @@ impl Audience {
         self.crowd().viewers.remove(pc);
     }
 
-    /// The PC has opened its window, so pictures can come.
+    /// The PC has opened its window, so pictures can come, unless the student has closed
+    /// it already.
     pub(crate) fn take_seat(
         &self,
-        pc: &PublicKey,
+        (pc, offer): (&PublicKey, u32),
         connection: u64,
         link: LinkSender,
         can: Capabilities,
     ) {
-        if let Some(viewer) = self.crowd().viewers.get_mut(pc) {
+        if let Some(viewer) = self.crowd().viewers.get_mut(pc)
+            && viewer.offer == offer
+            && viewer.seat != Seat::Closed
+        {
             let is_new = viewer.link.as_ref().is_none_or(|(old, _)| *old != connection);
             viewer.seat = Seat::Watching;
             viewer.in_step &= !is_new;
@@ -220,7 +243,7 @@ impl Audience {
         {
             return false;
         }
-        *viewer = Viewer::new();
+        viewer.stand_up(Seat::Waiting);
         true
     }
 
@@ -351,9 +374,11 @@ impl Show {
             .map(drop)
     }
 
-    pub(crate) fn options(&self, pc: &PublicKey) -> ShareOptions {
+    /// What to ask of a student who should see it. Every time counts.
+    pub(crate) fn offer(&self, pc: &PublicKey) -> ShareOptions {
         let controls = self.control == Some(*pc);
         ShareOptions {
+            offer: self.audience.offer(pc),
             stream: self.stream,
             whose: match &self.source {
                 ShareSource::Own { .. } => None,
@@ -572,7 +597,18 @@ impl Capture {
 
 #[cfg(test)]
 mod tests {
+    use rw_link::{Identity, LinkOptions, accept, connect, start};
+    use tokio::{io::duplex, join};
+
     use super::*;
+
+    /// A connection that leads nowhere.
+    async fn link() -> LinkSender {
+        let (teacher, student) = (Identity::generate().unwrap(), Identity::generate().unwrap());
+        let (here, there) = duplex(1024);
+        let (here, _) = join!(connect(here, &teacher, None), accept(there, &student));
+        start(here.unwrap(), LinkOptions::default()).0
+    }
 
     fn screen_of(pc: PublicKey) -> ShareSource {
         ShareSource::Student { pc, monitor: MonitorChoice::Primary, name: "Amira".into() }
@@ -599,7 +635,45 @@ mod tests {
         let look = ShareLook { lock_input: true, ..ShareLook::default() };
         let mut show = Show::new(screen_of(PublicKey([3; 32])), look, [a, b], StreamId(1000));
         show.control = Some(a);
-        let locks = [a, b].map(|pc| (show.options(&pc).lock_input, show.options(&pc).can_control));
+        let offers = [a, b].map(|pc| show.offer(&pc));
+        let locks = offers.map(|offer| (offer.lock_input, offer.can_control));
         assert_eq!(locks, [(false, true), (true, false)]);
+    }
+
+    #[tokio::test]
+    async fn only_the_latest_offer_counts() {
+        let pc = PublicKey([1; 32]);
+        let source = screen_of(PublicKey([3; 32]));
+        let show = Show::new(source, ShareLook::default(), [pc], StreamId(1000));
+        let (link, can) = (link().await, Capabilities::default());
+        let audience = &show.audience;
+        let seat = || audience.seat(&pc).unwrap();
+        let opens = |offer| audience.take_seat((&pc, offer), 7, link.clone(), can);
+        let first = show.offer(&pc).offer;
+        // The answer comes after the student has closed the screen.
+        assert!(audience.leave_seat(&pc, first, Seat::Closed));
+        opens(first);
+        assert_eq!(seat(), Seat::Closed);
+
+        // The teacher shows it again, and nothing from before gets in the way.
+        audience.add(pc);
+        let second = show.offer(&pc).offer;
+        opens(first);
+        assert!(seat() == Seat::Waiting && !audience.leave_seat(&pc, first, Seat::Closed));
+        opens(second);
+        assert_eq!(seat(), Seat::Watching);
+
+        // It is about to appear in another way when the student closes it, so it comes
+        // back in a moment.
+        let third = show.offer(&pc).offer;
+        assert!(!audience.leave_seat(&pc, second, Seat::Closed) && seat() == Seat::Watching);
+        opens(third);
+        assert_eq!(seat(), Seat::Watching);
+
+        // The next connection has asked already when the old one ends.
+        let fourth = show.offer(&pc).offer;
+        assert!(audience.leave(&pc, 7) && seat() == Seat::Waiting);
+        audience.take_seat((&pc, fourth), 8, link.clone(), can);
+        assert_eq!(seat(), Seat::Watching);
     }
 }
