@@ -19,6 +19,8 @@ use roomwright_console::{
     app::{App, Mailbox, OpenPractice, Surroundings},
     files::Wanted,
     pictures::{CLOSE_UP, Pictures},
+    profiles::{FIRST, Profiles},
+    teachers::SignedIn,
     ui::{DeskState, DeskView, LookWindow, MainWindow, SheetKind},
 };
 use rw_console::{Console, ConsoleConfig, ConsoleHandle, ConsoleSettings, KnownPc, MediaHandler};
@@ -167,7 +169,10 @@ impl Teacher {
                 show(pc, connection, packet);
             }
         });
-        let identity = Identity::generate().unwrap();
+        let profiles = Profiles::new(folder.path());
+        let identity = profiles.open(FIRST, "").unwrap();
+        let own = Identity::from_private((*identity.private_bytes()).into()).unwrap();
+        let signed_in = SignedIn { profiles, id: FIRST, identity: Arc::new(own) };
         let starting = Console::start(config, identity, Arc::clone(&media));
         let (console, events) = runtime.block_on(starting).unwrap();
 
@@ -237,6 +242,7 @@ impl Teacher {
                 let alarms = Rc::clone(&alarms);
                 move || alarms.set(alarms.get() + 1)
             }),
+            teacher: (!practice).then_some(signed_in),
             open_practice: (!practice).then(|| -> OpenPractice {
                 let opened = Rc::clone(&practice_opened);
                 Box::new(move || {
