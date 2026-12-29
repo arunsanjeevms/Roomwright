@@ -423,7 +423,11 @@ async fn nobodys_recording_goes_on_with_somebody_else() {
     };
     teacher.handle.set_recording(settings).unwrap();
     teacher.handle.record(&[key], true);
-    assert!(teacher.handle.recording_now().is_empty(), "nobody is there");
+    let now = teacher.handle.recording_now()[&key].clone();
+    assert!(
+        now.by_hand && now.since.is_none() && now.problem.is_none(),
+        "nobody is there: {now:?}"
+    );
 
     let recordings = || teacher.handle.recordings().unwrap();
     let (student, _served) = sign_in(&service.board, 1).await;

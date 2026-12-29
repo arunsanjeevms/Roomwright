@@ -190,8 +190,52 @@ async fn a_pc_that_is_away_is_recorded_when_it_comes_back() {
     let off = student.switch_off().await;
     teacher.wait_for_link(key, LinkState::Offline).await;
     teacher.handle.record(&[key], true);
-    assert!(teacher.handle.recording_now().is_empty());
+    let now = teacher.handle.recording_now()[&key].clone();
+    assert!(now.by_hand && now.since.is_none(), "it waits for the PC: {now:?}");
     let student = off.switch_on().await;
     student.sees("that it is recorded", |w| w.recording == ["Ms Okonkwo"]).await;
     eventually("it has begun", || has_begun(&teacher, key)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nothing_is_recorded_openly_while_the_password_is_missing() {
+    if !probe().encode || !probe().decode {
+        return;
+    }
+    let (teacher, _student, key) = connected(Role::Teacher).await;
+    teacher.handle.set_recording(RecordingSettings { encrypt: true, ..often() }).unwrap();
+    teacher.handle.record(&[key], true);
+    let problem = || teacher.handle.recording_now()[&key].problem.clone();
+    eventually("it says why not", || problem().is_some_and(|it| it.contains("password"))).await;
+    assert!(all(&teacher).is_empty());
+
+    let first = RecordingKey::new("blue whale 7").unwrap();
+    teacher.handle.set_recording_keys(vec![first.clone()]);
+    eventually("it has begun", || has_begun(&teacher, key)).await;
+    // From now on, only the new password opens what is recorded.
+    let second = first.with_password("green turtle 8").unwrap();
+    teacher.handle.set_recording_keys(vec![second, first]);
+    eventually("another film has begun", || all(&teacher).len() == 2).await;
+    eventually("with pictures", || has_begun(&teacher, key)).await;
+    teacher.handle.record(&[key], false);
+    let recorded = finished(&teacher, 2).await;
+    for (recorded, password) in recorded.iter().zip(["blue whale 7", "green turtle 8"]) {
+        assert!(recorded.entry.is_sealed);
+        let Err(FilmError::Locked(lock)) = Film::open_path(&recorded.entry.path, &[]) else {
+            panic!("{password}: it is open to everyone");
+        };
+        assert!(watch(&recorded.entry.path, &[lock.open(password).unwrap()]) > 0);
+    }
+
+    // A copy is for everyone, and that somebody made one is noted.
+    let copy = teacher.folder.path().join("copy.mp4");
+    assert!(teacher.handle.copy_recording(recorded[0].id, &copy, |_| true).unwrap());
+    assert!(watch(&copy, &[]) > 0);
+    teacher.handle.delete_recording(recorded[0].id).unwrap();
+    assert!(teacher.handle.copy_recording(recorded[0].id, &copy, |_| true).is_err());
+    let noted = |action: &str| {
+        let log = teacher.handle.actions(jiff::Timestamp::MIN, jiff::Timestamp::MAX, 100);
+        log.unwrap().iter().any(|it| it.record.action == action && it.record.target == "LAB-01")
+    };
+    eventually("both are noted", || noted("look.record.copy") && noted("look.record.delete")).await;
 }
