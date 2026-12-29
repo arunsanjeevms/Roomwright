@@ -5,6 +5,7 @@
 //! they mean.
 
 mod audit;
+mod equipment;
 pub mod files;
 pub mod frame;
 mod help;
@@ -21,6 +22,10 @@ mod terminal;
 mod usage;
 
 pub use audit::{LogFilter, Logged};
+pub use equipment::{
+    EquipmentCommand, EquipmentState, LastUser, ListedPart, Loss, MOST_CHANGES, MOST_PARTS, Part,
+    PartChange, PartEvent, PartKind, Standing,
+};
 pub use help::{HelpCommand, Hold, InputEvent, KeyStep, Modifiers};
 pub use ids::{HardwareAddress, MessageId, PublicKey, RequestId, StreamId, TerminalId, TransferId};
 pub use input::PointerButton;

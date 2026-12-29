@@ -2,11 +2,12 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Answer, Blocked, CodecError, HardwareAddress, HelpCommand, InputEvent, MIN_PROTOCOL_VERSION,
-    MediaPacket, MessageId, MonitorChoice, MonitorInfo, PROTOCOL_VERSION, PowerState, PublicKey,
-    RecordOptions, RequestId, Role, RulesCommand, RulesState, RunCommand, RunningProgram,
-    ScreenState, ShareCommand, ShareEvent, StreamId, TalkCommand, TerminalCommand, TerminalEvent,
-    UsageCommand, UsagePage, UsageState, ViewOptions, WallOptions,
+    Answer, Blocked, CodecError, EquipmentCommand, EquipmentState, HardwareAddress, HelpCommand,
+    InputEvent, MIN_PROTOCOL_VERSION, MediaPacket, MessageId, MonitorChoice, MonitorInfo,
+    PROTOCOL_VERSION, PowerState, PublicKey, RecordOptions, RequestId, Role, RulesCommand,
+    RulesState, RunCommand, RunningProgram, ScreenState, ShareCommand, ShareEvent, StreamId,
+    TalkCommand, TerminalCommand, TerminalEvent, UsageCommand, UsagePage, UsageState, ViewOptions,
+    WallOptions,
     files::{FileCommand, FileReply},
     frame::Channel,
 };
@@ -84,6 +85,7 @@ pub enum Command {
     Terminal(TerminalCommand),
     Rules(RulesCommand),
     Usage(UsageCommand),
+    Equipment(EquipmentCommand),
 }
 
 impl Command {
@@ -98,7 +100,8 @@ impl Command {
             | Command::Talk(_)
             | Command::Share(_)
             | Command::Run(_)
-            | Command::Rules(_) => Role::Teacher,
+            | Command::Rules(_)
+            | Command::Equipment(_) => Role::Teacher,
             Command::Files(files) => files.required_role(),
             Command::Usage(UsageCommand::Read { .. }) => Role::Teacher,
             // Whoever can type commands can do everything that the student can, and what
@@ -217,6 +220,8 @@ pub enum StudentEvent {
     Blocked(Blocked),
     /// What the PC notes for reports has changed.
     Usage(UsageState),
+    /// Something has come or gone, or belongs to the PC now or no longer.
+    Equipment(EquipmentState),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
