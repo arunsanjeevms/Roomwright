@@ -296,6 +296,8 @@ component BrowserApp inherits Rectangle {
     in property <int> page;
     // What a teacher or student typed as an address. Empty for one of the pages.
     in property <string> visited;
+    // The rules have turned the internet off.
+    in property <bool> offline;
     in-out property <length> scroll <=> view.content-y;
     callback close;
     callback visit(address: string);
@@ -306,10 +308,10 @@ component BrowserApp inherits Rectangle {
         y: 88px;
         width: 100%;
         height: parent.height - 88px;
-        content-height: root.visited == "" ? 1130px : self.height;
+        content-height: root.visited == "" && !root.offline ? 1130px : self.height;
         mouse-drag-pan-enabled: false;
 
-        if root.visited == "": Rectangle {
+        if root.visited == "" && !root.offline: Rectangle {
             height: 1130px;
             background: white;
 
@@ -350,14 +352,14 @@ component BrowserApp inherits Rectangle {
             }
         }
 
-        if root.visited != "": Rectangle {
+        if root.visited != "" || root.offline: Rectangle {
             height: view.height;
             background: #f3f5f7;
             VerticalLayout {
                 alignment: center;
                 spacing: 14px;
-                Text { horizontal-alignment: center; text: root.visited; color: #40516b; font-size: 40px; font-weight: 700; overflow: elide; }
-                Text { horizontal-alignment: center; text: @tr("This PC is made up, so it can't show the real page."); color: #5c6b78; font-size: 19px; }
+                Text { horizontal-alignment: center; text: root.offline ? @tr("There is no internet") : root.visited; color: #40516b; font-size: 40px; font-weight: 700; overflow: elide; }
+                Text { horizontal-alignment: center; text: root.offline ? @tr("The page can't be reached from this PC.") : @tr("This PC is made up, so it can't show the real page."); color: #5c6b78; font-size: 19px; }
             }
         }
     }
@@ -941,6 +943,7 @@ export component PracticeScreen inherits Window {
     in-out property <string> code;
     in property <int> page;
     in property <string> visited;
+    in property <bool> offline;
     in-out property <length> scroll;
     in property <int> filled-rows;
     in-out property <float> bend: 0.4;
@@ -1001,6 +1004,7 @@ export component PracticeScreen inherits Window {
         clip: true;
         page: root.page;
         visited: root.visited;
+        offline: root.offline;
         scroll <=> root.scroll;
         close => { root.leave(Program.browser); }
         visit(address) => { root.visit(address); }
