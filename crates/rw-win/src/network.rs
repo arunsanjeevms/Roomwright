@@ -7,11 +7,12 @@ use windows::Win32::{
     NetworkManagement::{
         IpHelper::{
             GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
-            GetAdaptersAddresses, IF_TYPE_SOFTWARE_LOOPBACK, IP_ADAPTER_ADDRESSES_LH,
+            GET_ADAPTERS_ADDRESSES_FLAGS, GetAdaptersAddresses, IF_TYPE_SOFTWARE_LOOPBACK,
+            IP_ADAPTER_ADDRESSES_LH,
         },
         Ndis::IfOperStatusUp,
     },
-    Networking::WinSock::{AF_INET, SOCKADDR_IN},
+    Networking::WinSock::{ADDRESS_FAMILY, AF_INET, SOCKADDR_IN},
 };
 
 use crate::{Doing, WinError};
@@ -44,6 +45,18 @@ impl LocalAddress {
 /// Addresses of connections that are up, without the loopback.
 pub fn local_addresses() -> Result<Vec<LocalAddress>, WinError> {
     let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    let list = adapters(AF_INET, flags)?;
+    let first = list.first().map_or(std::ptr::null(), std::ptr::from_ref);
+    // SAFETY: Windows filled `list`, which stays alive.
+    Ok(unsafe { read(first) })
+}
+
+/// What Windows knows about its network connections. The first record starts a linked
+/// list, and everything that it leads to is in the same memory.
+pub(crate) fn adapters(
+    family: ADDRESS_FAMILY,
+    flags: GET_ADAPTERS_ADDRESSES_FLAGS,
+) -> Result<Vec<IP_ADAPTER_ADDRESSES_LH>, WinError> {
     let mut size = 16 * 1024u32;
     loop {
         // Whole records keep the buffer aligned.
@@ -53,11 +66,10 @@ pub fn local_addresses() -> Result<Vec<LocalAddress>, WinError> {
         let first = buffer.as_mut_ptr();
         // SAFETY: `size` is the size of `buffer` in bytes.
         let result = unsafe {
-            GetAdaptersAddresses(u32::from(AF_INET.0), flags, None, Some(first), &mut size)
+            GetAdaptersAddresses(u32::from(family.0), flags, None, Some(first), &mut size)
         };
         match WIN32_ERROR(result) {
-            // SAFETY: the call filled `buffer`, which stays alive.
-            ERROR_SUCCESS => return Ok(unsafe { read(first) }),
+            ERROR_SUCCESS => return Ok(buffer),
             ERROR_NO_DATA => return Ok(Vec::new()),
             // A connection appeared in between. `size` now says what it takes.
             ERROR_BUFFER_OVERFLOW => {}
