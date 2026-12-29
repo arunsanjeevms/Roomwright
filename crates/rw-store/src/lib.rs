@@ -6,6 +6,7 @@
 mod actions;
 mod files;
 mod logfile;
+mod recordings;
 mod settings;
 
 pub use actions::{ActionLog, ActionRecord, ActionWriter, LoggedAction, Outcome};
@@ -14,6 +15,7 @@ pub use files::{
     split_name, with_free_name,
 };
 pub use logfile::open_log;
+pub use recordings::{RecordingEntry, RecordingIndex};
 pub use settings::{Loaded, Origin, SettingsFile};
 
 use std::path::PathBuf;
