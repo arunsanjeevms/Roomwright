@@ -16,6 +16,7 @@ rw-link = { path = "crates/rw-link" }
 rw-media = { path = "crates/rw-media" }
 rw-win = { path = "crates/rw-win" }
 rw-store = { path = "crates/rw-store" }
+rw-record = { path = "crates/rw-record" }
 rw-terminal = { path = "crates/rw-terminal" }
 rw-ui = { path = "crates/rw-ui" }
 rw-student = { path = "crates/rw-student" }
@@ -84,6 +85,8 @@ debug = false
 [profile.dev.package.rw-media]
 opt-level = 2
 [profile.dev.package.rw-ui]
+opt-level = 2
+[profile.dev.package.rw-record]
 opt-level = 2
 # Checking a password is slow by design, and much slower without this.
 [profile.dev.package.rw-policy]
