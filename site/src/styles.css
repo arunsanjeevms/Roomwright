@@ -59,6 +59,8 @@
 
 html {
   scroll-behavior: smooth;
+  /* Nothing moves sideways when the album takes the scroll bar away. */
+  scrollbar-gutter: stable;
   /* As tall as the bar that stays at the top. */
   scroll-padding-top: 62px;
   -webkit-text-size-adjust: 100%;
@@ -68,7 +70,10 @@ body {
   margin: 0;
   background: var(--board);
   color: var(--ink);
-  font: 400 1.0625rem/1.6 "Atkinson Hyperlegible Next Variable", "Segoe UI", sans-serif;
+  font:
+    400 1.0625rem/1.6 "Atkinson Hyperlegible Next Variable",
+    "Segoe UI",
+    sans-serif;
 }
 
 h1,
@@ -102,9 +107,18 @@ h1 {
   font-weight: 740;
 }
 
-h1 span {
+h1 .line {
   display: block;
   text-wrap: balance;
+}
+
+/* Words move one by one, so each is a box of its own. */
+.word {
+  display: inline-block;
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
 }
 
 h2 {
@@ -138,7 +152,11 @@ a:hover {
 }
 
 code {
-  font: 0.92em/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font:
+    0.92em/1.4 ui-monospace,
+    "Cascadia Mono",
+    Consolas,
+    monospace;
   background: var(--sunken);
   padding: 0.12em 0.36em;
   border-radius: 3px;
@@ -707,6 +725,18 @@ main > .hero {
   background: none;
   color: var(--soft);
   font-weight: 600;
+  position: relative;
+  overflow: hidden;
+}
+
+/* How long this one stays. */
+.view-time {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--blue);
+  transform-origin: left;
+  transform: scaleX(0);
 }
 
 .view:hover {
@@ -730,11 +760,27 @@ main > .hero {
   background: var(--panel);
 }
 
-.window img {
+.window-glass {
   display: block;
   width: 100%;
-  height: auto;
-  animation: appear 0.35s ease-out;
+  /* The same for all of them, so that nothing below jumps when the picture changes. */
+  aspect-ratio: 16 / 10;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: var(--sunken);
+  cursor: zoom-in;
+}
+
+.window-glass:focus-visible {
+  outline-offset: -3px;
+}
+
+.window-glass img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 @keyframes appear {
@@ -747,8 +793,7 @@ main > .hero {
 .window figcaption {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  gap: 0.5rem;
   padding: 0.2rem 0.6rem 0.2rem 1rem;
   border-top: 1px solid var(--frame);
   min-height: 48px;
@@ -756,10 +801,19 @@ main > .hero {
   font-size: 0.9375rem;
 }
 
+.window figcaption > span:first-child {
+  flex: 1;
+}
+
 .window .version,
 .window .badge {
   flex: none;
-  margin-right: 0.5rem;
+  margin-right: 0.25rem;
+}
+
+.all-pictures {
+  flex: none;
+  min-height: 40px;
 }
 
 .notes {
@@ -1468,7 +1522,7 @@ main > .hero {
   line-height: 1;
 }
 
-.stopwatch span {
+.stopwatch > span:last-child {
   display: block;
   margin-top: 0.4rem;
   color: var(--soft);
@@ -1883,21 +1937,21 @@ main > .hero {
   font-size: 1.1rem;
 }
 
-.chapter ul {
+.entries {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1.5rem clamp(1.75rem, 3vw, 2.75rem);
   margin-top: 1.7rem;
 }
 
-.chapter li {
+.entries li {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
   gap: 0.7rem;
   align-items: start;
 }
 
-.chapter li > .icon {
+.entries li > .icon {
   margin-top: 0.22rem;
 }
 
@@ -1908,7 +1962,7 @@ main > .hero {
   line-height: 1.35;
 }
 
-.chapter li p {
+.entries li p {
   margin-top: 0.2rem;
   color: var(--soft);
   font-size: 1rem;
@@ -1945,6 +1999,339 @@ main > .hero {
 .feature-planned > .icon,
 .feature-planned small {
   color: var(--soft);
+}
+
+/* ---- Pictures of the program */
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 1.2rem 0.95rem;
+  margin: 1.7rem 0 2.4rem;
+}
+
+.gallery .quarter {
+  grid-column: span 3;
+}
+.gallery .third {
+  grid-column: span 4;
+}
+.gallery .half {
+  grid-column: span 6;
+}
+.gallery .lone {
+  grid-column: span 12;
+}
+.gallery .lead {
+  grid-column: span 8;
+  grid-row: span 2;
+}
+.gallery[data-many="true"] .lead {
+  grid-column: span 6;
+}
+
+.gallery a {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  text-decoration: none;
+  cursor: zoom-in;
+}
+
+.gallery-frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--sunken);
+  transition: border-color 200ms;
+}
+
+.gallery-frame img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  transition: transform 700ms var(--settle);
+}
+
+.gallery-look {
+  position: absolute;
+  right: 0.55rem;
+  bottom: 0.55rem;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--blue);
+  color: var(--on-marker);
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 180ms,
+    transform 320ms var(--settle);
+}
+
+.gallery-title {
+  margin-top: 0.45rem;
+  color: var(--soft);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.gallery .lead .gallery-title {
+  color: var(--ink);
+  font-size: 1.0625rem;
+}
+
+.gallery-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  color: var(--soft);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.gallery a:is(:hover, :focus-visible) .gallery-frame {
+  border-color: var(--blue);
+}
+.gallery a:is(:hover, :focus-visible) img {
+  transform: scale(1.06);
+}
+.gallery a:is(:hover, :focus-visible) .gallery-look {
+  opacity: 1;
+  transform: none;
+}
+.gallery a:is(:hover, :focus-visible) .gallery-title {
+  color: var(--ink);
+}
+
+.see {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  white-space: nowrap;
+}
+
+.see:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* The album fills the window, and is dark so that the pictures stand out. */
+.album {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: #0f181e;
+  color: var(--night-ink);
+  color-scheme: dark;
+  --ink: #e8edf0;
+  --soft: #a6b4be;
+  --blue: #8bb8f7;
+  --green: #74cf9f;
+  --orange: #f2ad63;
+  --green-wash: #1a3a2b;
+  --blue-wash: #1f3350;
+  --orange-wash: #43300f;
+  --sunken: #22323c;
+  --on-marker: #0f171d;
+}
+
+html:has(.album[open]) {
+  overflow: hidden;
+  /* What the scroll bar leaves free is as dark as the rest. */
+  background: #0f181e;
+}
+
+.album-page {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+  height: 100%;
+}
+
+.album header {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.4rem 0.6rem 0.4rem 1.25rem;
+}
+
+.album header p {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  margin-right: auto;
+}
+
+.album header p .icon {
+  color: var(--blue);
+}
+
+.album header p span:last-child {
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.album-stage {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 0;
+  padding: 0 0.6rem;
+  touch-action: pan-y pinch-zoom;
+}
+
+.album-turn {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 88px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--soft);
+}
+
+.album-turn:hover {
+  background: var(--sunken);
+  color: var(--night-ink);
+}
+
+.album-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: none;
+  cursor: zoom-in;
+}
+
+.album-frame[data-closer="true"] {
+  cursor: zoom-out;
+}
+
+.album-page:focus {
+  outline: none;
+}
+
+.album-picture {
+  width: auto;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+  transition: transform 420ms var(--settle);
+}
+
+.album-words {
+  max-width: 76ch;
+  margin: 0 auto;
+  padding: 0.9rem 1.25rem 0.9rem;
+  text-align: center;
+}
+
+.album-words h2 {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem 0.8rem;
+  font-size: 1.35rem;
+  letter-spacing: -0.012em;
+  line-height: 1.25;
+}
+
+.album-words h2 .badge {
+  letter-spacing: 0;
+}
+
+.album-words p {
+  margin-top: 0.35rem;
+  color: var(--night-ink);
+  line-height: 1.45;
+}
+
+.album-words .album-shows {
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+.album-time {
+  height: 3px;
+  background: var(--blue);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.album-strip {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 0.6rem 0.75rem 0.75rem;
+  border-top: 1px solid var(--night-line);
+  scrollbar-width: thin;
+  scrollbar-color: var(--night-line) transparent;
+}
+
+.album-strip button {
+  display: block;
+  width: 92px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--sunken);
+  opacity: 0.55;
+  transition:
+    opacity 200ms,
+    border-color 200ms,
+    transform 300ms var(--settle);
+}
+
+.album-strip button:hover {
+  opacity: 1;
+}
+
+.album-strip button[aria-current] {
+  border-color: var(--blue);
+  opacity: 1;
+  transform: translateY(-3px);
+}
+
+.album-strip img {
+  display: block;
 }
 
 /* ---- Questions and the end */
@@ -2001,7 +2388,40 @@ main > .hero {
 
 .last {
   display: grid;
-  gap: 1.4rem;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  grid-template-rows: 1fr auto auto 1fr;
+  gap: 1.4rem clamp(2rem, 5vw, 4.5rem);
+}
+
+.last h2 {
+  align-self: end;
+}
+
+.last .seats {
+  grid-area: 1 / 2 / -1 / 2;
+  align-self: center;
+}
+
+/* The class takes its seats, in pairs with aisles between them. */
+.seats {
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr)) clamp(0.3rem, 1.4vw, 1.1rem) repeat(2, minmax(0, 1fr))
+    clamp(0.3rem, 1.4vw, 1.1rem) repeat(2, minmax(0, 1fr));
+  gap: clamp(0.4rem, 1vw, 0.7rem);
+}
+
+.seats li {
+  overflow: hidden;
+  border: 2px solid var(--edge);
+  border-radius: 4px;
+}
+
+.seats li:nth-child(6n + 3) {
+  grid-column: 4;
+}
+.seats li:nth-child(6n + 5) {
+  grid-column: 7;
 }
 
 .last p {
@@ -2022,6 +2442,163 @@ footer {
 /* ---- Movement */
 
 @media (prefers-reduced-motion: no-preference) {
+  /* What motion.ts has hidden, until it is seen. Each thing that comes at the same
+     time waits its turn. */
+  [data-wait]:not([data-rise="words"]),
+  [data-wait] .word {
+    opacity: 0;
+  }
+  [data-came] {
+    --after: calc(var(--turn, 0) * 65ms);
+    animation: rise 640ms var(--after) var(--settle) backwards;
+  }
+  [data-came][data-rise="words"] {
+    animation: none;
+  }
+  [data-came] .word {
+    animation: word 700ms calc(var(--word) * 48ms) var(--settle) backwards;
+  }
+  [data-came][data-rise="deal"] {
+    animation-name: deal;
+    animation-duration: 760ms;
+  }
+  [data-came][data-rise="grow"] {
+    animation-name: grow;
+    transform-origin: left;
+  }
+  [data-came][data-rise="stamp"] > .icon {
+    animation: stamp 460ms calc(var(--after) + 160ms) var(--settle) backwards;
+  }
+  [data-came][data-rise="seat"] {
+    animation: seat 520ms var(--settle) backwards;
+    /* Not one after the other: students don't come in like that. */
+    animation-delay: calc(mod(var(--seat) * 7, 24) * 55ms);
+  }
+  [data-came]:is([data-rise="ink"], .notes li) .icon svg * {
+    animation: ink 1000ms calc(var(--after) + 120ms) ease-in-out backwards;
+  }
+
+  /* The first screen comes in by itself, without waiting for a script. */
+  .hero .word {
+    animation: word 760ms calc(var(--word) * 70ms + 60ms) var(--settle) backwards;
+  }
+  .hero-words > :not(h1) {
+    animation: rise 700ms 480ms var(--settle) backwards;
+  }
+  .hero-words > :nth-child(3) {
+    animation-delay: 570ms;
+  }
+  .hero-words > :nth-child(4) {
+    animation-delay: 660ms;
+  }
+  .hero-words > :nth-child(5) {
+    animation-delay: 750ms;
+  }
+  .hero .desks li {
+    animation: seat 560ms calc(var(--wave) * 1.6 + 200ms) var(--settle) backwards;
+  }
+  .hero .tray {
+    animation: rise 700ms 700ms var(--settle) backwards;
+  }
+  .brand .icon svg * {
+    animation: ink 1100ms 100ms ease-in-out backwards;
+  }
+
+  /* The tour: closer to what matters, and back again. */
+  .window-glass img {
+    animation: appear 420ms ease-out;
+  }
+  .tour-both:not([data-tour="off"]) .window-glass img {
+    animation:
+      appear 420ms ease-out,
+      camera 7s linear;
+  }
+  .view-time {
+    animation: fill 7s linear forwards;
+  }
+  .tour-both[data-tour="held"] :is(.view-time, .window-glass img),
+  .tour-both:is(:hover, :has(:focus-visible)) :is(.view-time, .window-glass img) {
+    animation-play-state: paused;
+  }
+
+  .album-frame[data-way="1"] .album-picture {
+    animation: from-the-right 420ms var(--settle);
+  }
+  .album-frame[data-way="-1"] .album-picture {
+    animation: from-the-left 420ms var(--settle);
+  }
+  .album-words {
+    animation: appear 420ms ease-out;
+  }
+  .album-time[data-on="true"] {
+    animation: fill 4.5s linear forwards;
+  }
+
+  .button:hover .icon svg {
+    animation: nudge 520ms var(--settle);
+  }
+  .top nav a:not(.button) {
+    background: linear-gradient(var(--blue) 0 0) 0.8rem calc(100% - 7px) / 0 2px no-repeat;
+    transition: background-size 260ms var(--settle);
+  }
+  .top nav a:not(.button):hover {
+    background-size: calc(100% - 1.6rem) 2px;
+    text-decoration: none;
+  }
+
+  /* An answer opens smoothly, where the browser knows how tall it will be. */
+  .questions details {
+    interpolate-size: allow-keywords;
+  }
+  .questions details::details-content {
+    height: 0;
+    opacity: 0;
+    overflow: clip;
+    transition:
+      height 320ms var(--settle),
+      opacity 240ms,
+      content-visibility 320ms allow-discrete;
+  }
+  .questions details[open]::details-content {
+    height: auto;
+    opacity: 1;
+  }
+
+  .ours[data-came] .amount,
+  .prices[data-on="true"] .ours .amount {
+    animation: stamp 620ms 620ms var(--settle) backwards;
+    transform-origin: left;
+  }
+
+  /* These follow the wheel rather than the clock. */
+  @supports (animation-timeline: view()) {
+    .top::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 -1px;
+      height: 3px;
+      background: var(--blue);
+      transform-origin: left;
+      animation: grow linear both;
+      animation-timeline: scroll(root);
+    }
+    .window {
+      animation: stand-up linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 34%;
+    }
+    .hero .room {
+      animation: step-back linear both;
+      animation-timeline: view();
+      animation-range: exit 0% exit 100%;
+    }
+    .monitor {
+      animation: come-nearer linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 100%;
+    }
+  }
+
   .screen .typing {
     transform-box: fill-box;
     transform-origin: left;
@@ -2078,6 +2655,115 @@ footer {
   }
   .ingredients[data-seen="true"] .mix .slint {
     animation-delay: 450ms;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+}
+
+@keyframes word {
+  from {
+    opacity: 0;
+    transform: translateY(0.55em) rotate(2deg);
+  }
+}
+
+/* Like a photograph that is put on a table. */
+@keyframes deal {
+  from {
+    opacity: 0;
+    transform: translateY(46px) rotate(-2.5deg) scale(0.94);
+  }
+}
+
+@keyframes stamp {
+  from {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+
+@keyframes seat {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.72);
+  }
+}
+
+@keyframes ink {
+  from {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes camera {
+  0%,
+  20% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.6, 0, 0.2, 1);
+  }
+  42%,
+  80% {
+    transform: scale(var(--closer, 1));
+    animation-timing-function: cubic-bezier(0.6, 0, 0.2, 1);
+  }
+  98%,
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes fill {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes from-the-right {
+  from {
+    opacity: 0;
+    transform: translateX(90px);
+  }
+}
+
+@keyframes from-the-left {
+  from {
+    opacity: 0;
+    transform: translateX(-90px);
+  }
+}
+
+@keyframes nudge {
+  40% {
+    transform: translateY(3px);
+  }
+}
+
+@keyframes stand-up {
+  from {
+    transform: perspective(1500px) rotateX(16deg) scale(0.93);
+  }
+}
+
+@keyframes step-back {
+  to {
+    transform: translateY(40px) scale(0.92);
+    opacity: 0.35;
+  }
+}
+
+@keyframes come-nearer {
+  from {
+    transform: scale(0.86);
   }
 }
 
@@ -2246,6 +2932,7 @@ footer {
 @media (max-width: 1000px) {
   main > .hero,
   .left-out,
+  .last,
   .replay,
   .prices,
   .questions,
@@ -2289,11 +2976,46 @@ footer {
     display: block;
     border-radius: 4px;
   }
+  .last {
+    grid-template-rows: none;
+  }
+  .last .seats {
+    grid-area: auto;
+    margin-top: 1rem;
+  }
 }
 
 @media (max-width: 760px) {
   .top nav a:not(.button) {
     display: none;
+  }
+  /* One row to swipe through. The next picture always looks in from the side. */
+  .gallery {
+    display: flex;
+    gap: 0.8rem;
+    margin-inline: calc(var(--gutter) * -1);
+    padding-inline: var(--gutter);
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--gutter);
+    scrollbar-width: none;
+  }
+  .gallery li {
+    flex: 0 0 min(78%, 20rem);
+    scroll-snap-align: start;
+  }
+  .wide-only,
+  .album-turn {
+    display: none;
+  }
+  .album-stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .album-words {
+    padding-block: 0.6rem;
+  }
+  .album-words p {
+    font-size: 0.9375rem;
   }
   .notes,
   .missing-notes,
@@ -2348,23 +3070,34 @@ footer {
   .unfold {
     display: inline-flex;
   }
-  .chapter[data-open="false"] ul {
+  .chapter[data-open="false"] .entries {
     display: none;
   }
-  .chapter ul {
+  .entries {
     grid-template-columns: minmax(0, 1fr);
   }
-  .window {
+  /* One row here as well, which follows the tour. */
+  .views {
+    flex-wrap: nowrap;
+    margin-inline: calc(var(--gutter) * -1);
+    padding-inline: var(--gutter);
     overflow-x: auto;
+    scrollbar-width: none;
   }
-  .window img {
-    /* Small enough to swipe through, large enough to read. */
-    width: 760px;
-    max-width: none;
+  .view {
+    flex: none;
   }
   .window figcaption {
-    position: sticky;
-    left: 0;
+    flex-wrap: wrap;
+    padding-block: 0.6rem;
+  }
+  .window figcaption > span:first-child {
+    flex-basis: 100%;
+    /* Two lines, also when one would do. */
+    min-height: 3.2em;
+  }
+  .all-pictures {
+    margin-left: auto;
   }
   .wire {
     grid-template-columns: minmax(0, 1fr);
@@ -2433,10 +3166,12 @@ footer {
     opacity: 1;
   }
   .unfold,
-  .take {
+  .take,
+  .see,
+  .all-pictures {
     display: none;
   }
-  .chapter[data-open="false"] ul {
+  .chapter[data-open="false"] .entries {
     display: grid;
   }
 }
