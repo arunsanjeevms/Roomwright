@@ -243,6 +243,7 @@ impl Command {
                 EquipmentCommand::Remove(_) => "equipment.remove",
                 EquipmentCommand::AsItIs => "equipment.as-it-is",
             },
+            Command::System => "system.report",
         }
     }
 }
