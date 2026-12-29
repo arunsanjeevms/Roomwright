@@ -15,11 +15,11 @@ use rw_proto::{
     ScreenState, Shell, StudentStatus, TerminalSize,
 };
 use rw_student::{
-    AskAgain, CommandLine, Disk, InUse, News, OpenPage, OpenProgram, Platform, Player, Scene,
-    SimulatedPc,
+    AskAgain, CommandLine, Disk, InFront, InUse, News, OpenPage, OpenProgram, Platform, Player,
+    Scene, SimulatedPc,
 };
 use rw_win::{
-    accounts,
+    WinError, accounts,
     browsers::{self, Browsers},
     clipboard, desktop, folders,
     input::{self, Injector, InputLock},
@@ -120,7 +120,7 @@ impl Platform for RealPc {
         StudentStatus {
             user: self.user.clone(),
             is_admin: self.is_admin,
-            active_app: if is_live { facts.apps.in_front() } else { None },
+            active_app: if is_live { facts.apps.in_front().map(|app| app.name) } else { None },
             idle_seconds: system::idle_time().as_secs().try_into().unwrap_or(u32::MAX),
             screen,
             monitors: monitors().unwrap_or_default(),
@@ -241,7 +241,25 @@ thread_local! {
     static BROWSERS: RefCell<Option<Browsers>> = const { RefCell::new(None) };
 }
 
-/// What rules may close. Only the guard asks for this, always from the same thread.
+fn with_browsers<T>(ask: impl FnOnce(&mut Browsers) -> Result<T, WinError>) -> Option<T> {
+    let answer = BROWSERS.with_borrow_mut(|browsers| {
+        let mut reader = match browsers.take() {
+            Some(reader) => reader,
+            None => Browsers::new()?,
+        };
+        let answer = ask(&mut reader)?;
+        *browsers = Some(reader);
+        Ok::<_, WinError>(answer)
+    });
+    answer.map_err(in_words).ok()
+}
+
+fn open_page(page: browsers::Page) -> OpenPage {
+    OpenPage { window: page.window, address: page.address, title: page.title }
+}
+
+/// What rules may close, and what may be noted. The guard and the observer ask for this,
+/// each from a thread of their own.
 impl InUse for RealPc {
     fn programs(&self) -> Vec<OpenProgram> {
         if let Some(stand_in) = &self.stand_in {
@@ -271,21 +289,22 @@ impl InUse for RealPc {
         if let Some(stand_in) = &self.stand_in {
             return stand_in.pages();
         }
-        let pages = BROWSERS.with_borrow_mut(|browsers| {
-            let mut reader = match browsers.take() {
-                Some(reader) => reader,
-                None => Browsers::new()?,
-            };
-            let pages = reader.pages()?;
-            *browsers = Some(reader);
-            Ok::<_, rw_win::WinError>(pages)
-        });
-        let describe = |page: browsers::Page| OpenPage {
-            window: page.window,
-            address: page.address,
-            title: page.title,
-        };
-        pages.map_err(in_words).unwrap_or_default().into_iter().map(describe).collect()
+        with_browsers(Browsers::pages).unwrap_or_default().into_iter().map(open_page).collect()
+    }
+
+    fn page_to_note(&self, window: u64) -> Option<OpenPage> {
+        if let Some(stand_in) = &self.stand_in {
+            return stand_in.page_to_note(window);
+        }
+        with_browsers(|browsers| browsers.page_to_note(window)).flatten().map(open_page)
+    }
+
+    fn in_front(&self) -> Option<InFront> {
+        if let Some(stand_in) = &self.stand_in {
+            return InUse::in_front(stand_in);
+        }
+        let app = lock(&self.facts).apps.in_front()?;
+        Some(InFront { window: app.window, name: app.name, file: app.file })
     }
 
     fn leave(&self, page: &OpenPage, instead: Option<&str>) -> Result<(), String> {

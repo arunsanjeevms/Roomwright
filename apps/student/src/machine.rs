@@ -8,9 +8,10 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
+use jiff::Timestamp;
 use rw_proto::{HardwareAddress, PowerAction};
 use rw_store::SettingsFile;
-use rw_student::{Machine, MachineRules};
+use rw_student::{Machine, MachineRules, ProcessCost};
 use rw_win::{
     WinError,
     accounts::{self, AwayAccount},
@@ -20,6 +21,7 @@ use rw_win::{
     power,
     registry::Root,
     services, session,
+    usage::{Cost, CostWatcher},
 };
 use serde::{Deserialize, Serialize};
 
@@ -81,6 +83,7 @@ pub struct RealMachine {
     whose: Whose,
     file: SettingsFile<Changed>,
     state: Mutex<State>,
+    costs: Mutex<CostWatcher>,
 }
 
 #[derive(Default)]
@@ -100,7 +103,7 @@ impl RealMachine {
     /// Keeps what it has changed in this folder.
     pub fn new(folder: &Path, whose: Whose) -> Self {
         let file = SettingsFile::new(folder.join(FILE));
-        Self { whose, file, state: Mutex::default() }
+        Self { whose, file, state: Mutex::default(), costs: Mutex::default() }
     }
 }
 
@@ -223,6 +226,19 @@ impl Machine for RealMachine {
         }
         problems.extend(state.internet(rules.block_internet).err());
         problems
+    }
+
+    fn processes(&self) -> Vec<ProcessCost> {
+        let mut costs = self.costs.lock().unwrap_or_else(PoisonError::into_inner);
+        let describe = |cost: Cost| ProcessCost {
+            process: cost.process,
+            started: Timestamp::try_from(cost.started).unwrap_or(Timestamp::UNIX_EPOCH),
+            name: cost.name,
+            file: cost.file,
+            processor: cost.usage.processor,
+            memory: cost.usage.memory,
+        };
+        costs.look().map_err(in_words).unwrap_or_default().into_iter().map(describe).collect()
     }
 }
 
