@@ -54,6 +54,10 @@ export struct DeskView {
     // Rules apply there right now.
     ruled: bool,
     tape: TapeState,
+    // What has gone missing from the PC, such as "Memory missing". Empty if nothing has.
+    gone: string,
+    // The same where there is little room, such as "Memory".
+    gone-short: string,
 }
 
 // Why someone is listed among those who need the teacher.
@@ -63,6 +67,8 @@ export enum NeedKind {
     blocked,
     // Something doesn't work there.
     problem,
+    // Something that belongs to the PC isn't there any more.
+    gone,
     // The PC itself, as its state says.
     desk,
 }

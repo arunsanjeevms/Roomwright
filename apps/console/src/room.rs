@@ -10,12 +10,14 @@ use std::{
 
 use jiff::{Timestamp, tz::TimeZone};
 use rw_console::{
-    ConsoleEvent, ConsoleSettings, KnownPc, LinkState, Place, RulesOrder, RulesSettings,
+    ConsoleEvent, ConsoleSettings, KnownEquipment, KnownPc, LinkState, Place, RulesOrder,
+    RulesSettings,
 };
 use rw_proto::{PowerAction, PublicKey, ScreenState, StudentStatus, TeacherHere};
 use slint::{Image, ModelRc, VecModel};
 
 use crate::{
+    equipment_words,
     leaving::{self, Away, PcPower},
     rules_words::{DeskRules, Standing, Waiting},
     ui::{DeskState, DeskView, Direction, FactView, NeedKind, NeedView, SelectionView, TapeState},
@@ -109,6 +111,17 @@ struct Desk {
     /// How far files are on their way to or from it, if any are.
     moving: Option<f32>,
     tape: TapeState,
+    /// What has gone missing from it.
+    gone: Gone,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Gone {
+    /// For the desk, such as "Memory missing".
+    badge: String,
+    small_badge: String,
+    /// Such as "8 GB of memory". Empty if everything is there.
+    parts: String,
 }
 
 impl Desk {
@@ -210,6 +223,7 @@ impl Room {
                     rules: DeskRules::default(),
                     moving: None,
                     tape: TapeState::None,
+                    gone: Gone::default(),
                 },
             };
             self.desks.push(desk);
@@ -305,12 +319,33 @@ impl Room {
             | ConsoleEvent::SharedInput { .. }
             | ConsoleEvent::Refused { .. }
             | ConsoleEvent::NotListening { .. }
+            | ConsoleEvent::Equipment { .. }
             | ConsoleEvent::Terminal { .. } => return false,
         }
         if self.filter.only_connected {
             self.refilter();
         }
         true
+    }
+
+    /// Whether any PC has something missing.
+    pub fn misses_something(&self) -> bool {
+        self.desks.iter().any(|desk| !desk.gone.parts.is_empty())
+    }
+
+    /// Takes in what a PC has told about its hardware.
+    pub fn set_gone(&mut self, pc: &PublicKey, known: &KnownEquipment) -> bool {
+        let Some(desk) = self.desks.iter_mut().find(|desk| desk.pc.key == *pc) else {
+            return false;
+        };
+        let gone = Gone {
+            badge: equipment_words::badge(known),
+            small_badge: equipment_words::small_badge(known),
+            parts: equipment_words::missing(known),
+        };
+        let is_news = desk.gone != gone;
+        desk.gone = gone;
+        is_news
     }
 
     pub fn set_has_picture(&mut self, key: &PublicKey, has_picture: bool) {
@@ -813,6 +848,8 @@ impl Room {
                     moving: desk.moving.unwrap_or(-1.0),
                     ruled: desk.standing(now).is_some_and(|rules| rules.applies()),
                     tape: desk.tape,
+                    gone: desk.gone.badge.as_str().into(),
+                    gone_short: desk.gone.small_badge.as_str().into(),
                 }
             })
             .collect()
@@ -870,7 +907,12 @@ impl Room {
             .iter()
             .filter(|desk| desk.link == LinkState::Incompatible)
             .map(|desk| view(desk, "Needs a Roomwright update".to_owned(), NeedKind::Desk));
-        raised.chain(tried).chain(problems).chain(gone).chain(outdated).collect()
+        let robbed = self
+            .desks
+            .iter()
+            .filter(|desk| !desk.gone.parts.is_empty())
+            .map(|desk| view(desk, format!("Missing: {}", desk.gone.parts), NeedKind::Gone));
+        raised.chain(robbed).chain(tried).chain(problems).chain(gone).chain(outdated).collect()
     }
 
     pub fn selection(&self, now: Timestamp, zone: &TimeZone) -> SelectionView {
@@ -924,6 +966,7 @@ impl Room {
             }
         };
         add("PC", desk.pc.name.clone());
+        add("Missing", desk.gone.parts.clone());
         if let Some(status) = &desk.status {
             add("Signed in", status.user.clone().unwrap_or_else(|| "Nobody".into()));
             add("Using", status.active_app.clone().unwrap_or_default());
@@ -984,7 +1027,7 @@ pub fn parse_group(text: &str) -> Vec<String> {
 }
 
 /// Compares names the way people do, so LAB-9 comes before LAB-10.
-fn natural(a: &str, b: &str) -> Ordering {
+pub(crate) fn natural(a: &str, b: &str) -> Ordering {
     let (mut left, mut right) = (a.chars().peekable(), b.chars().peekable());
     loop {
         let (Some(&x), Some(&y)) = (left.peek(), right.peek()) else {

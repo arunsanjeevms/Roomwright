@@ -76,6 +76,7 @@ export component DeskTile inherits Rectangle {
         + (root.desk.locked ? ". " + @tr("Locked") : "")
         + (root.desk.moving >= 0 ? ". " + @tr("Files are on their way") : "")
         + (root.desk.ruled ? ". " + @tr("Has rules") : "")
+        + (root.desk.gone != "" ? ". " + root.desk.gone : "")
         + (root.desk.tape == TapeState.running ? ". " + @tr("Is being recorded")
             : root.desk.tape == TapeState.problem ? ". " + @tr("Can't be recorded") : "")
         + (root.desk.note != "" ? ". " + root.desk.note : "");
@@ -88,6 +89,7 @@ export component DeskTile inherits Rectangle {
         background: root.desk.selected ? Theme.blue-wash : Theme.panel;
         border-width: root.desk.selected ? 2px : 1px;
         border-color: root.desk.selected ? Theme.blue
+            : root.desk.gone != "" ? Theme.red
             : root.desk.hand ? Theme.orange
             : touch.has-hover ? Theme.edge : Theme.frame;
         drop-shadow-blur: root.arranging && touch.pressed ? 16px : 0px;
@@ -175,6 +177,13 @@ export component DeskTile inherits Rectangle {
                     marker: Theme.on-marker;
                 }
 
+                if root.desk.gone != "": Badge {
+                    icon: Icons.warning;
+                    text: root.width < 160px ? root.desk.gone-short : root.desk.gone;
+                    wash: Theme.red;
+                    marker: Theme.on-marker;
+                }
+
                 if root.desk.hand: Badge {
                     icon: Icons.hand;
                     text: @tr("Hand up");
@@ -253,13 +262,14 @@ export component DeskTile inherits Rectangle {
 
         Glyph {
             source: root.desk.leaving != "" ? Icons.power
+                : root.desk.gone != "" ? Icons.warning
                 : root.desk.hand ? Icons.hand
                 : root.desk.eyes-up ? Icons.eyes-up
                 : root.desk.locked ? Icons.keyboard-locked
                 : root.desk.controlled ? Icons.pointer
                 : States.icon(root.desk.state);
             size: 16px;
-            colorize: root.desk.leaving != "" ? Theme.red
+            colorize: root.desk.leaving != "" || root.desk.gone != "" ? Theme.red
                 : root.desk.hand ? Theme.orange
                 : root.desk.eyes-up || root.desk.locked ? Theme.red
                 : root.desk.controlled ? Theme.blue
