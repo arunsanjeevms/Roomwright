@@ -20,7 +20,7 @@ use crate::{
     app::{App, TOAST_TIME, list, scheme},
     keys, monitors,
     pictures::{CLOSE_UP, Shown},
-    ui::{DeskState, LookWindow, Theme},
+    ui::{DeskState, LookWindow, TapeState, Theme},
 };
 
 /// How large the window opens, in logical pixels.
@@ -221,6 +221,7 @@ impl Look {
         self.window.set_locked(hold.lock_input);
         self.window.set_eyes_up(hold.eyes_up.is_some());
         self.window.set_on_show(app.student_on_show() == Some(pc));
+        self.window.set_recorded(room.tape(&pc) != TapeState::None);
         if !self.has_picture.get() {
             // "Live" is about the small picture on the board.
             self.window.set_state(match room.state(&pc, Timestamp::now()) {
@@ -462,6 +463,10 @@ fn connect(window: &LookWindow, app: &Rc<App>) {
         if let Err(problem) = app.toggle_share_of(look.pc(), look.monitor()) {
             look.toast(&problem);
         }
+    });
+    on!(on_toggle_record() => |look, app| {
+        app.toggle_record_of(look.pc());
+        look.describe(&app);
     });
     on!(on_toggle_help() => |look, app| match look.control.get() {
         Control::None => look.take(&app),
