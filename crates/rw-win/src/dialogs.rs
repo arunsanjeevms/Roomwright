@@ -43,9 +43,9 @@ pub enum Pick {
 pub struct FileDialog {
     pub pick: Pick,
     pub title: String,
-    /// What kind of file, such as "Enrolment file" and "rwenrol". Ignored for
-    /// folders.
-    pub kind: Option<(String, String)>,
+    /// What kind of file, such as "Enrolment file", and how its names end, such as
+    /// "rwenrol". New files get the first ending. Ignored for folders.
+    pub kind: Option<(String, Vec<String>)>,
 }
 
 /// Shows a message in a plain Windows box and waits until it is closed. It works
@@ -101,8 +101,11 @@ impl FileDialog {
             Pick::Open | Pick::Folder => &FileOpenDialog,
         };
         let title = wide(&self.title);
-        let kind = self.kind.as_ref().map(|(label, extension)| {
-            (wide(label), wide(format!("*.{extension}")), wide(extension))
+        let kind = self.kind.as_ref().map(|(label, endings)| {
+            let patterns: Vec<String> =
+                endings.iter().map(|ending| format!("*.{ending}")).collect();
+            let first = endings.first().map(String::as_str).unwrap_or_default();
+            (wide(label), wide(patterns.join(";")), wide(first))
         });
         // SAFETY: COM is running on this thread, and every string passed in
         // outlives the dialog.
