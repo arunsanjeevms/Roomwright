@@ -237,21 +237,26 @@ fn seat(index: usize) -> Place {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashSet, time::Instant};
+    use std::{
+        collections::{HashMap, HashSet},
+        time::Instant,
+    };
 
     use rw_console::{
-        Console, ConsoleConfig, ConsoleEvent, Delivery, RulesOrder, Seat, ShareLook, ShareSource,
+        CollectedNote, Console, ConsoleConfig, ConsoleEvent, Delivery, RulesOrder, Seat, ShareLook,
+        ShareSource,
     };
     use rw_media::{Frame, TestPattern, compare::difference};
     use rw_proto::{
         Blocked, Command, Letter, LetterKind, MessageId, MonitorChoice, Power, PublicKey, Reply,
-        RunCommand,
+        RunCommand, Used,
     };
     use tokio::{sync::mpsc::UnboundedReceiver, time::timeout};
 
     use super::{screens::lock, share::LARGEST, *};
 
-    const PATIENCE: Duration = Duration::from_secs(20);
+    /// Everyone here draws, reads and writes at the same time, and so do other tests.
+    const PATIENCE: Duration = Duration::from_secs(60);
 
     struct Lesson {
         _folder: TempDir,
@@ -293,6 +298,37 @@ mod tests {
         drop(handle);
         console.stop().await;
         assert!(!students.exists());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn there_is_something_to_report_from_the_beginning() {
+        let lesson = lesson(20).await;
+        let handle = lesson.console.handle();
+        let end = Instant::now() + PATIENCE;
+        let mut visits = HashMap::new();
+        while visits.len() < CLASS.len() {
+            assert!(Instant::now() < end, "only {} have told something", visits.len());
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            visits.clear();
+            let count = |collected: CollectedNote| {
+                if matches!(collected.note.used, Used::Pc { arrived: true, .. }) {
+                    *visits.entry(collected.note.user).or_insert(0) += 1;
+                }
+            };
+            handle.read_usage(0..i64::MAX, count).unwrap();
+        }
+        assert!(visits.contains_key("chloe.martin"), "{visits:?}");
+        assert!(visits.values().all(|visits| (6..=11).contains(visits)), "{visits:?}");
+        // The PCs noted that long before this console asked, and it agrees.
+        let settings = handle.settings();
+        assert_eq!(settings.reports.notes, Some(NOTED));
+        assert_eq!(settings.reports.waiting, []);
+        for pc in &settings.pcs {
+            assert_eq!(handle.usage_state(&pc.key).unwrap().settings, NOTED, "{}", pc.label());
+        }
+        lesson.class.stop().await;
+        drop(handle);
+        lesson.console.stop().await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
