@@ -4657,6 +4657,8 @@ dependencies = [
  "jpeg-encoder",
  "proptest",
  "rw-proto",
+ "rw-record",
+ "tempfile",
  "thiserror 2.0.24",
  "tracing",
  "windows 0.101.0",

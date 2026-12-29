@@ -46,3 +46,5 @@ features = [
 
 [dev-dependencies]
 proptest.workspace = true
+rw-record.workspace = true
+tempfile.workspace = true
