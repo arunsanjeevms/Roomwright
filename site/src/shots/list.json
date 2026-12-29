@@ -1,0 +1,796 @@
+{
+  "See the class": [
+    {
+      "file": "room",
+      "title": "Every desk where it really stands",
+      "alt": "The console with 24 desks in pairs, each showing its student’s screen. On the right are the actions for everyone, and below them whoever needs help: Priya Nair has a hand up, and a PC has lost some of its memory.",
+      "shows": ["SEE-01", "SEE-02", "SEE-04", "SEE-05", "SEE-12", "INS-05"],
+      "dark": true
+    },
+    {
+      "file": "locked-windows",
+      "title": "A desk without a picture says why",
+      "alt": "Two PCs have just started and say “Nobody signed in”. One shows its sign-in screen, which Roomwright never looks at. One isn’t connected, and says since when.",
+      "shows": ["SEE-08"],
+      "focus": [0, 220, 1488]
+    },
+    {
+      "file": "arranging",
+      "title": "Drag desks to where they stand",
+      "alt": "While arranging, desks can be dragged one by one or several together, or lined up in rows. A bar across the top explains it and has the button for when it’s done.",
+      "shows": ["SEE-02"]
+    },
+    {
+      "file": "room-grid",
+      "title": "The same class as a plain grid",
+      "alt": "All desks side by side without gaps, for labs where the place doesn’t matter.",
+      "shows": ["SEE-02"]
+    },
+    {
+      "file": "chosen-several",
+      "title": "Work with a few of them",
+      "alt": "Four desks are chosen. The panel now says “4 desks”, and everything in it is for these four: messages, files, rules, a picture of each screen, and more.",
+      "shows": ["SEE-09"]
+    },
+    {
+      "file": "hand",
+      "title": "Who needs you comes first",
+      "alt": "Priya Nair has had a hand up for a minute. The desk says so, and so does the list at the side, with the longest wait at the top.",
+      "shows": ["SEE-10", "TLK-05"],
+      "focus": [720, 450, 1200]
+    },
+    {
+      "file": "settings",
+      "title": "How often, and how sharp",
+      "alt": "The settings: the teacher’s name as students see it, how often a new picture comes, its quality, whether to show every monitor, and the colours of the console.",
+      "shows": ["SEE-03", "SEE-06"],
+      "focus": "window"
+    },
+    {
+      "file": "student-panel",
+      "from": "student-panel-light",
+      "title": "Students see who can see them",
+      "alt": "The window behind the icon near the clock. It names every teacher who is connected, and says that Ms Okonkwo is looking at this screen. The button at the bottom puts a hand up.",
+      "shows": ["SEE-12", "TLK-05"],
+      "dark": true,
+      "on": "right"
+    }
+  ],
+  "Help a student": [
+    {
+      "file": "help",
+      "title": "Your mouse and keyboard on their PC",
+      "alt": "The teacher has typed a remark into Amira Khan’s essay about the water cycle. A banner on the student’s screen says that Ms Okonkwo is using the mouse and keyboard.",
+      "shows": ["HLP-02"]
+    },
+    {
+      "file": "close-up",
+      "title": "One screen, close up",
+      "alt": "Kira Tanaka’s drawing fills the window, with several new pictures a second. The bar below chooses between light, balanced and sharp pictures, and between fitting the window and actual size.",
+      "shows": ["HLP-01", "SEE-11", "SEE-09", "HLP-05"]
+    },
+    {
+      "file": "eyes-up",
+      "title": "Eyes up, everyone",
+      "alt": "Every screen asks for attention, and every desk on the plan has a sign that says so. One button gives everything back.",
+      "shows": ["HLP-04"]
+    },
+    {
+      "file": "eyes-up-student",
+      "title": "What students see meanwhile",
+      "alt": "A dark screen with an eye, the words “Eyes up, please” and the teacher’s name. The work underneath stays exactly as it was.",
+      "shows": ["HLP-04"]
+    },
+    {
+      "file": "eyes-up-words",
+      "title": "In your own words",
+      "alt": "Before the screens go dark, you can write what they say. The words are used again the next time.",
+      "shows": ["HLP-04"],
+      "focus": "window"
+    },
+    {
+      "file": "student-eyes-up",
+      "title": "Say where to look",
+      "alt": "The dark screen with the teacher’s own words: Look at the globe, please.",
+      "shows": ["HLP-04"]
+    },
+    {
+      "file": "lock",
+      "title": "Hands off the keyboard",
+      "alt": "Hugo Silva’s mouse and keyboard are locked. The desk and the bar across the top say so until they are given back. If the console closes or crashes, they come back by themselves.",
+      "shows": ["HLP-03"]
+    },
+    {
+      "file": "lock-student",
+      "title": "The student is told",
+      "alt": "Hugo’s game, with a red banner across the top: Ms Okonkwo has locked your mouse and keyboard.",
+      "shows": ["HLP-03"]
+    },
+    {
+      "file": "keys",
+      "title": "Press keys at a distance",
+      "alt": "A few lines describe what to press: Win+R, a short pause, a word, Enter. With a name, the sequence is kept for the next time.",
+      "shows": ["HLP-06"],
+      "focus": "window"
+    },
+    {
+      "file": "student-banner",
+      "from": "student-banner-looking-light",
+      "title": "The banner that can’t be hidden",
+      "alt": "It hangs at the top of the student’s screen for as long as a teacher looks closely: Ms Okonkwo is looking at your screen.",
+      "shows": ["HLP-01"],
+      "dark": true,
+      "on": "top"
+    }
+  ],
+  "Talk": [
+    {
+      "file": "question-answers",
+      "title": "The answers, as they come in",
+      "alt": "21 of 23 students have answered which step of the water cycle makes clouds. Bars show how many chose each one, and a list says who chose what. It can be copied as a table.",
+      "shows": ["TLK-02"],
+      "focus": "window"
+    },
+    {
+      "file": "question",
+      "title": "Ask everyone at once",
+      "alt": "A question with ready-made answers, such as yes or no, or with a list of your own. Students can pick several, or add their own words, if you allow it.",
+      "shows": ["TLK-02"],
+      "focus": "window"
+    },
+    {
+      "file": "question-student",
+      "title": "The question on a student’s screen",
+      "alt": "A small window with the question and three answers to choose from. Only the teacher sees who answered what.",
+      "shows": ["TLK-02"]
+    },
+    {
+      "file": "student-question",
+      "from": "student-question-light",
+      "title": "With room for their own words",
+      "alt": "The same question in the student’s program, with one answer chosen and a field to explain it.",
+      "shows": ["TLK-02"],
+      "dark": true,
+      "on": "centre"
+    },
+    {
+      "file": "message",
+      "title": "A message to the class",
+      "alt": "The message can stay open until you take it away, and it can lock the mouse and keyboard while it is there.",
+      "shows": ["TLK-01", "TLK-04"],
+      "focus": "window"
+    },
+    {
+      "file": "message-student",
+      "title": "How the message arrives",
+      "alt": "Leo Rossi’s desktop with a message from Ms Okonkwo: five more minutes, save your work and put your name in the title.",
+      "shows": ["TLK-01"]
+    },
+    {
+      "file": "message-read",
+      "title": "Who has read it",
+      "alt": "14 of 23 students have read the message. It stays in the list at the side for the rest of the lesson, and can be taken away again.",
+      "shows": ["TLK-03", "TLK-04"],
+      "focus": "window"
+    }
+  ],
+  "Share": [
+    {
+      "file": "share-bar",
+      "title": "Your screen on every desk",
+      "alt": "The teacher shows a slide about rain, and it is on almost every screen. The bar across the top says who doesn’t see it: two students have closed it, and one PC isn’t connected.",
+      "shows": ["SHR-01"]
+    },
+    {
+      "file": "share",
+      "title": "How the class sees it",
+      "alt": "Before it starts, you choose the monitor, whether it fills their screens or opens in a window, and whether students can close it, keep pictures of it or use their mouse and keyboard.",
+      "shows": ["SHR-03", "SHR-04"],
+      "focus": "window"
+    },
+    {
+      "file": "share-student",
+      "title": "The slide on a student’s screen",
+      "alt": "The slide fills Amira Khan’s screen. The bar above it says who is showing it, and has a button to keep a picture.",
+      "shows": ["SHR-01", "SHR-05"]
+    },
+    {
+      "file": "share-control",
+      "title": "Let a student take over",
+      "alt": "Jonas Weber can use the teacher’s mouse and keyboard for a while. The bar has a button to take them back at once.",
+      "shows": ["SHR-05"]
+    },
+    {
+      "file": "share-window",
+      "title": "In a window, with the mouse",
+      "alt": "The slide in a window on Jonas’s desktop. A line in it says that it’s his turn, and that his mouse and keyboard work on this screen.",
+      "shows": ["SHR-03", "SHR-05"]
+    },
+    {
+      "file": "their-screen",
+      "title": "Show a student’s work to the others",
+      "alt": "The same choices for showing Kira Tanaka’s screen to everyone else. Kira is told as long as the class can see it.",
+      "shows": ["SHR-02"],
+      "focus": "window"
+    },
+    {
+      "file": "their-screen-bar",
+      "title": "One drawing on 22 screens",
+      "alt": "Kira’s drawing is on the desks of the whole class, and the bar across the top says whose screen it is.",
+      "shows": ["SHR-02"]
+    },
+    {
+      "file": "their-screen-student",
+      "title": "What the others see",
+      "alt": "Kira’s drawing in a window over Ben Otieno’s own work. Ben can close it, make it larger or keep a picture.",
+      "shows": ["SHR-02"]
+    },
+    {
+      "file": "their-screen-close-up",
+      "title": "What the one who shares sees",
+      "alt": "Kira’s screen, with a banner across the top: Ms Okonkwo is showing your screen to the class.",
+      "shows": ["SHR-02"]
+    }
+  ],
+  "Files": [
+    {
+      "file": "hand-out-moving",
+      "title": "Worksheets on their way",
+      "alt": "Seven files go to 23 students. A few receive them at the same time, each with a bar that shows how far it is, and the others wait for their turn. A PC that is away gets them when it’s back.",
+      "shows": ["FIL-01", "FIL-04"],
+      "dark": true,
+      "focus": "window"
+    },
+    {
+      "file": "hand-out",
+      "title": "What goes where",
+      "alt": "Two files and a folder with photos, on their way into “Water cycle” in everyone’s documents. You decide what happens if a file is there already, and whether it opens when everything has arrived.",
+      "shows": ["FIL-01", "FIL-02"],
+      "focus": "window"
+    },
+    {
+      "file": "collect",
+      "title": "Collect their work",
+      "alt": "Roomwright has looked for text files and tables in everyone’s documents, and found 38 on 22 PCs. Each one can be left out before you collect them, sorted into a folder for each student.",
+      "shows": ["FIL-03", "FIL-05"],
+      "focus": "window"
+    },
+    {
+      "file": "dropping",
+      "title": "Or just drop them on the class",
+      "alt": "Files dragged over the window. It says who would get them: everyone, or the desks you chose.",
+      "shows": ["FIL-01"]
+    },
+    {
+      "file": "hand-out-board",
+      "title": "The progress on every desk",
+      "alt": "Thin bars on the desks show how much has arrived. Locks and messages still arrive at once meanwhile.",
+      "shows": ["FIL-04"]
+    },
+    {
+      "file": "hand-out-folder",
+      "title": "The folder on a student’s PC",
+      "alt": "Ben Otieno’s new folder with a worksheet, a reading list and photos of the river.",
+      "shows": ["FIL-01"]
+    },
+    {
+      "file": "hand-out-student",
+      "title": "It can open by itself",
+      "alt": "A picture that was handed out has opened on Kira Tanaka’s screen, with a notice that says who sent it.",
+      "shows": ["FIL-02"]
+    },
+    {
+      "file": "collected",
+      "title": "All of it is here",
+      "alt": "The files of all 22 students have arrived in one folder on the teacher’s PC, and a button opens it.",
+      "shows": ["FIL-03"],
+      "focus": "window"
+    },
+    {
+      "file": "collect-student",
+      "title": "Students are told about it",
+      "alt": "Two notices on Ben Otieno’s screen: Ms Okonkwo is looking for files in the documents, and is copying two of them.",
+      "shows": ["FIL-05"]
+    },
+    {
+      "file": "collect-delete",
+      "title": "Clean up after an exam",
+      "alt": "Files can also be moved to the Recycle Bins of the student PCs. It needs the administrator’s role, and it asks first.",
+      "shows": ["FIL-05"],
+      "focus": "window"
+    },
+    {
+      "file": "still-going",
+      "title": "It warns before you close it",
+      "alt": "Files are still on their way, so Roomwright says how many students would miss out if it closed now.",
+      "shows": ["FIL-04"],
+      "focus": "window"
+    }
+  ],
+  "Rules": [
+    {
+      "file": "rules-board",
+      "title": "“No games” in force",
+      "alt": "Every desk has the sign of the rules. Hugo Silva has tried Star Hopper, so his name is in the list at the side.",
+      "shows": ["RUL-01", "SEE-10"],
+      "dark": true
+    },
+    {
+      "file": "rules-now",
+      "title": "Sets of rules, ready for a lesson",
+      "alt": "Exam, No games, Quiet, One hour a day and Rivers project. The PCs keep to the rules by themselves, also after a restart and while the console is closed.",
+      "shows": ["RUL-09", "RUL-11"],
+      "dark": true,
+      "focus": "window"
+    },
+    {
+      "file": "rules-student",
+      "title": "The game closes, with a reason",
+      "alt": "A notice on Hugo’s screen: Star Hopper was closed, the rules don’t allow it right now.",
+      "shows": ["RUL-01"]
+    },
+    {
+      "file": "write-rules-list",
+      "title": "Programs: all, some or none",
+      "alt": "The rules for a project week allow every program except four. New ones can be picked from what is open right now, or read from a file.",
+      "shows": ["RUL-01", "RUL-05"],
+      "focus": "window"
+    },
+    {
+      "file": "write-rules-pages",
+      "title": "Only the websites you need",
+      "alt": "Two websites are allowed. Pages with “game” or “quiz” in the title stay closed, and students read why, in your own words. The internet can be switched off altogether.",
+      "shows": ["RUL-02", "RUL-03", "RUL-04"],
+      "dark": true,
+      "focus": "window"
+    },
+    {
+      "file": "write-rules-the-pc",
+      "title": "USB drives, printing and more",
+      "alt": "For an exam there are no USB drives, no CDs, no printing and no Task Manager, and the sound is off. Choices can also be taken off the screen after Ctrl+Alt+Del.",
+      "shows": ["RUL-07", "RUL-12"],
+      "focus": "window"
+    },
+    {
+      "file": "write-rules-times",
+      "title": "By the timetable",
+      "alt": "Rules can come and go at certain times of the week, by the school’s clock.",
+      "shows": ["RUL-11"],
+      "dark": true,
+      "focus": "window"
+    },
+    {
+      "file": "rules-for-a-while",
+      "title": "Something else for two of them",
+      "alt": "Two students get the rules of the rivers project for an hour. After that, the usual ones apply to them again.",
+      "shows": ["RUL-10"],
+      "focus": "window"
+    },
+    {
+      "file": "rules-paused",
+      "title": "Pause them for five minutes",
+      "alt": "The rules are paused for everyone, and one click brings them back.",
+      "shows": ["RUL-06"]
+    },
+    {
+      "file": "time-limit",
+      "title": "One hour a day",
+      "alt": "Kira Tanaka has a daily limit. The panel offers to give more time.",
+      "shows": ["RUL-08"]
+    },
+    {
+      "file": "more-time",
+      "title": "Fifteen minutes more",
+      "alt": "The teacher can give between 5 and 60 minutes. They count for today, and only for whoever is signed in now.",
+      "shows": ["RUL-08"],
+      "focus": "window"
+    },
+    {
+      "file": "time-limit-student",
+      "title": "Good news on the screen",
+      "alt": "A notice beside Kira’s drawing: Ms Okonkwo gave you 15 minutes more.",
+      "shows": ["RUL-08"]
+    },
+    {
+      "file": "student-more-time",
+      "from": "student-more-time-light",
+      "title": "Or right at the student’s PC",
+      "alt": "A teacher who walks past can type a password there and give more time without the console.",
+      "shows": ["RUL-13"],
+      "dark": true,
+      "on": "centre"
+    },
+    {
+      "file": "student-time-up",
+      "from": "student-time-up-light",
+      "title": "A countdown before time is up",
+      "alt": "45 seconds until the student is signed out, with the advice to save, and a button for more time. Notices of what the rules have closed are below it.",
+      "shows": ["RUL-08"],
+      "dark": true,
+      "on": "right"
+    },
+    {
+      "file": "student-panel-rules",
+      "from": "student-panel-rules-light",
+      "title": "The rules, in plain words",
+      "alt": "The student’s own window says what applies during the geography exam, who set it, and how many minutes are left today.",
+      "shows": ["RUL-01", "RUL-08"],
+      "dark": true,
+      "on": "right"
+    }
+  ],
+  "Run the PCs": [
+    {
+      "file": "leaving",
+      "title": "The whole lab shuts down",
+      "alt": "Every desk counts down from one minute. The bar across the top says how long it still takes, and calls it off with one click.",
+      "shows": ["RUN-01"],
+      "dark": true
+    },
+    {
+      "file": "leaving-student",
+      "title": "A minute to save your work",
+      "alt": "The countdown in the corner of Amira Khan’s screen, over her essay.",
+      "shows": ["RUN-01"]
+    },
+    {
+      "file": "power",
+      "title": "Shut down, restart, sleep, sign out",
+      "alt": "Six things to do with the power of the chosen PCs, and how long students see a countdown first.",
+      "shows": ["RUN-01", "RUN-02"],
+      "focus": "window"
+    },
+    {
+      "file": "waking",
+      "title": "Wake them from your chair",
+      "alt": "Two PCs that were off are starting again. Their desks say so.",
+      "shows": ["RUN-01"],
+      "focus": [0, 200, 1488]
+    },
+    {
+      "file": "asleep",
+      "title": "Off on purpose, not lost",
+      "alt": "Desks of PCs that you switched off say so, with the time, and they don’t count as lost connections.",
+      "shows": ["RUN-01"]
+    },
+    {
+      "file": "programs",
+      "title": "What is open in the room",
+      "alt": "The programs of the whole class, with the names of who has them open. One click closes a program on all of them.",
+      "shows": ["RUN-05"],
+      "focus": "window"
+    },
+    {
+      "file": "programs-one",
+      "title": "One student’s programs",
+      "alt": "Everything on Hugo Silva’s PC, with what works in the background and how much memory each program takes.",
+      "shows": ["RUN-05"],
+      "focus": "window"
+    },
+    {
+      "file": "programs-asking",
+      "title": "It may ask to save first",
+      "alt": "Writer is still open, because it is asking Hugo whether to save. Only a second click closes it without asking.",
+      "shows": ["RUN-05"],
+      "focus": "window"
+    },
+    {
+      "file": "programs-student",
+      "title": "Nobody loses an essay",
+      "alt": "The program on Amira Khan’s screen asks whether to save before it closes, and a notice says who wants to close it.",
+      "shows": ["RUN-05"]
+    },
+    {
+      "file": "open",
+      "title": "Open a page for everyone",
+      "alt": "Type a website, a program, a document or a folder, and it opens on every PC you chose.",
+      "shows": ["RUN-04"],
+      "focus": "window"
+    },
+    {
+      "file": "opened",
+      "title": "23 PCs on the same page",
+      "alt": "A moment later, the page about clouds is on every screen.",
+      "shows": ["RUN-04"]
+    },
+    {
+      "file": "open-student",
+      "title": "The page on a student’s screen",
+      "alt": "The page has opened in Amira’s browser, and a notice says who opened it.",
+      "shows": ["RUN-04"]
+    },
+    {
+      "file": "sound",
+      "title": "Turn the sound down",
+      "alt": "Set the volume of every PC once. Students can still change it afterwards.",
+      "shows": ["RUN-03"],
+      "focus": "window"
+    },
+    {
+      "file": "sound-limit",
+      "title": "Or keep it down",
+      "alt": "With a limit, nobody can make it louder until you end it. Then everyone has their own volume back.",
+      "shows": ["RUN-03"],
+      "focus": "window"
+    },
+    {
+      "file": "sound-silence",
+      "title": "Silence",
+      "alt": "Nothing can be heard until you end it or close Roomwright.",
+      "shows": ["RUN-03"],
+      "focus": "window"
+    }
+  ],
+  "Record and report": [
+    {
+      "file": "watch-recording",
+      "title": "Watch a lesson again",
+      "alt": "Dev Patel’s spreadsheet in the player. Marks on the time line show when something changed, still times can be skipped, and the recording can be saved as an MP4 film.",
+      "shows": ["REC-04", "REC-05"],
+      "dark": true
+    },
+    {
+      "file": "reports-programs",
+      "title": "Which programs, for how long",
+      "alt": "Thirty days of the whole class: 69 hours of writing, 49 of browsing, and 7 of Star Hopper. The table can be saved for Excel or as CSV.",
+      "shows": ["REP-01", "REP-03", "REP-04"],
+      "dark": true
+    },
+    {
+      "file": "reports-days",
+      "title": "Time at the PC, day by day",
+      "alt": "A chart and a table of how long students were signed in on each school day, and how long they were active or idle.",
+      "shows": ["REP-01", "REP-03"],
+      "dark": true
+    },
+    {
+      "file": "record",
+      "title": "Record a few screens",
+      "alt": "Three students are being recorded. Their desks have a red dot, and the console says that banners on their screens tell them.",
+      "shows": ["REC-01"]
+    },
+    {
+      "file": "record-student",
+      "title": "Recording is never a secret",
+      "alt": "Dev Patel’s screen, with the banner across the top: Ms Okonkwo is recording your screen.",
+      "shows": ["REC-01"]
+    },
+    {
+      "file": "recordings",
+      "title": "All recordings in one place",
+      "alt": "Find one by student or by day, watch it, save it as a film or delete it. The one of Grace Lin is still being made.",
+      "shows": ["REC-05"],
+      "focus": "window"
+    },
+    {
+      "file": "recordings-delete",
+      "title": "It asks before it deletes",
+      "alt": "Deleting a recording is for good, so there is a question first. The action log keeps a note of it.",
+      "shows": ["REC-03"],
+      "focus": "window"
+    },
+    {
+      "file": "how-to-record",
+      "title": "How it looks, and how large it gets",
+      "alt": "Films or single pictures, how often a new one comes, how large and how sharp. While nothing changes on a screen, the recording doesn’t grow.",
+      "shows": ["REC-02", "REC-05"],
+      "focus": "window"
+    },
+    {
+      "file": "how-to-record-times",
+      "title": "Every Monday at eight",
+      "alt": "Recording can follow the timetable, for everyone or for one group. Students still see the banner.",
+      "shows": ["REC-01"],
+      "dark": true,
+      "focus": "window"
+    },
+    {
+      "file": "how-to-record-files",
+      "title": "Where recordings are kept",
+      "alt": "In your own folder or on the school’s file server, deleted after a number of days, and encrypted if you like.",
+      "shows": ["REC-03", "REC-04", "CON-02"],
+      "focus": "window"
+    },
+    {
+      "file": "reports-looked-for",
+      "title": "Who played Star Hopper?",
+      "alt": "A search in the report: 17 students had it open, and Hugo Silva for more than six hours.",
+      "shows": ["REP-03"]
+    },
+    {
+      "file": "reports-pages",
+      "title": "Which pages the class read",
+      "alt": "The websites of the last thirty days, page by page. Addresses are noted only where an administrator allows it. Otherwise there are just names of websites.",
+      "shows": ["REP-02"]
+    },
+    {
+      "file": "reports-one-by-one",
+      "title": "Every visit, one by one",
+      "alt": "When, on which PC, who, and for how long.",
+      "shows": ["REP-02"]
+    },
+    {
+      "file": "reports-notes",
+      "title": "You decide what is noted",
+      "alt": "Everything is off until an administrator switches it on, and the notes are deleted after 30 days on the PCs and 90 on the console. What students type is never noted.",
+      "shows": ["REP-05", "REP-06"],
+      "focus": "window"
+    },
+    {
+      "file": "student-panel-notes",
+      "from": "student-panel-notes-light",
+      "title": "Students can read what is noted",
+      "alt": "The student’s window lists what this PC writes down, who asked for it, who can read it, and when it is deleted.",
+      "shows": ["REP-01", "REP-05"],
+      "dark": true,
+      "on": "right"
+    }
+  ],
+  "Manage": [
+    {
+      "file": "equipment-alarm",
+      "title": "Memory has gone missing",
+      "alt": "The alarm across the top: 8 GB of memory is missing from Uma Berg’s PC, last there yesterday at 15:42. It says who was signed in, and the desk is marked.",
+      "shows": ["MAN-12"]
+    },
+    {
+      "file": "equipment",
+      "title": "What is missing, and since when",
+      "alt": "The missing part with its name, its place, its serial number, and when it was last there.",
+      "shows": ["MAN-12"],
+      "focus": "window"
+    },
+    {
+      "file": "equipment-all",
+      "title": "Every part of every PC",
+      "alt": "168 parts of 24 PCs: memory, drives, screens, keyboards and mice, each with its serial number. The list can be searched and saved as a table.",
+      "shows": ["MAN-12"],
+      "focus": "window"
+    },
+    {
+      "file": "pc-report",
+      "title": "All PCs side by side",
+      "alt": "Model, processor, Windows, memory and the fullest drive of each PC. One has only 8.8 GB left, and is marked.",
+      "shows": ["MAN-08"],
+      "dark": true,
+      "focus": "window"
+    },
+    {
+      "file": "pc-report-one",
+      "title": "Everything about one PC",
+      "alt": "Ella Novak’s PC from its serial number to its drives and its version of Windows.",
+      "shows": ["MAN-08"],
+      "focus": "window"
+    },
+    {
+      "file": "pc-report-programs",
+      "title": "What is installed, and where",
+      "alt": "Each program with its version, and on which PCs it is or is missing.",
+      "shows": ["MAN-08"],
+      "focus": "window"
+    },
+    {
+      "file": "pc-report-network",
+      "title": "Addresses and connections",
+      "alt": "The network address, the hardware address and the gateway of each PC. It can all be saved as a workbook.",
+      "shows": ["MAN-08"],
+      "focus": "window"
+    },
+    {
+      "file": "pc-report-accounts",
+      "title": "Who has an account where",
+      "alt": "The accounts on each PC, with their rights and when they last signed in. Only consoles with the administrator’s role see this page.",
+      "shows": ["MAN-08"],
+      "focus": "window"
+    },
+    {
+      "file": "command-line",
+      "title": "A command line on their PC",
+      "alt": "Commands on Dev Patel’s PC, in the Command Prompt or PowerShell. They have only the rights of whoever is signed in, and the student sees that it is open.",
+      "shows": ["MAN-09"],
+      "dark": true
+    },
+    {
+      "file": "command-line-paste",
+      "title": "Several lines at once? It asks",
+      "alt": "What was copied has three lines, and each one would run as soon as it arrives. So there is a question first.",
+      "shows": ["MAN-09"]
+    },
+    {
+      "file": "student-panel-command-line",
+      "from": "student-panel-command-line-light",
+      "title": "And the student knows",
+      "alt": "The student’s window says that Ms Okonkwo is using a command line on this PC.",
+      "shows": ["MAN-09"],
+      "dark": true,
+      "on": "right"
+    },
+    {
+      "file": "sign-in",
+      "title": "Who is teaching?",
+      "alt": "Three teachers share this PC. Each has a password if they like, and their own plan, names, rules and reports.",
+      "shows": ["MAN-07"],
+      "dark": true,
+      "on": "centre"
+    },
+    {
+      "file": "teachers",
+      "title": "The teachers of this console",
+      "alt": "Ms Okonkwo, Dr Adler and Mr Lind look after the same student PCs. Dr Adler has no password yet, and the window says what that means.",
+      "shows": ["MAN-05", "MAN-07"],
+      "focus": "window"
+    },
+    {
+      "file": "teachers-add",
+      "title": "Add a colleague",
+      "alt": "A new teacher gets a name that students see, a password if they want one, and a copy of the seating plan to start with.",
+      "shows": ["MAN-07"],
+      "dark": true,
+      "focus": "window"
+    },
+    {
+      "file": "teachers-password",
+      "title": "Change your password",
+      "alt": "It keeps others at this PC from opening Roomwright as you. Nobody can look it up, not even an administrator.",
+      "shows": ["MAN-07"],
+      "focus": "window"
+    },
+    {
+      "file": "add-pcs",
+      "title": "Add student PCs",
+      "alt": "Save an enrolment file, install it on each PC, and the PC appears by itself. It decides what this console may do there: only look, run lessons, or everything.",
+      "shows": ["MAN-01", "MAN-02", "MAN-03", "MAN-06"],
+      "focus": "window"
+    },
+    {
+      "file": "names",
+      "title": "Names for a new school year",
+      "alt": "A list from a spreadsheet, with a preview of what would change: five PCs get new names and groups, and one line belongs to none of them.",
+      "shows": ["MAN-04"],
+      "focus": "window"
+    },
+    {
+      "file": "regroup",
+      "title": "Groups inside groups",
+      "alt": "A desk moves to “Year 8 / Set 2”. Groups can be shown on their own, and rules can apply to one of them.",
+      "shows": ["MAN-04"],
+      "focus": "window"
+    },
+    {
+      "file": "rename",
+      "title": "A name for every desk",
+      "alt": "The name on the board can be anything. Without one, it is the PC’s own.",
+      "shows": ["SEE-12"],
+      "focus": "window"
+    },
+    {
+      "file": "action-log",
+      "title": "Everything is written down",
+      "alt": "What this console asked the student PCs to do, when, and whether it worked. Each PC keeps its own copy.",
+      "shows": ["MAN-10"],
+      "focus": "window"
+    },
+    {
+      "file": "remove",
+      "title": "Let a PC go",
+      "alt": "The console forgets the PC and can’t see it any more. To bring it back, someone has to install a new enrolment file there.",
+      "shows": ["MAN-01"],
+      "focus": "window"
+    }
+  ],
+  "Install": [
+    {
+      "file": "empty",
+      "title": "A room to fill",
+      "alt": "The console before the first student PC. It says what to do next, and the list at the side explains what will be there.",
+      "shows": ["MAN-01"]
+    },
+    {
+      "file": "about",
+      "title": "Which version is this?",
+      "alt": "The version, and the console’s own fingerprint. A student PC shows the same code if it trusts this console.",
+      "shows": ["MAN-03"],
+      "focus": "window"
+    }
+  ]
+}
