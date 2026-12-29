@@ -7,14 +7,14 @@ use std::{
 
 use rw_link::{CloseReason, LinkOptions, LinkSender, Secured};
 use rw_proto::{
-    Capabilities, Command, Hello, LogFilter, Logged, MediaPacket, PowerState, Refusal, Reply,
+    Capabilities, Command, Hello, LogFilter, Logged, MediaPacket, PowerState, Refusal, Reply, Role,
     RunCommand, SealedCommand, StudentEvent, ToConsole, ToStudent, agree_version, decode, encode,
     frame::Channel,
 };
 use rw_store::Outcome;
 use tokio::{net::TcpStream, time::timeout};
 
-use crate::{ConsolePort, EnrolledConsole, Running, SessionId, Viewer, node::Shared};
+use crate::{ConsolePort, Deed, EnrolledConsole, News, Running, SessionId, Viewer, node::Shared};
 
 /// How long the console may take to introduce itself.
 const HELLO_LIMIT: Duration = Duration::from_secs(5);
@@ -202,6 +202,11 @@ async fn start(
         Command::Equipment(equipment) => {
             let result = shared.stocktaker.start_command(viewer.name.clone(), equipment).await;
             return Started { log, result };
+        }
+        Command::System => {
+            let deed = Deed::LookedUpPc { and_people: viewer.role == Role::Admin };
+            shared.desk.tell(News { from: viewer.name.clone(), deed }).await;
+            return Started { log, result: Ok(shared.caretaker.report(viewer.role)) };
         }
         command => {
             let result = shared.desk.start_command(session, command).await;
