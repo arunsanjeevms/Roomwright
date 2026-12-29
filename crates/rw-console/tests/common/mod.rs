@@ -1,7 +1,7 @@
 //! A teacher and students for the end-to-end tests.
 #![allow(dead_code, reason = "each test program uses a part of this")]
 
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{cell::Cell, net::SocketAddr, sync::Arc, time::Duration};
 
 use rw_console::{Console, ConsoleConfig, ConsoleEvent, ConsoleHandle, ConsoleSettings, LinkState};
 use rw_link::{EnrolmentFile, Identity};
@@ -95,6 +95,20 @@ impl Teacher {
         while self.events.try_recv().is_ok() {}
         self.handle.reconnect();
         self.wait_for_link(pc, LinkState::Online).await;
+    }
+
+    /// Breaks every connection until something shows that there was none for a moment.
+    /// Now and then the next one is there before the old one has ended.
+    pub async fn break_links_until(&self, what: &str, check: impl Fn() -> bool) {
+        let next = Cell::new(tokio::time::Instant::now());
+        eventually(what, || {
+            if tokio::time::Instant::now() >= next.get() {
+                self.handle.reconnect();
+                next.set(next.get() + Duration::from_secs(1));
+            }
+            check()
+        })
+        .await;
     }
 
     pub async fn next_picture(&mut self, stream: StreamId) -> (PublicKey, MediaPacket) {

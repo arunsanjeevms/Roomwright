@@ -71,9 +71,8 @@ async fn a_hold_comes_back_after_a_dropout_and_a_release_does_not() {
     );
 
     student.pc.forget_shown();
-    teacher.handle.reconnect();
     let was_free = || student.pc.has_shown(|scene| scene.eyes_up.is_none());
-    eventually("the screen is free meanwhile", was_free).await;
+    teacher.break_links_until("the screen is free meanwhile", was_free).await;
     eventually("the cover is back", || student.pc.scene().eyes_up.is_some()).await;
     assert!(student.pc.is_locked());
 
@@ -213,10 +212,10 @@ async fn a_message_that_stays_comes_back_after_a_dropout() {
     teacher.handle.send_letter(&key, standing(5)).await.unwrap();
     assert!(student.pc.is_locked());
     student.pc.forget_shown();
-    teacher.handle.reconnect();
     // Nobody holds the student up while the teacher is away.
     let lets_go = |scene: &Scene| scene.letters[0].can_close && scene.locked_by.is_none();
-    eventually("the student can work meanwhile", || student.pc.has_shown(lets_go)).await;
+    let could_work = || student.pc.has_shown(lets_go);
+    teacher.break_links_until("the student can work meanwhile", could_work).await;
     // It is back even if they have closed it in the meantime.
     student.desk.student(StudentAction::Close(MessageId(5)));
     let stays = |scene: Scene| scene.letters.len() == 1 && !scene.letters[0].can_close;
@@ -299,9 +298,8 @@ async fn an_answer_given_during_a_dropout_still_arrives() {
     let (mut teacher, student, key) = connected(Role::Teacher).await;
     teacher.handle.request(&key, question(8)).await.unwrap();
     student.pc.forget_shown();
-    teacher.handle.reconnect();
     let was_alone = || student.pc.has_shown(|scene| scene.watching.connected.is_empty());
-    eventually("the connection is gone", was_alone).await;
+    teacher.break_links_until("the connection is gone", was_alone).await;
     let answer = Answer { choices: vec![0], text: String::new() };
     student.desk.student(StudentAction::Answer { id: MessageId(8), answer: answer.clone() });
     let expected = ConsoleEvent::Answered { pc: key, id: MessageId(8), answer };
