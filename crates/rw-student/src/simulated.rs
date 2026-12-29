@@ -18,13 +18,16 @@ use rw_proto::{
 };
 
 use crate::{
-    AskAgain, CommandLine, Disk, InUse, Machine, MachineRules, News, OpenPage, OpenProgram,
-    Platform, Player, Scene, ShellSetting, Showing, SimulatedDisk, SimulatedShell, Watching,
-    caretaker,
+    AskAgain, CommandLine, Disk, InFront, InUse, Machine, MachineRules, News, OpenPage,
+    OpenProgram, Platform, Player, ProcessCost, Scene, ShellSetting, Showing, SimulatedDisk,
+    SimulatedShell, Watching, caretaker,
 };
 
 /// How many of the last scenes it remembers.
 const MEMORY: usize = 50;
+
+/// Its browser has window number 1.
+const FIRST_WINDOW: u64 = 2;
 
 /// What would have reached the PC's keyboard and mouse.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +64,7 @@ pub struct SimulatedPc {
     next_process: AtomicU32,
     /// The tabs of its only browser window. The last one is in front.
     tabs: Mutex<Vec<OpenPage>>,
+    front: Mutex<InFront>,
     enforced: Mutex<MachineRules>,
     /// How far its clock is ahead.
     ahead: Mutex<Duration>,
@@ -114,6 +118,7 @@ impl SimulatedPc {
             programs: Mutex::new(copies.collect()),
             next_process: AtomicU32::new(100),
             tabs: Mutex::default(),
+            front: Mutex::new(in_front(FIRST_WINDOW, "Writer", "writer.exe")),
             enforced: Mutex::default(),
             ahead: Mutex::default(),
             ran: Mutex::default(),
@@ -207,12 +212,21 @@ impl SimulatedPc {
         let process = self.next_process.fetch_add(1, Ordering::Relaxed);
         let program = program(name, file, name, 100_000);
         lock(&self.programs).push(Copy { process, started: Timestamp::now(), program });
+        *lock(&self.front) = in_front(FIRST_WINDOW + u64::from(process), name, file);
     }
 
     /// The student opens a page in another tab of the browser.
     pub fn open_page(&self, address: &str, title: &str) {
-        let page = OpenPage { window: 1, address: Some(address.into()), title: title.into() };
-        lock(&self.tabs).push(page);
+        let (address, title) = (Some(address.into()), title.into());
+        lock(&self.tabs).push(OpenPage { window: 1, address, title, is_private: false });
+        *lock(&self.front) = in_front(1, "Browser", "browser.exe");
+    }
+
+    /// Changes something about the page in front.
+    pub fn change_page(&self, change: impl FnOnce(&mut OpenPage)) {
+        if let Some(page) = lock(&self.tabs).last_mut() {
+            change(page);
+        }
     }
 
     /// What the rules have changed about this PC.
@@ -261,6 +275,10 @@ impl SimulatedPc {
     fn running(&self) -> Vec<RunningProgram> {
         lock(&self.programs).iter().map(|copy| copy.program.clone()).collect()
     }
+}
+
+fn in_front(window: u64, name: &str, file: &str) -> InFront {
+    InFront { window, name: name.into(), file: file.into() }
 }
 
 fn program(name: &str, file: &str, window: &str, memory_kb: u64) -> RunningProgram {
@@ -426,6 +444,10 @@ impl InUse for SimulatedPc {
         Ok(())
     }
 
+    fn in_front(&self) -> Option<InFront> {
+        Some(lock(&self.front).clone())
+    }
+
     fn trusted(&self) -> TrustedDirs {
         TrustedDirs::new(r"C:\Windows", r"C:\Program Files\Roomwright").expect("both are folders")
     }
@@ -454,6 +476,21 @@ impl Machine for SimulatedPc {
     fn enforce(&self, rules: &MachineRules) -> Vec<String> {
         lock(&self.enforced).clone_from(rules);
         self.check().err().into_iter().collect()
+    }
+
+    /// Each of them keeps one core busy for a tenth of the time.
+    fn processes(&self) -> Vec<ProcessCost> {
+        let ahead = *lock(&self.ahead);
+        let programs = lock(&self.programs);
+        let cost = |Copy { process, started, program }: &Copy| ProcessCost {
+            process: *process,
+            started: *started,
+            name: program.name.clone(),
+            file: program.file.clone(),
+            processor: ahead / 10,
+            memory: program.memory_kb * 1024,
+        };
+        programs.iter().map(cost).collect()
     }
 
     fn clock(&self) -> (Timestamp, u64) {
