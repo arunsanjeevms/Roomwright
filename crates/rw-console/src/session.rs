@@ -5,7 +5,7 @@ use std::{
     pin::Pin,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -59,6 +59,8 @@ pub(crate) struct Session {
     role: Option<Role>,
     /// Who is signed in, as far as the PC has told.
     user: Arc<Mutex<Option<String>>>,
+    /// It has told that at least once.
+    has_told: Arc<AtomicBool>,
     /// The latest edition of each set of rules that this PC was told of.
     told: Arc<Mutex<HashMap<u64, u32>>>,
 }
@@ -100,6 +102,7 @@ impl Session {
             capabilities: hello.capabilities,
             role: hello.role,
             user: Arc::default(),
+            has_told: Arc::default(),
             told: Arc::default(),
         }
     }
@@ -131,6 +134,11 @@ impl Session {
     /// Who is signed in there, if anyone.
     pub(crate) fn user(&self) -> Option<String> {
         self.user.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Whether it is known if anyone is signed in there. That takes a moment.
+    pub(crate) fn has_told(&self) -> bool {
+        self.has_told.load(Ordering::Relaxed)
     }
 
     pub(crate) fn close(&self) {
@@ -331,7 +339,8 @@ pub(crate) async fn serve(
                 }
             }
             Ok(ToConsole::Media(packet)) => {
-                if let Some(packet) = shared.pass_on(&key, packet) {
+                let packet = shared.pass_on(&key, packet);
+                if let Some(packet) = packet.and_then(|packet| shared.record(&key, packet)) {
                     (shared.media)(key, connection, packet);
                 }
             }
@@ -340,10 +349,14 @@ pub(crate) async fn serve(
                 let user = has_user.then(|| status.user.clone().unwrap_or_default());
                 let mut known = session.user.lock().unwrap_or_else(PoisonError::into_inner);
                 let has_arrived = known.is_none() && user.is_some();
+                let is_news = *known != user;
                 *known = user;
                 drop(known);
                 if has_arrived {
                     shared.moves.someone_arrived();
+                }
+                if !session.has_told.swap(true, Ordering::Relaxed) || is_news {
+                    shared.tend_recordings();
                 }
                 shared.emit(ConsoleEvent::Status { pc: key, status });
             }
@@ -387,6 +400,7 @@ pub(crate) async fn serve(
     };
     shared.left_share(&key, connection, was_current);
     if was_current {
+        shared.left_recording(&key);
         shared.emit(ConsoleEvent::Link { pc: key, state: LinkState::Offline, connection });
     }
     true
