@@ -4447,6 +4447,7 @@ dependencies = [
  "rw-media",
  "rw-policy",
  "rw-proto",
+ "rw-record",
  "rw-store",
  "rw-student",
  "rw-terminal",
