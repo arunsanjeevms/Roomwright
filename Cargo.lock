@@ -4717,6 +4717,7 @@ dependencies = [
  "crc32fast",
  "jiff",
  "miniz_oxide 0.9.1",
+ "proptest",
  "rw-proto",
 ]
 

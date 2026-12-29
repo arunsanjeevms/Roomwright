@@ -10,7 +10,7 @@ use crate::{
 };
 
 /// Excel takes anything else for the letters of its own country.
-const BYTE_ORDER_MARK: &str = "\u{FEFF}";
+pub(crate) const BYTE_ORDER_MARK: &str = "\u{FEFF}";
 
 /// Dates are in this time zone.
 pub fn to_csv(table: &Table, zone: &TimeZone) -> Vec<u8> {
