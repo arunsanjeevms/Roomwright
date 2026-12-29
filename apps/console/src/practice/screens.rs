@@ -18,7 +18,7 @@ use rw_proto::{
     InputEvent, LetterKind, MessageId, Modifiers, PointerButton, Power, PowerAction, Reply,
     RunCommand, ScreenState, StreamId, StudentStatus,
 };
-use rw_student::{DeskHandle, News, Scene};
+use rw_student::{Deed, DeskHandle, News, OpenPage, OpenProgram, Scene};
 use rw_ui::{
     hands,
     offscreen::{Canvas, Stage},
@@ -31,7 +31,7 @@ use slint::{
 use super::{
     files::{OwnFiles, begun, petals},
     pc::monitor,
-    programs::{PAGES, Programs},
+    programs::{self, PAGES, Programs},
     share::ClassShare,
     texts::{CODE, ESSAYS, REMARKS},
 };
@@ -83,6 +83,22 @@ pub enum Job {
     /// How loud it may be at most.
     Limit(usize, Option<u8>),
     Tell(usize, News),
+    /// What is open, for those who watch over the rules.
+    InUse(usize, mpsc::SyncSender<InUse>),
+    /// Rules close a program, by its number.
+    End {
+        seat: usize,
+        process: u32,
+        force: bool,
+    },
+    /// Rules close a page, or put another in its place.
+    Leave {
+        seat: usize,
+        page: OpenPage,
+        instead: Option<String>,
+    },
+    /// Whether rules keep this PC off the internet.
+    Offline(usize, bool),
     Switch(usize, Switched),
     /// A picture, unless it is still the one with this number.
     Picture {
@@ -91,6 +107,13 @@ pub enum Job {
         reply: mpsc::SyncSender<Option<(u64, Frame)>>,
     },
     Stop,
+}
+
+#[derive(Default)]
+pub struct InUse {
+    pub programs: Vec<OpenProgram>,
+    /// The browser never has more than one.
+    pub page: Option<OpenPage>,
 }
 
 /// What has just happened to a PC's power.
@@ -252,10 +275,25 @@ impl Class {
                 student.sound.limit(loudest);
                 student.screen.set_volume(i32::from(student.sound.volume));
             }),
-            Job::Tell(seat, news) => self.with(seat, |student| {
-                student.inbox.tell(news);
-                student.update_notes(StudentWindows::update);
+            Job::Tell(seat, news) => self.with(seat, |student| student.hear(news)),
+            Job::InUse(seat, reply) => {
+                let in_use = self.students.get(seat).map(|student| InUse {
+                    programs: student.programs.in_use(),
+                    page: student.programs.page(),
+                });
+                let _ = reply.send(in_use.unwrap_or_default());
+            }
+            Job::End { seat, process, force } => self.with(seat, |student| {
+                if let Some(program) = student.programs.end_copy(process, force) {
+                    student.refuse(program);
+                }
             }),
+            Job::Leave { seat, page, instead } => {
+                self.with(seat, |student| student.turn_away(&page, instead.as_deref()));
+            }
+            Job::Offline(seat, offline) => {
+                self.with(seat, |student| student.screen.set_offline(offline));
+            }
             Job::Switch(seat, how) => self.with(seat, |student| student.switched(how)),
             Job::Picture { seat, seen, reply } => drop(reply.send(self.picture(seat, seen))),
             Job::Stop => {}
@@ -346,6 +384,16 @@ struct Reading {
     has_answer: bool,
 }
 
+/// What rules make a student do in a moment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Plan {
+    Close(Program),
+    /// Although it has been closed before.
+    TryAgain(Program),
+    /// To what they were doing before the rules came.
+    GoBack,
+}
+
 /// The windows on a made-up screen, from back to front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Spot {
@@ -421,6 +469,13 @@ struct Student {
     resting: Option<Instant>,
     /// When they are back, after the PC was locked or they were signed out.
     back: Option<Instant>,
+    /// What they do when no rules keep them from it.
+    usual: Work,
+    /// Rules made them do something else.
+    is_kept_away: bool,
+    /// What the rules have closed.
+    refused: Vec<Program>,
+    plans: Vec<(Instant, Plan)>,
     is_on: bool,
     random: Random,
 
@@ -479,6 +534,10 @@ impl Student {
             asked: None,
             resting: None,
             back: None,
+            usual: work,
+            is_kept_away: false,
+            refused: Vec::new(),
+            plans: Vec::new(),
             is_on: true,
             random: Random(seat as u64 + 1),
             pointer: None,
@@ -540,16 +599,34 @@ impl Student {
         lock(&self.facts.status).user = Some(format!("student{}", self.seat + 1));
         self.programs.show(self.work.program);
         // Hardly anyone has only one program open.
-        match self.work.program {
-            Program::Game | Program::Desktop => self.programs.show_behind(Program::Writer),
-            Program::Browser => {}
-            _ if self.seat.is_multiple_of(3) => self.programs.show_behind(Program::Browser),
-            _ => {}
+        let another = match self.work.program {
+            Program::Game | Program::Desktop => Some(Program::Writer),
+            Program::Browser => None,
+            _ => self.seat.is_multiple_of(3).then_some(Program::Browser),
+        };
+        if let Some(another) = another.filter(|program| !self.refused.contains(program)) {
+            self.programs.show_behind(another);
         }
     }
 
     fn meet(&mut self, desk: DeskHandle) {
         *self.desk.borrow_mut() = Some(desk);
+    }
+
+    fn hear(&mut self, news: News) {
+        match &news.deed {
+            Deed::SetRules(_) | Deed::LiftedRules => self.start_over(),
+            // Those who are there close it themselves.
+            Deed::StoppingProgram { name, .. } if !self.work.idle => {
+                if let Some(program) = programs::named(name) {
+                    let due = Instant::now() + self.takes(6_000, 25_000);
+                    self.plans.push((due, Plan::Close(program)));
+                }
+            }
+            _ => {}
+        }
+        self.inbox.tell(news);
+        self.update_notes(StudentWindows::update);
     }
 
     /// Shows or takes away notes. Nothing else notices when their window goes.
@@ -640,6 +717,7 @@ impl Student {
             self.next = now + Duration::from_millis(800);
             return;
         }
+        self.follow_plans(now);
         self.take_up_what_is_there();
         self.move_along();
         if now >= self.next {
@@ -676,11 +754,90 @@ impl Student {
         if !is_work || self.programs.is_open(self.work.program) {
             return;
         }
-        self.work.program = in_front;
-        if writes(in_front) {
-            self.begin_text(self.work.number + self.seat, 0.25);
+        self.take_up(in_front);
+    }
+
+    /// Turns to a program, and goes on there from where it was left.
+    fn take_up(&mut self, program: Program) {
+        self.programs.show(program);
+        if self.work.program != program {
+            self.work.program = program;
+            if writes(program) {
+                self.go_on_writing();
+            }
         }
     }
+
+    // ---- What rules make a student do
+
+    /// Rules have closed this program, or will do so in a moment.
+    fn refuse(&mut self, program: Program) {
+        self.is_kept_away = true;
+        if self.refused.contains(&program) {
+            return;
+        }
+        self.refused.push(program);
+        // Whoever plays has to find out whether that is really true.
+        if program == Program::Game {
+            let due = Instant::now() + self.takes(6_000, 12_000);
+            self.plans.push((due, Plan::TryAgain(program)));
+        }
+    }
+
+    /// Rules don't let this student stay on a page.
+    fn turn_away(&mut self, page: &OpenPage, instead: Option<&str>) {
+        if self.programs.leave_page(page, instead) {
+            self.is_kept_away = true;
+            self.target = 0.0;
+            if instead.is_none() {
+                self.refuse(Program::Browser);
+            }
+        }
+    }
+
+    /// With other rules, or without any, something else may be allowed.
+    fn start_over(&mut self) {
+        self.refused.clear();
+        self.plans.clear();
+        if std::mem::take(&mut self.is_kept_away) {
+            let due = Instant::now() + self.takes(3_000, 9_000);
+            self.plans.push((due, Plan::GoBack));
+        }
+    }
+
+    fn follow_plans(&mut self, now: Instant) {
+        let Some(due) = self.plans.iter().position(|(due, _)| now >= *due) else { return };
+        match self.plans.remove(due).1 {
+            Plan::Close(program) => {
+                if self.programs.is_open(program) {
+                    self.refuse(program);
+                    self.programs.leave(program);
+                }
+            }
+            Plan::TryAgain(program) => self.take_up(program),
+            Plan::GoBack => {
+                if self.usual.program == Program::Browser {
+                    self.programs.visit(PAGES[self.usual.number % PAGES.len()].0);
+                    self.target = 0.0;
+                }
+                self.take_up(self.usual.program);
+            }
+        }
+    }
+
+    /// Does something that is allowed, if there is anything. Nobody tries everything.
+    fn go_back_to_work(&mut self) {
+        let is_offline = self.screen.get_offline();
+        let can_use = |program: &Program| {
+            !self.refused.contains(program) && !(is_offline && *program == Program::Browser)
+        };
+        let choices = [self.work.program, Program::Writer, Program::Browser];
+        if let Some(program) = choices.into_iter().find(can_use) {
+            self.take_up(program);
+        }
+    }
+
+    // ---- What a student does with their work
 
     /// Answers Writer's question. Everyone wants to keep their essay.
     fn decide(&mut self, now: Instant) {
@@ -723,19 +880,24 @@ impl Student {
             // Nobody leaves the PC alone for long.
             Program::Desktop => {
                 if self.random.next().is_multiple_of(4) {
-                    self.programs.show(self.work.program);
+                    self.go_back_to_work();
                 }
                 self.takes(1_500, 3_000)
             }
             // They have a look at what they got, and go back to their work.
             Program::Files => {
                 if self.random.next().is_multiple_of(10) {
-                    self.programs.show(self.work.program);
+                    self.go_back_to_work();
                 }
                 self.takes(2_500, 4_500)
             }
             Program::Writer | Program::Code if self.screen.get_program() == self.work.program => {
                 self.write_a_letter()
+            }
+            Program::Browser if self.screen.get_offline() => {
+                self.is_kept_away = true;
+                self.go_back_to_work();
+                self.takes(4_000, 9_000)
             }
             Program::Browser => {
                 // Down the page, and back up when it ends.
@@ -767,6 +929,18 @@ impl Student {
                 self.takes(150, 450)
             }
             _ => self.takes(1_000, 2_000),
+        }
+    }
+
+    /// With their own text, or with one that somebody else began.
+    fn go_on_writing(&mut self) {
+        let (text, written) = match self.work.program {
+            Program::Code => (CODE, self.screen.get_code()),
+            _ => (ESSAYS[self.work.number % ESSAYS.len()].text, self.screen.get_essay()),
+        };
+        match text.strip_prefix(written.as_str()).filter(|_| !written.is_empty()) {
+            Some(rest) => self.rest = rest.chars(),
+            None => self.begin_text(self.work.number + self.seat, 0.25),
         }
     }
 
