@@ -2,8 +2,10 @@
 
 use jiff::{Timestamp, ToSpan, tz::TimeZone};
 use rw_policy::limits::time_in_words;
-use rw_proto::{Blocked, PowerAction, ScreenState};
-use rw_student::{Deed, News, RulesShown, Scene, SharedScreen, SoundLimit, TimeLeft, Watching};
+use rw_proto::{Blocked, PowerAction, ScreenState, SiteDetail, UsageSettings};
+use rw_student::{
+    Deed, News, NotesShown, RulesShown, Scene, SharedScreen, SoundLimit, TimeLeft, Watching,
+};
 
 use crate::ui::{BannerKind, NoteKind, ViewerRow};
 
@@ -108,6 +110,47 @@ pub fn rules(rules: &RulesShown, now: Timestamp, zone: &TimeZone) -> (String, St
         None => set,
     };
     (name.to_owned(), note)
+}
+
+/// Who can read what this PC notes, and for how long.
+pub fn notes(notes: &NotesShown) -> String {
+    let kept = match notes.settings.keep_days {
+        1 => "one day".to_owned(),
+        days => format!("{days} days"),
+    };
+    let readers = match notes.readers.as_slice() {
+        [] => String::new(),
+        readers => format!(" {} can read them.", all_of(readers)),
+    };
+    format!("{} asked for this.{readers} Each note is deleted here after {kept}.", notes.from)
+}
+
+/// What this PC notes about how it is used, and what it never does.
+pub fn noted(settings: &UsageSettings) -> Vec<&'static str> {
+    let programs =
+        settings.programs.then_some("When you sign in, and which programs you use for how long");
+    let sites = match settings.sites {
+        SiteDetail::Nothing => None,
+        SiteDetail::Names => Some("The names of the websites that you visit"),
+        SiteDetail::Pages => Some("The title and address of every web page that you visit"),
+    };
+    let processes =
+        settings.processes.then_some("Which programs run here, and how much they ask of this PC");
+    let never = Some("Never what you type, and nothing from private windows");
+    [programs, sites, processes, never].into_iter().flatten().collect()
+}
+
+/// The same in a few words.
+fn noted_in_short(settings: &UsageSettings) -> String {
+    let sites = match settings.sites {
+        SiteDetail::Nothing => None,
+        SiteDetail::Names => Some("the names of websites"),
+        SiteDetail::Pages => Some("the web pages you visit"),
+    };
+    let parts = [settings.programs.then_some("the programs you use"), sites];
+    let processes = settings.processes.then_some("what runs on this PC");
+    let parts = parts.into_iter().chain([processes]).flatten().map(str::to_owned);
+    all_of(&parts.collect::<Vec<_>>())
 }
 
 /// Such as "at 15:30", "tomorrow at 08:00" or "on Friday 9 January at 15:30".
@@ -216,6 +259,16 @@ pub fn news(News { from, deed }: &News) -> (NoteKind, String) {
         Deed::SetRules(name) => (NoteKind::Rules, format!("{from} set the rules “{name}”")),
         // They may also have come to their end by themselves.
         Deed::LiftedRules => (NoteKind::Rules, "No rules apply to this PC any more".into()),
+        Deed::KeepsNotes(settings) => {
+            let what = noted_in_short(settings);
+            let text = format!(
+                "This PC keeps notes for {from}: {what}. You can look that up in Roomwright's window."
+            );
+            (NoteKind::Report, text)
+        }
+        Deed::KeepsNoNotes => {
+            (NoteKind::Report, "This PC no longer keeps notes about how it is used".into())
+        }
         Deed::GaveTime(minutes) => {
             (NoteKind::Time, format!("{from} gave you {} more", time_in_words(*minutes)))
         }
@@ -249,6 +302,7 @@ pub fn takes_longer(deed: &Deed) -> bool {
         deed,
         Deed::StoppingProgram { .. }
             | Deed::TimeIsShort { .. }
+            | Deed::KeepsNotes(_)
             | Deed::LeftPage { text: Some(_), .. }
     )
 }
@@ -317,6 +371,31 @@ mod tests {
 
     fn names(names: &[&str]) -> Vec<String> {
         names.iter().map(|&name| name.to_owned()).collect()
+    }
+
+    #[test]
+    fn the_student_can_look_up_what_is_noted() {
+        let settings =
+            UsageSettings { programs: true, sites: SiteDetail::Pages, ..UsageSettings::default() };
+        let mut shown = NotesShown {
+            from: "Ms Okonkwo".into(),
+            settings,
+            readers: names(&["Room 12", "Mr Lind"]),
+        };
+        assert_eq!(
+            notes(&shown),
+            "Ms Okonkwo asked for this. Room 12 and Mr Lind can read them. Each note is deleted \
+             here after 30 days."
+        );
+        let lines = noted(&settings);
+        assert_eq!(lines.len(), 3);
+        assert!(lines[1].contains("every web page") && lines[2].starts_with("Never"));
+        shown.readers.clear();
+        shown.settings.keep_days = 1;
+        assert!(
+            notes(&shown).ends_with("asked for this. Each note is deleted here after one day.")
+        );
+        assert_eq!(noted(&UsageSettings::default()).len(), 1);
     }
 
     #[test]
@@ -542,6 +621,17 @@ mod tests {
         let told = |deed| news(&News { from: "Ms Okonkwo".into(), deed }).1;
         assert_eq!(told(Deed::SetRules("Exam".into())), "Ms Okonkwo set the rules “Exam”");
         assert_eq!(told(Deed::SetRules(" ".into())), "Ms Okonkwo set rules for this PC");
+        let all = UsageSettings {
+            programs: true,
+            sites: SiteDetail::Names,
+            processes: true,
+            keep_days: 1,
+        };
+        assert_eq!(
+            told(Deed::KeepsNotes(all)),
+            "This PC keeps notes for Ms Okonkwo: the programs you use, the names of websites and \
+             what runs on this PC. You can look that up in Roomwright's window."
+        );
         assert_eq!(told(Deed::GaveTime(90)), "Ms Okonkwo gave you 1 hour 30 minutes more");
         let text = " Save your map now. ".to_owned();
         let short = told(Deed::TimeIsShort { minutes: 5, text });

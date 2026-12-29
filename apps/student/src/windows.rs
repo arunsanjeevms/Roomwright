@@ -483,6 +483,10 @@ impl StudentWindows {
         }
         let limits = scene.sound.iter().map(|limit| words::sound(limit).into());
         self.panel.set_limits(list(limits.collect()));
+        let notes = scene.notes.as_ref();
+        self.panel.set_notes(notes.map(words::notes).unwrap_or_default().into());
+        let noted = notes.map(|notes| words::noted(&notes.settings)).unwrap_or_default();
+        self.panel.set_note_lines(list(noted.into_iter().map(SharedString::from).collect()));
         self.draw_rules(scene);
         self.draw_notes(scene, Timestamp::now())?;
         Ok(())
