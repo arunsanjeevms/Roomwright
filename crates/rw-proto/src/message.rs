@@ -6,8 +6,8 @@ use crate::{
     InputEvent, MIN_PROTOCOL_VERSION, MediaPacket, MessageId, MonitorChoice, MonitorInfo,
     PROTOCOL_VERSION, PowerState, PublicKey, RecordOptions, RequestId, Role, RulesCommand,
     RulesState, RunCommand, RunningProgram, ScreenState, ShareCommand, ShareEvent, StreamId,
-    TalkCommand, TerminalCommand, TerminalEvent, UsageCommand, UsagePage, UsageState, ViewOptions,
-    WallOptions,
+    SystemReport, TalkCommand, TerminalCommand, TerminalEvent, UsageCommand, UsagePage, UsageState,
+    ViewOptions, WallOptions,
     files::{FileCommand, FileReply},
     frame::Channel,
 };
@@ -86,6 +86,8 @@ pub enum Command {
     Rules(RulesCommand),
     Usage(UsageCommand),
     Equipment(EquipmentCommand),
+    /// What this PC is and has. Only administrators also see who uses it.
+    System,
 }
 
 impl Command {
@@ -101,7 +103,8 @@ impl Command {
             | Command::Share(_)
             | Command::Run(_)
             | Command::Rules(_)
-            | Command::Equipment(_) => Role::Teacher,
+            | Command::Equipment(_)
+            | Command::System => Role::Teacher,
             Command::Files(files) => files.required_role(),
             Command::Usage(UsageCommand::Read { .. }) => Role::Teacher,
             // Whoever can type commands can do everything that the student can, and what
@@ -114,7 +117,7 @@ impl Command {
     /// them. The answer comes back the same way.
     pub fn channel(&self) -> Channel {
         match self {
-            Command::Files(_) | Command::Usage(_) => Channel::Bulk,
+            Command::Files(_) | Command::Usage(_) | Command::System => Channel::Bulk,
             _ => Channel::Control,
         }
     }
@@ -154,6 +157,7 @@ pub enum Reply {
     },
     Files(FileReply),
     Usage(UsagePage),
+    System(Box<SystemReport>),
 }
 
 /// Why a student PC did not carry out a command.
