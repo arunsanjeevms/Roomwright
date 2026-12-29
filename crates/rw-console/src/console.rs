@@ -15,9 +15,9 @@ use rw_link::{Backoff, EnrolmentFile, Identity, LinkError};
 use rw_policy::password::PasswordError;
 use rw_proto::{
     Answer, Blocked, Capabilities, Command, HardwareAddress, HelpCommand, Hold, InputEvent, Letter,
-    LookCommand, MediaPacket, MessageId, PowerState, PublicKey, Refusal, Reply, Role, RulesState,
-    RunCommand, ShareCommand, ShareEvent, StreamId, StudentStatus, TalkCommand, TerminalEvent,
-    WallOptions,
+    LookCommand, Loss, MediaPacket, MessageId, Part, PowerState, PublicKey, Refusal, Reply, Role,
+    RulesState, RunCommand, ShareCommand, ShareEvent, StreamId, StudentStatus, TalkCommand,
+    TerminalEvent, WallOptions,
 };
 use rw_store::{ActionRecord, ActionWriter, LoggedAction, Outcome, SettingsFile, StoreError};
 use tokio::{
@@ -30,6 +30,7 @@ use tokio::{
 
 use crate::{
     ConsoleSettings, Enrolment, KnownPc, Seat, ShareLook, ShareSource, Sharing,
+    equipment::Stockroom,
     files::Moves,
     recording::{Recordings, Room},
     session::{self, Ended, Session},
@@ -171,6 +172,13 @@ pub enum ConsoleEvent {
     RecordingChanged,
     /// New notes about how PCs are used have arrived, or a PC notes something else now.
     UsageChanged,
+    /// A PC has told what hardware it has. [`ConsoleHandle::equipment`] says how things
+    /// stand.
+    Equipment {
+        pc: PublicKey,
+        /// What has gone missing since this console heard of it last.
+        lost: Vec<(Part, Loss)>,
+    },
     /// A PC tried to connect but isn't enrolled with this console.
     Refused {
         name: String,
@@ -249,6 +257,7 @@ pub(crate) struct Shared {
     pub(crate) moves: Moves,
     pub(crate) recordings: Recordings,
     pub(crate) usage: UsageDesk,
+    pub(crate) stockroom: Stockroom,
     dialling: Mutex<HashMap<PublicKey, AbortHandle>>,
     waking: Mutex<HashMap<PublicKey, AbortHandle>>,
     listening: Mutex<Option<(SocketAddr, AbortHandle)>>,
@@ -679,6 +688,7 @@ impl Console {
         let index = config.folder.join("recordings.redb");
         let recordings = Recordings::open(index, config.recordings, config.room, config.zone)?;
         let usage = UsageDesk::open(&config.folder.join("history.redb"))?;
+        let stockroom = Stockroom::open(&config.folder.join("equipment.redb"))?;
 
         let wanted = config
             .listen
@@ -706,6 +716,7 @@ impl Console {
             moves: Moves::new(speed_limit),
             recordings,
             usage,
+            stockroom,
             dialling: Mutex::default(),
             waking: Mutex::default(),
             listening: Mutex::default(),
@@ -718,6 +729,7 @@ impl Console {
         }
         shared.keep_recording();
         shared.keep_usage();
+        shared.keep_equipment();
         let console = Self { shared };
         if let Err(error) = console.handle().listen_on(wanted) {
             tracing::error!(%error, "PCs can't connect to this console");
@@ -755,6 +767,7 @@ async fn released(whole: Weak<()>) {
 impl Drop for Console {
     fn drop(&mut self) {
         self.shared.closing.store(true, Ordering::Relaxed);
+        self.shared.note_who_is_here();
         // This also ends the thread that captures the screen.
         if let Some(show) = lock(&self.shared.share).take() {
             show.audience.end();
@@ -914,6 +927,7 @@ impl ConsoleHandle {
         self.shared.moves.forget(pc);
         self.shared.recordings.forget(pc);
         self.shared.usage.forget(pc);
+        self.shared.stockroom.forget(pc);
         if let Some(show) = &*lock(&self.shared.share) {
             show.audience.remove(pc);
         }

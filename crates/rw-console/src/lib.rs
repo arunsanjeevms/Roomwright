@@ -6,6 +6,7 @@
 //! teacher uses.
 
 mod console;
+mod equipment;
 mod files;
 mod recorder;
 mod recording;
@@ -31,7 +32,9 @@ pub use recording::{
 };
 pub use recording_copy::save_as_mp4;
 pub use rules::{Delivery, RulesOrder, RulesSettings, WaitingOrder};
-pub use rw_store::{ActionRecord, CollectedNote, LoggedAction, Outcome, RecordingEntry};
+pub use rw_store::{
+    ActionRecord, CollectedNote, KnownEquipment, LoggedAction, Outcome, RecordingEntry,
+};
 pub use settings::{
     Colours, ConsoleSettings, Enrolment, FileSettings, KeySequence, KnownPc, LessonSettings,
     OpenedThing, Place, RunSettings, SavedQuestion, ViewSettings, WindowPlace,

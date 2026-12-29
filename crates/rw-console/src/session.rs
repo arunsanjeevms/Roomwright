@@ -407,6 +407,9 @@ pub(crate) async fn serve(
             Ok(ToConsole::Event(StudentEvent::Usage(state))) => {
                 shared.heard_about_usage(key, state);
             }
+            Ok(ToConsole::Event(StudentEvent::Equipment(state))) => {
+                shared.heard_about_equipment(key, state);
+            }
             Ok(ToConsole::Event(StudentEvent::Blocked(what))) => {
                 shared.emit(ConsoleEvent::Blocked { pc: key, what });
             }
@@ -427,6 +430,7 @@ pub(crate) async fn serve(
     shared.left_share(&key, connection, was_current);
     if was_current {
         shared.left_recording(&key);
+        shared.stockroom.was_here(&key);
         shared.emit(ConsoleEvent::Link { pc: key, state: LinkState::Offline, connection });
     }
     Ended::Served
