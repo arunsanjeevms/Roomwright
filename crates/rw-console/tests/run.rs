@@ -224,6 +224,30 @@ async fn a_pc_that_is_off_can_be_woken_by_its_card() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pc_that_is_still_shutting_down_is_called_again_until_it_is_back() {
+    let (mut teacher, student, key) = connected(Role::Teacher).await;
+    let address = student.node.address();
+    let off = student.switch_off().await;
+    teacher.wait_for_link(key, LinkState::Offline).await;
+    assert_eq!(teacher.handle.wake(&[key], &[]).await, []);
+
+    // Only now its network card is ready to hear anything.
+    let card = UdpSocket::bind(address).await.unwrap();
+    let mut heard = [0; 200];
+    let length = tokio::time::timeout(common::PATIENCE, card.recv(&mut heard)).await;
+    assert_eq!(length.unwrap().unwrap(), 102);
+    drop(card);
+    let student = off.switch_on().await;
+    teacher.reconnect(key).await;
+
+    // Whoever switches it off now wants it to stay off.
+    student.switch_off().await;
+    let card = UdpSocket::bind(address).await.unwrap();
+    let silence = Duration::from_secs(9);
+    assert!(tokio::time::timeout(silence, card.recv(&mut heard)).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn every_teacher_sees_a_countdown_and_may_call_it_off() {
     let mut first = Teacher::start_as("Ms Okonkwo", None).await;
     let mut second = Teacher::start_as("Mr Lind", None).await;
