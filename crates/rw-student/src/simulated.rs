@@ -13,14 +13,14 @@ use jiff::{SignedDuration, Timestamp};
 use rw_media::{CaptureError, Frame, ScreenSource, TestPattern};
 use rw_policy::apps::TrustedDirs;
 use rw_proto::{
-    HardwareAddress, InputEvent, KeyStep, MediaPacket, MediaPayload, MonitorChoice, PowerAction,
-    Reply, RunCommand, RunningProgram, Shell, StreamId, StudentStatus, TerminalSize,
+    HardwareAddress, InputEvent, KeyStep, MediaPacket, MediaPayload, MonitorChoice, Part,
+    PowerAction, Reply, RunCommand, RunningProgram, Shell, StreamId, StudentStatus, TerminalSize,
 };
 
 use crate::{
-    AskAgain, CommandLine, Disk, InFront, InUse, Machine, MachineRules, News, OpenPage,
+    AskAgain, CommandLine, Disk, InFront, InUse, Inventory, Machine, MachineRules, News, OpenPage,
     OpenProgram, Platform, Player, ProcessCost, Scene, ShellSetting, Showing, SimulatedDisk,
-    SimulatedShell, Watching, caretaker,
+    SimulatedShell, Watching, caretaker, made_up_parts,
 };
 
 /// How many of the last scenes it remembers.
@@ -67,6 +67,7 @@ pub struct SimulatedPc {
     is_private: AtomicBool,
     front: Mutex<InFront>,
     enforced: Mutex<MachineRules>,
+    parts: Mutex<Vec<Part>>,
     /// How far its clock is ahead.
     ahead: Mutex<Duration>,
     /// What was done here once, oldest first, and what the student was told of it.
@@ -122,6 +123,7 @@ impl SimulatedPc {
             is_private: AtomicBool::default(),
             front: Mutex::new(in_front(FIRST_WINDOW, "Writer", "writer.exe")),
             enforced: Mutex::default(),
+            parts: Mutex::new(made_up_parts(seed)),
             ahead: Mutex::default(),
             ran: Mutex::default(),
             news: Mutex::default(),
@@ -232,6 +234,15 @@ impl SimulatedPc {
     /// What the rules have changed about this PC.
     pub fn enforced(&self) -> MachineRules {
         lock(&self.enforced).clone()
+    }
+
+    /// Somebody takes these parts away.
+    pub fn take_away(&self, which: impl Fn(&Part) -> bool) -> Vec<Part> {
+        lock(&self.parts).extract_if(.., |part| which(part)).collect()
+    }
+
+    pub fn plug_in(&self, part: Part) {
+        lock(&self.parts).push(part);
     }
 
     /// Puts all its clocks forward, as if this much time had passed.
@@ -496,6 +507,10 @@ impl Machine for SimulatedPc {
             memory: program.memory_kb * 1024,
         };
         programs.iter().map(cost).collect()
+    }
+
+    fn equipment(&self) -> Inventory {
+        Inventory { parts: lock(&self.parts).clone(), unread: Vec::new() }
     }
 
     fn clock(&self) -> (Timestamp, u64) {

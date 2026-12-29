@@ -24,7 +24,7 @@ use tokio::{
 };
 
 use crate::{
-    DeskHandle, Leaving, SessionId,
+    DeskHandle, Inventory, Leaving, SessionId,
     desk::{Answering, Running},
     logbook::Logbook,
 };
@@ -77,6 +77,8 @@ pub trait Machine: Send + Sync + 'static {
     fn enforce(&self, rules: &MachineRules) -> Vec<String>;
     /// Everything that runs on this PC and can be looked at.
     fn processes(&self) -> Vec<ProcessCost>;
+    /// The hardware that this PC consists of and that is plugged in.
+    fn equipment(&self) -> Inventory;
     /// What time it is, and the milliseconds of a clock that only runs forward.
     fn clock(&self) -> (Timestamp, u64) {
         real_clock()

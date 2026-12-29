@@ -28,6 +28,7 @@ use crate::{
     logbook::Logbook,
     notekeeper::{Allowed, Notekeeper, NotekeeperHandle},
     session,
+    stocktaker::{Stocktaker, StocktakerHandle},
     warden::{Helpers, Warden, WardenHandle},
 };
 
@@ -64,6 +65,7 @@ pub(crate) struct Shared {
     pub(crate) caretaker: CaretakerHandle,
     pub(crate) warden: WardenHandle,
     pub(crate) notekeeper: NotekeeperHandle,
+    pub(crate) stocktaker: StocktakerHandle,
     pub(crate) log: Arc<Logbook>,
     pub(crate) media: Capabilities,
     pub(crate) dry_run: bool,
@@ -151,6 +153,8 @@ impl Node {
             allowed,
             Arc::clone(&log),
         );
+        let stocktaker =
+            Stocktaker::start(&config.folder, Arc::clone(&machine), desk.clone(), Arc::clone(&log));
         let helpers = Helpers {
             machine,
             desk: desk.clone(),
@@ -163,6 +167,7 @@ impl Node {
             caretaker,
             warden: Warden::start(config.folder.join("rules.toml"), helpers),
             notekeeper,
+            stocktaker,
             desk,
             log,
             media: config.media,

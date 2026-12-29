@@ -7,7 +7,8 @@
 //! whole goes to a caretaker beside the network, which works without a user. A
 //! warden next to it keeps the rules, and a guard beside the desk sees that
 //! programs and web pages follow them. In the same way a notekeeper writes down how the
-//! PC is used, if an administrator wants that, and an observer beside the desk looks.
+//! PC is used, if an administrator wants that, and an observer beside the desk looks. A
+//! stocktaker knows what hardware belongs to the PC and notices when some of it is gone.
 
 mod caretaker;
 mod desk;
@@ -25,7 +26,10 @@ mod scene;
 mod session;
 mod simulated;
 mod simulated_disk;
+mod simulated_parts;
 mod simulated_shell;
+mod stock;
+mod stocktaker;
 mod streams;
 mod tally;
 mod terminals;
@@ -47,5 +51,8 @@ pub use scene::{
 };
 pub use simulated::{Pressed, SimulatedPc};
 pub use simulated_disk::SimulatedDisk;
+pub use simulated_parts::made_up_parts;
 pub use simulated_shell::{ShellSetting, SimulatedShell};
+pub use stock::Inventory;
+pub use stocktaker::leave_list;
 pub use terminals::CommandLine;

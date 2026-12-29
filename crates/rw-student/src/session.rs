@@ -89,6 +89,8 @@ pub(crate) async fn serve(
     rules.mark_changed();
     let mut usage = shared.notekeeper.state();
     usage.mark_changed();
+    let mut equipment = shared.stocktaker.state();
+    equipment.mark_changed();
     loop {
         tokio::select! {
             message = receiver.recv() => match message {
@@ -112,6 +114,10 @@ pub(crate) async fn serve(
             }
             Ok(()) = usage.changed() => {
                 let event = StudentEvent::Usage(usage.borrow_and_update().clone());
+                let _ = send(&sender, Channel::Control, &ToConsole::Event(event)).await;
+            }
+            Ok(()) = equipment.changed() => {
+                let event = StudentEvent::Equipment(equipment.borrow_and_update().clone());
                 let _ = send(&sender, Channel::Control, &ToConsole::Event(event)).await;
             }
         }
@@ -191,6 +197,10 @@ async fn start(
         }
         Command::Usage(usage) => {
             let result = shared.notekeeper.start_command(viewer.name.clone(), usage).await;
+            return Started { log, result };
+        }
+        Command::Equipment(equipment) => {
+            let result = shared.stocktaker.start_command(viewer.name.clone(), equipment).await;
             return Started { log, result };
         }
         command => {

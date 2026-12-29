@@ -522,8 +522,10 @@ impl Desk {
                 }
             }
             Command::Terminal(terminal) => self.use_terminal(session, terminal),
-            // The warden and the notekeeper see to these.
-            Command::Rules(_) | Command::Usage(_) => Err(Refusal::Unsupported),
+            // The warden, the notekeeper and the stocktaker see to these.
+            Command::Rules(_) | Command::Usage(_) | Command::Equipment(_) => {
+                Err(Refusal::Unsupported)
+            }
         };
         // The answer says how it went, so what follows from the command comes first.
         let settled = self.settle().map_err(Refusal::Failed);
