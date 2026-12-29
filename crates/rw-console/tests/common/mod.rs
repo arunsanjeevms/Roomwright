@@ -50,7 +50,7 @@ impl Teacher {
 
     pub async fn resume(folder: TempDir, identity: Identity, listen: Option<SocketAddr>) -> Self {
         let (send, pictures) = mpsc::unbounded_channel();
-        let config = ConsoleConfig { folder: folder.path().into(), listen };
+        let config = ConsoleConfig { listen, ..ConsoleConfig::new(folder.path().into()) };
         let media = Arc::new(move |pc, _, packet| drop(send.send((pc, packet))));
         let (console, events) = Console::start(config, identity, media).await.unwrap();
         let handle = console.handle();
