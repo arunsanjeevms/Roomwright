@@ -44,6 +44,7 @@ use crate::{
     rules::RulesWork,
     share::OnShow,
     talk::Talk,
+    teachers::{SignedIn, TeacherWork},
     terminal::CommandLines,
     ui::{
         DeskView, FoundPc as FoundView, LogRow, LookWindow, MainWindow, NeedView, SettingsView,
@@ -184,6 +185,8 @@ pub struct Surroundings {
     pub plays_video: Box<dyn Fn() -> bool>,
     /// Makes itself heard when something has gone missing.
     pub sound_alarm: Box<dyn Fn()>,
+    /// Who is signed in, and the others who can. `None` in the practice class.
+    pub teacher: Option<SignedIn>,
     /// Opens another console with a made-up class. `None` in that console.
     pub open_practice: Option<OpenPractice>,
     pub zone: TimeZone,
@@ -240,6 +243,7 @@ pub struct App {
     /// What the list with names on show would change.
     pub(crate) names: RefCell<Plan>,
     pub(crate) equipment: EquipmentWork,
+    pub(crate) teachers: TeacherWork,
 
     view_timer: Timer,
     toast_timer: Timer,
@@ -271,6 +275,7 @@ impl App {
             look: RefCell::default(),
             names: RefCell::default(),
             equipment: EquipmentWork::default(),
+            teachers: TeacherWork::default(),
             pictures,
             around,
             runtime,
@@ -342,6 +347,7 @@ impl App {
         self.connect_reports();
         self.connect_roster();
         self.connect_equipment();
+        self.connect_teachers();
         self.connect_command_lines();
         {
             let mut room = self.room.borrow_mut();
@@ -434,7 +440,7 @@ impl App {
         on!(self, on_quit_anyway() => |app| app.leave());
     }
 
-    fn leave(&self) {
+    pub(crate) fn leave(&self) {
         self.remember_view();
         let _ = self.window.hide();
         let _ = slint::quit_event_loop();
@@ -944,6 +950,7 @@ impl App {
                 self.recording_sheet_opening(kind);
             }
             SheetKind::Equipment => self.equipment_sheet_opening(),
+            SheetKind::Teachers => self.teachers_sheet_opening(),
             SheetKind::Regroup
             | SheetKind::EditRules
             | SheetKind::Names
@@ -1445,6 +1452,9 @@ fn action_in_words(name: &str) -> &str {
         "usage.configure" => "Chose what it notes",
         "usage.read" => "Read its notes",
         "usage.forget" => "Deleted its notes",
+        "teachers.add" => "Added a teacher",
+        "teachers.remove" => "Removed a teacher",
+        "teachers.password" => "Changed a teacher's password",
         "equipment.add" => "Added to its equipment",
         "equipment.remove" => "Took off its equipment",
         "equipment.as-it-is" => "Accepted its equipment as it is",
