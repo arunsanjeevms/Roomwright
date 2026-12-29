@@ -1,6 +1,8 @@
 import { useState } from "react";
 
+import { Count } from "./Count";
 import { Icon } from "./Icon";
+import { Title } from "./Title";
 import { useSeen } from "./hooks";
 import { COMPARED, DOWNLOAD, LICENCE } from "./links";
 
@@ -30,13 +32,15 @@ export function Pricing() {
   return (
     <section className="pricing" id="pricing" aria-labelledby="pricing-title">
       <div className="heading">
-        <h2 id="pricing-title">It costs nothing, for any number of PCs</h2>
-        <p>Choose the size of your lab to see what a licence for the same job sells for.</p>
+        <Title id="pricing-title" text="It costs nothing, for any number of PCs" />
+        <p data-rise>
+          Choose the size of your lab to see what a licence for the same job sells for.
+        </p>
       </div>
       <fieldset className="sizes">
         <legend className="hidden">Size of your lab</legend>
         {sizes.map(({ name }, index) => (
-          <label key={name}>
+          <label key={name} data-rise>
             <input
               type="radio"
               name="size"
@@ -53,7 +57,7 @@ export function Pricing() {
           <p className="amount">
             <s key={chosen.name}>
               <span className="hidden">Not </span>
-              {dollars.format(chosen.price)}
+              <Count to={chosen.price} words={dollars.format} />
             </s>
           </p>
           <p>One-time licence {chosen.covers}</p>
@@ -63,7 +67,7 @@ export function Pricing() {
           <p className="amount">Free</p>
           <ul>
             {included.map((line) => (
-              <li key={line}>
+              <li key={line} data-rise="stamp">
                 <Icon name="check" size={18} />
                 {line}
               </li>
