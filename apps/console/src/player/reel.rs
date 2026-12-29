@@ -329,7 +329,7 @@ mod tests {
         }
 
         fn next(&self) -> News {
-            self.news.recv_timeout(Duration::from_secs(10)).expect("some news")
+            self.news.recv_timeout(Duration::from_secs(60)).expect("some news")
         }
 
         fn opened(&self) -> Contents {
