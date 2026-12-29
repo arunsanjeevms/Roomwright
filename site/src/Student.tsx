@@ -6,6 +6,7 @@ import panel from "./shots/student-panel.webp";
 import question from "./shots/student-question.webp";
 import { Badge } from "./Badge";
 import { Screen } from "./Screen";
+import { Title } from "./Title";
 import { type State, stateOf } from "./parity";
 
 interface Step {
@@ -93,10 +94,10 @@ export function Student() {
   return (
     <section className="student" aria-labelledby="student-title">
       <div className="heading">
-        <h2 id="student-title">The same lesson, from a student’s chair</h2>
-        <p>
-          Software that can see other people’s screens has to be fair to them. These are the
-          windows a student really gets.
+        <Title id="student-title" text="The same lesson, from a student’s chair" />
+        <p data-rise>
+          Software that can see other people’s screens has to be fair to them. These are the windows
+          a student really gets.
         </p>
       </div>
       <div className="student-both">
