@@ -1,5 +1,6 @@
 import { Icon } from "./Icon";
 import { Room } from "./Room";
+import { Words } from "./Title";
 import { DOWNLOAD, REPOSITORY } from "./links";
 import { release } from "./measured";
 
@@ -8,8 +9,12 @@ export function Hero() {
     <section className="hero" aria-labelledby="hero-title">
       <div className="hero-words">
         <h1 id="hero-title">
-          <span>See the whole room. </span>
-          <span>Help one student.</span>
+          <span className="line">
+            <Words text="See the whole room." />{" "}
+          </span>
+          <span className="line">
+            <Words text="Help one student." from={4} />
+          </span>
         </h1>
         <p className="lead">
           Roomwright shows a teacher every student PC in a computer lab, laid out the way the room
