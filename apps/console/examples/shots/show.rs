@@ -112,6 +112,7 @@ impl Show {
             screen: Box::new(MadeUpScreen::new(&stage)?),
             keep_key: Box::new(|_| Ok(())),
             plays_video: Box::new(|| true),
+            sound_alarm: Box::new(|| {}),
             zone: TimeZone::system(),
         };
         let app = App::start(handle, events, pictures, mailbox, around, runtime.handle().clone())?;
@@ -133,6 +134,8 @@ impl Show {
             show.until("everyone's screen is on the board", || {
                 show.desks().iter().all(|desk| desk.state == DeskState::Live)
             });
+            // Memory was taken from one of the PCs last night.
+            show.until("the alarm", || !show.window().get_alarm().is_empty());
         }
         Ok(show)
     }

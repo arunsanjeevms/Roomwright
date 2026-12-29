@@ -19,7 +19,11 @@ type Done = Result<(), Box<dyn Error>>;
 /// A name and what to photograph. Scenes leave the lesson as they found it.
 type Scene = (&'static str, fn(&Show) -> Done);
 
-const CLASS: [Scene; 28] = [
+/// The alarm goes off when the class starts, so this comes first.
+const ALARM: &str = "equipment";
+
+const CLASS: [Scene; 29] = [
+    (ALARM, equipment),
     ("room", room),
     ("chosen", chosen),
     ("eyes-up", eyes_up),
@@ -76,6 +80,9 @@ fn main() -> Done {
         empty.join().expect("the empty room can be drawn")?;
     }
     let show = Show::open(&folder, true)?;
+    if !ALARM.contains(&filter) {
+        show.window().invoke_hide_alarm();
+    }
     let mut scenes = CLASS.iter().filter(|(name, _)| name.contains(&filter));
     let done = scenes.try_for_each(|(name, scene)| {
         println!("{name}");
@@ -83,6 +90,37 @@ fn main() -> Done {
     });
     show.close();
     done
+}
+
+/// Memory that was taken out of a PC overnight.
+fn equipment(show: &Show) -> Done {
+    // It has stopped flashing by then.
+    show.wait(Duration::from_millis(3_500));
+    show.save("equipment-alarm")?;
+    show.click("Uma Berg");
+    show.save("equipment-desk")?;
+    show.escape();
+    show.click("Show equipment");
+    show.save("equipment")?;
+    show.click("Everything");
+    show.save("equipment-all")?;
+    show.type_text("DIMM");
+    show.save("equipment-search")?;
+    show.click("What happened");
+    show.save("equipment-past")?;
+    show.click("Missing");
+    show.escape();
+    show.click("Uma Berg");
+    show.with_control("i");
+    show.click("All right as it is…");
+    show.save("equipment-question")?;
+    show.colours(ColorScheme::Dark);
+    show.save("equipment-dark")?;
+    show.colours(ColorScheme::Light);
+    show.click("No");
+    show.escape();
+    show.escape();
+    Ok(())
 }
 
 fn room(show: &Show) -> Done {
