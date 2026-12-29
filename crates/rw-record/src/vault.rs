@@ -103,11 +103,6 @@ impl RecordingKey {
         Self::locked(Zeroizing::new(random()?), password, ROUNDS)
     }
 
-    /// The same key with another password. Files that are there already keep the old one.
-    pub fn with_password(&self, password: &str) -> Result<Self, KeyError> {
-        Self::locked(self.key.clone(), password, ROUNDS)
-    }
-
     fn locked(key: Zeroizing<[u8; 32]>, password: &str, rounds: u32) -> Result<Self, KeyError> {
         if password.chars().count() < SHORTEST_PASSWORD {
             return Err(KeyError::TooShort);
