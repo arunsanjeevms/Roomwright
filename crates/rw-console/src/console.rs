@@ -563,6 +563,7 @@ impl Shared {
         self.change(|settings| match settings.pc_mut(&key) {
             Some(pc) => update(pc),
             None => {
+                settings.removed.retain(|removed| *removed != key);
                 settings.pcs.push(KnownPc {
                     key,
                     name: name.to_owned(),
@@ -918,6 +919,7 @@ impl ConsoleHandle {
         }
         self.shared.change(|settings| {
             settings.pcs.retain(|known| known.key != *pc);
+            settings.removed.push(*pc);
             settings.rules.waiting.retain(|waiting| waiting.pc != *pc);
             settings.reports.waiting.retain(|waiting| waiting != pc);
             settings.reports.to_forget.retain(|waiting| waiting != pc);

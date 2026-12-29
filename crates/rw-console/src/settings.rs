@@ -238,11 +238,68 @@ pub struct ConsoleSettings {
     pub reports: ReportSettings,
     pub enrolments: Vec<Enrolment>,
     pub pcs: Vec<KnownPc>,
+    /// PCs that were taken off the board on purpose.
+    pub removed: Vec<PublicKey>,
 }
 
 impl ConsoleSettings {
     pub fn pc(&self, key: &PublicKey) -> Option<&KnownPc> {
         self.pcs.iter().find(|pc| pc.key == *key)
+    }
+
+    /// What another teacher starts with who uses the same console and looks after the
+    /// same PCs. With the plan they get the seats, names, groups and rules as well.
+    pub fn for_colleague(&self, name: &str, library: PublicKey, with_plan: bool) -> Self {
+        let mut pcs = self.pcs.clone();
+        if !with_plan {
+            for pc in &mut pcs {
+                (pc.nickname, pc.place) = (None, None);
+                pc.group.clear();
+            }
+        }
+        let sets = with_plan.then(|| self.rules.sets.clone());
+        let usual = RulesSettings::default();
+        Self {
+            school: self.school.clone(),
+            display_name: name.to_owned(),
+            listen_port: self.listen_port,
+            rules: RulesSettings {
+                sets: sets.unwrap_or(usual.sets),
+                library: Some(library),
+                ..RulesSettings::default()
+            },
+            enrolments: self.enrolments.clone(),
+            pcs,
+            ..Self::default()
+        }
+    }
+
+    /// Takes in what a colleague's console has learned about the PCs in the meantime,
+    /// if both use the same key. Each PC lets such a console in only once with its
+    /// enrolment, so the others would never hear of it. Returns whether anything is new.
+    pub fn learn_from(&mut self, colleague: &Self, is_newer: bool, now: Timestamp) -> bool {
+        let before = (self.pcs.clone(), self.enrolments.clone());
+        for theirs in &colleague.pcs {
+            if self.removed.contains(&theirs.key) {
+                continue;
+            }
+            match self.pc_mut(&theirs.key) {
+                Some(own) if is_newer => {
+                    own.name.clone_from(&theirs.name);
+                    own.address.clone_from(&theirs.address);
+                    own.cards.clone_from(&theirs.cards);
+                }
+                Some(_) => {}
+                // It gets a free seat here.
+                None => self.pcs.push(KnownPc { place: None, ..theirs.clone() }),
+            }
+        }
+        for theirs in colleague.enrolments.iter().filter(|enrolment| enrolment.expires > now) {
+            if !self.enrolments.contains(theirs) {
+                self.enrolments.push(theirs.clone());
+            }
+        }
+        before != (self.pcs.clone(), self.enrolments.clone())
     }
 
     pub(crate) fn pc_mut(&mut self, key: &PublicKey) -> Option<&mut KnownPc> {
@@ -300,5 +357,65 @@ mod tests {
         assert_eq!(pc.label(), "LAB-04");
         pc.nickname = Some("Window seat".into());
         assert_eq!(pc.label(), "Window seat");
+    }
+
+    fn known(id: u8, nickname: Option<&str>) -> KnownPc {
+        KnownPc {
+            key: PublicKey([id; 32]),
+            name: format!("LAB-{id:02}"),
+            nickname: nickname.map(str::to_owned),
+            address: Some(format!("10.0.0.{id}:47800")),
+            group: vec!["Year 8".into()],
+            place: Some(Place { x: 1.0, y: 2.0 }),
+            cards: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_colleague_starts_with_the_same_pcs_but_their_own_rules() {
+        let own = ConsoleSettings {
+            school: "Hill Road".into(),
+            display_name: "Ms Okonkwo".into(),
+            pcs: vec![known(1, Some("Amira"))],
+            ..ConsoleSettings::default()
+        };
+        let library = PublicKey([9; 32]);
+        let bare = own.for_colleague("Mr Lind", library, false);
+        assert_eq!((bare.school.as_str(), bare.display_name.as_str()), ("Hill Road", "Mr Lind"));
+        assert_eq!(bare.rules.library, Some(library));
+        assert_eq!((bare.pcs[0].key, bare.pcs[0].label()), (own.pcs[0].key, "LAB-01"));
+        assert!(bare.pcs[0].place.is_none() && bare.pcs[0].group.is_empty());
+        let same = own.for_colleague("Mr Lind", library, true);
+        assert_eq!((&same.pcs, &same.rules.sets), (&own.pcs, &own.rules.sets));
+    }
+
+    #[test]
+    fn what_a_colleague_has_learned_is_taken_in_but_removed_pcs_stay_away() {
+        let now: Timestamp = "2026-12-27T09:00:00Z".parse().unwrap();
+        let token =
+            |expires| Enrolment { role: Role::Teacher, token: Token::generate().unwrap(), expires };
+        let (valid, expired) = (token(now + 1.hour()), token(now - 1.hour()));
+        let mut own = ConsoleSettings {
+            pcs: vec![known(1, Some("Amira"))],
+            removed: vec![PublicKey([3; 32])],
+            ..ConsoleSettings::default()
+        };
+        let moved = KnownPc { address: Some("10.0.0.99:47800".into()), ..known(1, None) };
+        let theirs = ConsoleSettings {
+            pcs: vec![moved, known(2, Some("Ben")), known(3, None)],
+            enrolments: vec![valid.clone(), expired],
+            ..ConsoleSettings::default()
+        };
+        assert!(own.learn_from(&theirs, false, now));
+        assert_eq!(own.pcs.iter().map(KnownPc::label).collect::<Vec<_>>(), ["Amira", "Ben"]);
+        assert_eq!(
+            (own.pcs[0].address.as_deref(), own.pcs[1].place),
+            (Some("10.0.0.1:47800"), None)
+        );
+        assert_eq!(own.enrolments, [valid]);
+        assert!(!own.learn_from(&theirs, false, now));
+        assert!(own.learn_from(&theirs, true, now));
+        assert_eq!(own.pcs[0].address.as_deref(), Some("10.0.0.99:47800"));
+        assert_eq!(own.pcs[0].label(), "Amira");
     }
 }
