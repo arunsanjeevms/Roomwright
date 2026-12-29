@@ -4443,6 +4443,7 @@ dependencies = [
  "rw-console-ui",
  "rw-link",
  "rw-media",
+ "rw-policy",
  "rw-proto",
  "rw-store",
  "rw-student",
@@ -4480,12 +4481,14 @@ dependencies = [
  "jiff",
  "rw-link",
  "rw-media",
+ "rw-policy",
  "rw-proto",
  "rw-store",
  "rw-student",
  "rw-student-ui",
  "rw-ui",
  "rw-win",
+ "serde",
  "slint",
  "tempfile",
  "tokio",
@@ -4599,6 +4602,7 @@ name = "rw-console"
 version = "0.2.0"
 dependencies = [
  "bytes",
+ "getrandom 0.4.4",
  "jiff",
  "rw-link",
  "rw-media",
@@ -4748,6 +4752,7 @@ name = "rw-win"
 version = "0.2.0"
 dependencies = [
  "rw-proto",
+ "serde",
  "tempfile",
  "thiserror 2.0.24",
  "tracing",
