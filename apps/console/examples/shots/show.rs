@@ -371,7 +371,13 @@ fn lesson_files(documents: &Path) -> io::Result<Vec<(Wanted, PathBuf)>> {
     }
     let games = documents.join("Games.txt");
     fs::write(&games, "chess.exe\nstar*.exe\nC:\\Games\n")?;
+    let class = documents.join("Class 9B.csv");
+    let names = "PC,Name,Group\nLAB-01,Aisha Rahman,Class 9B\nLAB-02,Ben Otieno,Class 9B\n\
+                 LAB-03,Clara Dietz,Class 9B\nLAB-04,Dev Patel,\nLAB-05,Emre Aydin,Class 9B\n\
+                 LAB-06,Freya Holm,Class 9B\nLAB-31,Gustav Ek,Class 9B\n";
+    fs::write(&class, names)?;
     let mut files = vec![
+        (Wanted::Names, class),
         (Wanted::Folders, photos),
         (Wanted::Place, documents.to_owned()),
         (Wanted::List, games),

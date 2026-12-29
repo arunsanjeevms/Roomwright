@@ -706,7 +706,11 @@ fn places(show: &Show) -> Done {
     show.click("Move to a group…");
     show.save("regroup")?;
     show.escape();
-    show.click("Remove from Roomwright…");
+    show.window().invoke_ask_for_names();
+    show.until("the list is on show", || show.window().get_sheet() == SheetKind::Names);
+    show.save("names")?;
+    show.escape();
+    show.dialog(SheetKind::Remove);
     show.save("remove")?;
     show.escape();
     show.click("Arrange desks");
