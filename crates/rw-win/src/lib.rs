@@ -21,6 +21,7 @@ pub mod policies;
 pub mod power;
 pub mod programs;
 pub mod registry;
+pub mod report;
 pub mod resources;
 pub mod running;
 pub mod secrets;
