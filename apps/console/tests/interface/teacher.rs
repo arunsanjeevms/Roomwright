@@ -288,9 +288,15 @@ impl Teacher {
     }
 
     pub fn start_student(&self, seed: u32, file: EnrolmentFile) -> Student {
+        self.start_shared_student(seed, vec![file])
+    }
+
+    /// One whom several teachers look after.
+    pub fn start_shared_student(&self, seed: u32, files: Vec<EnrolmentFile>) -> Student {
         let folder = TempDir::new().unwrap();
+        let consoles = files.into_iter().map(Into::into).collect();
         SettingsFile::new(folder.path().join("student.toml"))
-            .save(&StudentSettings { consoles: vec![file.into()], ..StudentSettings::default() })
+            .save(&StudentSettings { consoles, ..StudentSettings::default() })
             .unwrap();
         self.open_student(folder, seed, Identity::generate().unwrap(), 0)
     }
@@ -398,6 +404,12 @@ impl Teacher {
     pub fn chosen(&self) -> Vec<String> {
         let chosen = self.desks().into_iter().filter(|desk| desk.selected);
         chosen.map(|desk| desk.name.into()).collect()
+    }
+
+    /// What the side panel says about the chosen PC.
+    pub fn fact(&self, label: &str) -> Option<String> {
+        let facts = self.app.window().get_selection().facts;
+        facts.iter().find(|fact| fact.label == label).map(|fact| fact.value.into())
     }
 
     pub fn sheet(&self) -> SheetKind {

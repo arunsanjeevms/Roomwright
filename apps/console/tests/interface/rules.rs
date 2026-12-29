@@ -66,11 +66,6 @@ impl Teacher {
         self.desks().iter().map(|desk| desk.ruled).collect()
     }
 
-    fn fact(&self, label: &str) -> Option<String> {
-        let facts = self.app.window().get_selection().facts;
-        facts.iter().find(|fact| fact.label == label).map(|fact| fact.value.into())
-    }
-
     /// Chooses a set in the open dialog and uses it.
     fn use_rules(&self, name: &str) {
         self.click(name);
