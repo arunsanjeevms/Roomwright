@@ -22,7 +22,7 @@ component NeedRow {
 
     Rectangle {
         border-radius: Theme.corner;
-        background: root.hand ? Theme.orange-wash : area.has-hover ? Theme.sunken : transparent;
+        background: root.hand ? Theme.orange-wash : root.need.kind == NeedKind.gone ? Theme.red-wash : area.has-hover ? Theme.sunken : transparent;
     }
 
     HorizontalLayout {
@@ -34,10 +34,11 @@ component NeedRow {
         Glyph {
             source: root.hand ? Icons.hand
                 : root.need.kind == NeedKind.blocked ? Icons.off-list
-                : root.need.kind == NeedKind.problem ? Icons.warning
+                : root.need.kind == NeedKind.problem || root.need.kind == NeedKind.gone ? Icons.warning
                 : States.icon(root.need.state);
             size: 20px;
-            colorize: root.need.kind == NeedKind.desk ? States.marker(root.need.state) : Theme.orange;
+            colorize: root.need.kind == NeedKind.desk ? States.marker(root.need.state)
+                : root.need.kind == NeedKind.gone ? Theme.red : Theme.orange;
         }
 
         VerticalLayout {
@@ -171,6 +172,7 @@ export component SidePanel inherits Rectangle {
     callback rename;
     callback regroup;
     callback remove;
+    callback equipment;
 
     property <bool> reachable: root.audience.count > 0;
 
@@ -402,7 +404,7 @@ export component SidePanel inherits Rectangle {
                             padding-left: 8px;
                             padding-right: 8px;
                             Fine {
-                                text: @tr("Nobody right now. Raised hands, blocked programs and lost connections appear here.");
+                                text: @tr("Nobody right now. Raised hands, blocked programs, missing equipment and lost connections appear here.");
                                 font-size: Theme.body;
                                 wrap: word-wrap;
                             }
@@ -517,11 +519,21 @@ export component SidePanel inherits Rectangle {
                             }
                         }
 
-                        ActionRow {
-                            icon: Icons.remove;
-                            tint: Theme.red;
-                            text: @tr("Remove from Roomwright…");
-                            clicked => { root.remove(); }
+                        Pair {
+                            Half {
+                                icon: Icons.memory;
+                                tint: Theme.soft;
+                                text: @tr("Equipment…");
+                                clicked => { root.equipment(); }
+                            }
+
+                            Half {
+                                icon: Icons.remove;
+                                tint: Theme.red;
+                                text: @tr("Remove…");
+                                label: @tr("Remove from Roomwright…");
+                                clicked => { root.remove(); }
+                            }
                         }
 
                         if root.selection.facts.length > 0: Divider { }

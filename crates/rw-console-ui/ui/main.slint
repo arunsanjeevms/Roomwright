@@ -26,6 +26,7 @@ import {
 import { EditRulesSheet, MoreTimeSheet, RulesChip, RulesForm, RulesRow, RulesSheet } from "rules.slint";
 import { TimeRow } from "times.slint";
 import { NameRow, NamesSheet } from "names.slint";
+import { AlarmBar, EquipmentRow, EquipmentSheet } from "equipment.slint";
 import { RecordChip, RecordForm, RecordingRow, RecordingsSheet, RecordSettingsSheet } from "recording.slint";
 
 export component MainWindow inherits Window {
@@ -161,6 +162,15 @@ export component MainWindow inherits Window {
     in property <[TimeRow]> record-times;
     in property <string> record-folder;
     in property <bool> record-password;
+    // What has just gone missing, in a sentence. Empty once somebody has seen it.
+    in property <string> alarm;
+    in property <[EquipmentRow]> equipment;
+    in-out property <int> equipment-page;
+    in-out property <string> equipment-search;
+    in property <string> equipment-words;
+    in property <string> equipment-scope;
+    in property <string> equipment-question;
+    in property <bool> equipment-sound;
     in property <[NameRow]> names;
     in property <string> names-file;
     in property <string> names-words;
@@ -280,6 +290,14 @@ export component MainWindow inherits Window {
     callback refresh;
     callback pause-changed(paused: bool);
     callback sheet-opening(kind: SheetKind);
+    callback see-alarm;
+    callback hide-alarm;
+    callback refresh-equipment;
+    callback equipment-of-all;
+    callback change-equipment(row: int);
+    callback accept-equipment;
+    callback save-equipment;
+    callback equipment-sound-changed(on: bool);
     callback ask-for-names;
     callback use-names;
     callback save-names;
@@ -389,6 +407,7 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Recordings…"); enabled: root.free; activated => { root.open(SheetKind.recordings); } }
             MenuItem { title: @tr("How to record…"); enabled: root.free; activated => { root.open(SheetKind.record-settings); } }
             MenuItem { title: @tr("Reports…"); enabled: root.free; shortcut: @keys(Control + U); activated => { root.open-reports(); } }
+            MenuItem { title: @tr("Equipment…"); enabled: root.free && root.known-pcs > 0; shortcut: @keys(Control + I); activated => { root.open(SheetKind.equipment); } }
             MenuSeparator { }
             MenuItem { title: @tr("Press keys…"); enabled: root.anyone; shortcut: @keys(Control + K); activated => { root.open(SheetKind.keys); } }
         }
@@ -509,6 +528,13 @@ export component MainWindow inherits Window {
 
         Rule { }
 
+        if root.alarm != "": AlarmBar {
+            text: root.alarm;
+            // The buttons go away, and mustn't take the keyboard with them.
+            show => { board.focus(); root.see-alarm(); }
+            hide => { board.focus(); root.hide-alarm(); }
+        }
+
         // Nobody should have to remember who is still locked.
         if root.attention != "": Rectangle {
             height: 40px;
@@ -628,6 +654,7 @@ export component MainWindow inherits Window {
                         MenuSeparator { }
                         MenuItem { title: @tr("Rename…"); enabled: root.selection.count == 1; activated => { root.open(SheetKind.rename); } }
                         MenuItem { title: @tr("Move to a group…"); activated => { root.open(SheetKind.regroup); } }
+                        MenuItem { title: @tr("Equipment…"); activated => { root.open(SheetKind.equipment); } }
                         MenuItem { title: @tr("Remove…"); activated => { root.open(SheetKind.remove); } }
                     }
                 }
@@ -730,6 +757,7 @@ export component MainWindow inherits Window {
                 rename => { root.open(SheetKind.rename); }
                 regroup => { root.open(SheetKind.regroup); }
                 remove => { root.open(SheetKind.remove); }
+                equipment => { root.open(SheetKind.equipment); }
             }
         }
 
@@ -836,6 +864,24 @@ export component MainWindow inherits Window {
         groups: root.groups;
         count: root.selection.count;
         save(group) => { root.regroup(group); root.close-sheet(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.equipment: EquipmentSheet {
+        rows: root.equipment;
+        page <=> root.equipment-page;
+        search <=> root.equipment-search;
+        words: root.equipment-words;
+        scope: root.equipment-scope;
+        question: root.equipment-question;
+        sound: root.equipment-sound;
+        problem: root.problem;
+        refresh => { root.refresh-equipment(); }
+        show-all => { root.equipment-of-all(); }
+        change(row) => { root.change-equipment(row); }
+        accept => { root.accept-equipment(); }
+        save => { root.save-equipment(); }
+        sound-changed(on) => { root.equipment-sound-changed(on); }
         closed => { root.close-sheet(); }
     }
 
