@@ -6,7 +6,7 @@ use crate::{
     MediaPacket, MessageId, MonitorChoice, MonitorInfo, PROTOCOL_VERSION, PowerState,
     RecordOptions, RequestId, Role, RulesCommand, RulesState, RunCommand, RunningProgram,
     ScreenState, ShareCommand, ShareEvent, StreamId, TalkCommand, TerminalCommand, TerminalEvent,
-    ViewOptions, WallOptions,
+    UsageCommand, UsagePage, UsageState, ViewOptions, WallOptions,
     files::{FileCommand, FileReply},
     frame::Channel,
 };
@@ -83,6 +83,7 @@ pub enum Command {
     Files(FileCommand),
     Terminal(TerminalCommand),
     Rules(RulesCommand),
+    Usage(UsageCommand),
 }
 
 impl Command {
@@ -99,8 +100,10 @@ impl Command {
             | Command::Run(_)
             | Command::Rules(_) => Role::Teacher,
             Command::Files(files) => files.required_role(),
-            // Whoever can type commands can do everything that the student can.
-            Command::Terminal(_) => Role::Admin,
+            Command::Usage(UsageCommand::Read { .. }) => Role::Teacher,
+            // Whoever can type commands can do everything that the student can, and what
+            // a PC notes about people isn't for one teacher to decide.
+            Command::Terminal(_) | Command::Usage(_) => Role::Admin,
         }
     }
 
@@ -108,7 +111,7 @@ impl Command {
     /// them. The answer comes back the same way.
     pub fn channel(&self) -> Channel {
         match self {
-            Command::Files(_) => Channel::Bulk,
+            Command::Files(_) | Command::Usage(_) => Channel::Bulk,
             _ => Channel::Control,
         }
     }
@@ -147,6 +150,7 @@ pub enum Reply {
         left: u32,
     },
     Files(FileReply),
+    Usage(UsagePage),
 }
 
 /// Why a student PC did not carry out a command.
@@ -198,6 +202,8 @@ pub enum StudentEvent {
     /// Rules were set or taken away, or began or ceased to apply.
     Rules(RulesState),
     Blocked(Blocked),
+    /// What the PC notes for reports has changed.
+    Usage(UsageState),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,7 +232,7 @@ pub enum ToConsole {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::TerminalId;
+    use crate::{TerminalId, UsageSettings};
 
     #[test]
     fn an_unknown_command_still_reveals_which_request_it_was() {
@@ -271,5 +277,14 @@ mod tests {
         assert!(Role::Admin.allows(close.required_role()));
         assert!(!Role::Teacher.allows(close.required_role()));
         assert_eq!(close.channel(), Channel::Control);
+    }
+
+    #[test]
+    fn a_teacher_reads_reports_but_an_admin_decides_what_is_in_them() {
+        let read = Command::Usage(UsageCommand::Read { log: 0, after: 0 });
+        assert_eq!((read.required_role(), read.channel()), (Role::Teacher, Channel::Bulk));
+        for command in [UsageCommand::Configure(UsageSettings::default()), UsageCommand::Forget] {
+            assert_eq!(Command::Usage(command).required_role(), Role::Admin);
+        }
     }
 }
