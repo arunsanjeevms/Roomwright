@@ -320,6 +320,19 @@ impl Notekeeper {
     }
 }
 
+/// Makes a folder look as if a PC had been keeping these notes for a while. For made-up
+/// PCs, before they are switched on.
+pub fn leave_notes(
+    folder: &Path,
+    by: &str,
+    settings: UsageSettings,
+    notes: &[UsageNote],
+) -> Result<(), StoreError> {
+    let wishes = Wishes { by: by.to_owned(), settings };
+    SettingsFile::new(folder.join("usage.toml")).save(&wishes)?;
+    open(&folder.join("usage.redb"))?.0.add(notes)
+}
+
 fn open(path: &Path) -> Result<(UsageLog, Option<UsageNote>), StoreError> {
     // Only has to be another one than before, should the file ever get lost.
     let fresh = RandomState::new().hash_one(std::process::id()).max(1);

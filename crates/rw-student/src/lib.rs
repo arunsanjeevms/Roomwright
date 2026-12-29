@@ -37,6 +37,7 @@ pub use enrolled::{DEFAULT_PORT, EnrolledConsole, StudentSettings};
 pub use files::{Disk, SPARE_ROOM};
 pub use guard::{InFront, InUse, OpenPage, OpenProgram};
 pub use node::{Node, NodeConfig, NodeError};
+pub use notekeeper::leave_notes;
 pub use player::{AskAgain, Player, Showing};
 pub use remote::{Switchboard, run_agent};
 pub use scene::{
