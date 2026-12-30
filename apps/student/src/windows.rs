@@ -324,6 +324,7 @@ impl StudentWindows {
         self.call.on_hang_up(with(|windows| (windows.act)(StudentAction::EndCall)));
         // None of them has a button for it, but Alt+F4 could reach them.
         self.banner.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
+        self.call.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
         self.notes.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
     }
 
@@ -417,6 +418,9 @@ impl StudentWindows {
         if self.banner.window().is_visible() {
             self.around.banner(&self.banner);
         }
+        if self.call.window().is_visible() {
+            self.around.call(&self.call);
+        }
         if self.notes.window().is_visible() {
             self.around.notes(&self.notes);
         }
@@ -494,6 +498,7 @@ impl StudentWindows {
             }
             None => self.banner.hide()?,
         }
+        self.draw_call(scene.voice.as_ref())?;
         let limits = scene.sound.iter().map(|limit| words::sound(limit).into());
         self.panel.set_limits(list(limits.collect()));
         let notes = scene.notes.as_ref();
@@ -502,6 +507,20 @@ impl StudentWindows {
         self.panel.set_note_lines(list(noted.into_iter().map(SharedString::from).collect()));
         self.draw_rules(scene);
         self.draw_notes(scene, Timestamp::now())?;
+        Ok(())
+    }
+
+    /// Whether to talk with a teacher is up to the student, and so is when to stop.
+    fn draw_call(&self, voice: Option<&VoiceHere>) -> Result<(), slint::PlatformError> {
+        let window = &self.call;
+        let Some(voice) = voice.filter(|voice| voice.stage != VoiceStage::Speech) else {
+            return window.hide();
+        };
+        window.set_from(voice.from.as_str().into());
+        window.set_talking(voice.stage == VoiceStage::Talking);
+        window.set_recorded(voice.is_recorded);
+        window.show()?;
+        self.around.call(window);
         Ok(())
     }
 
