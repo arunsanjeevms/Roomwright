@@ -5,6 +5,7 @@ import { Icons } from "@rw/icons.slint";
 import { Words, Fine, Heading, Glyph, Rule, IconButton, PushButton, Tone, Segmented, Select, Toast } from "@rw/controls.slint";
 import { ScreenView } from "@rw/screen.slint";
 import { DeskState, States } from "types.slint";
+import { CameraLook, Inset } from "camera.slint";
 
 export component LookWindow inherits Window {
     in property <string> student;
@@ -27,6 +28,13 @@ export component LookWindow inherits Window {
     in property <bool> recorded;
     // The teacher talks with this student, or is calling them.
     in property <bool> on-call;
+    // The student's camera, if this console may ask for it.
+    in property <bool> has-camera;
+    in property <CameraLook> camera;
+    in property <image> face;
+    in property <string> camera-trouble;
+    // Out of the way of what is on the screen there.
+    in-out property <bool> face-left;
     in-out property <bool> share-clipboard;
     in property <[string]> sequences;
     in property <string> toast;
@@ -40,6 +48,7 @@ export component LookWindow inherits Window {
     callback toggle-share;
     callback toggle-record;
     callback toggle-talk;
+    callback toggle-camera;
     callback press-keys(keys: string);
     callback press-sequence(index: int);
     callback send-clipboard;
@@ -134,6 +143,14 @@ export component LookWindow inherits Window {
                         tint: root.on-call ? Theme.orange : Theme.ink;
                         checked: root.on-call;
                         clicked => { root.toggle-talk(); }
+                    }
+
+                    if root.has-camera: IconButton {
+                        icon: Icons.camera;
+                        label: root.camera == CameraLook.none ? @tr("Ask for the student's camera") : @tr("Stop the camera");
+                        tint: root.camera != CameraLook.none ? Theme.orange : Theme.ink;
+                        checked: root.camera != CameraLook.none;
+                        clicked => { root.toggle-camera(); }
                     }
 
                     IconButton {
@@ -236,7 +253,8 @@ export component LookWindow inherits Window {
                         horizontal-stretch: 1;
                         alignment: center;
                         Fine {
-                            text: root.on-show ? @tr("The class can see this screen, and the student knows.")
+                            text: root.camera == CameraLook.asked ? @tr("The student has been asked to switch the camera on.")
+                                : root.on-show ? @tr("The class can see this screen, and the student knows.")
                                 : @tr("The student can see that you are looking.");
                             overflow: elide;
                         }
