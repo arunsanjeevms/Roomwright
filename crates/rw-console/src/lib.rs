@@ -16,6 +16,8 @@ mod session;
 mod settings;
 mod share;
 mod usage;
+mod voice;
+mod voice_tape;
 mod wake;
 
 pub use console::{
@@ -30,10 +32,10 @@ pub use recording::{
     RecordWhen, RecordWhom, Recorded, RecordingFormat, RecordingNow, RecordingSettings,
     RecordingSize, Room,
 };
-pub use recording_copy::save_as_mp4;
+pub use recording_copy::{save_as_mp4, save_as_wav};
 pub use rules::{Delivery, RulesOrder, RulesSettings, WaitingOrder};
 pub use rw_store::{
-    ActionRecord, CollectedNote, KnownEquipment, LoggedAction, Outcome, RecordingEntry,
+    ActionRecord, CollectedNote, KnownEquipment, LoggedAction, Outcome, RecordedAs, RecordingEntry,
 };
 pub use settings::{
     Colours, ConsoleSettings, Enrolment, FileSettings, KeySequence, KnownPc, LessonSettings,
@@ -41,3 +43,4 @@ pub use settings::{
 };
 pub use share::{OpenScreen, Seat, ShareLook, ShareSource, Sharing};
 pub use usage::ReportSettings;
+pub use voice::{Call, CallEnd, CallRecording, CallStage, Hears, Sound, Voice};
