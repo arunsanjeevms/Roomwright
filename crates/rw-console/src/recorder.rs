@@ -7,7 +7,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
         mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel},
     },
     thread,
@@ -20,6 +20,7 @@ use rw_media::{H264Encoder, jpeg};
 use rw_proto::{MediaPacket, MediaPayload};
 use rw_record::{FilmFile, FilmWriter, Header, Kind, Parameters, RecordingKey, picture_name};
 use rw_store::{RecordedAs, RecordingEntry, RecordingIndex, file_name, reserve_name};
+use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{RecordingFormat, recording::Room};
 
@@ -142,8 +143,35 @@ impl Order {
     }
 }
 
-/// The numbers of the recordings that somebody is writing right now.
-pub(crate) type UnderWay = Arc<Mutex<HashSet<u64>>>;
+/// Knows the recordings that somebody is writing right now, by their numbers.
+#[derive(Clone, Default)]
+pub(crate) struct UnderWay {
+    ids: Arc<Mutex<HashSet<u64>>>,
+    /// Hears the number of each one that nobody writes any more.
+    ended: Option<UnboundedSender<u64>>,
+}
+
+impl UnderWay {
+    pub(crate) fn telling(ended: UnboundedSender<u64>) -> Self {
+        Self { ids: Arc::default(), ended: Some(ended) }
+    }
+
+    fn ids(&self) -> MutexGuard<'_, HashSet<u64>> {
+        self.ids.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn contains(&self, id: u64) -> bool {
+        self.ids().contains(&id)
+    }
+
+    pub(crate) fn end(&self, id: u64) {
+        self.ids().remove(&id);
+        if let Some(ended) = &self.ended {
+            let _ = ended.send(id);
+        }
+    }
+}
+
 /// Asks the student PC for a complete picture.
 pub(crate) type Again = Box<dyn Fn() + Send>;
 /// Something in the [`Tape`] has changed that the teacher should see soon.
@@ -219,14 +247,14 @@ pub(crate) struct Mark {
 
 impl Mark {
     fn new(id: u64, under_way: &UnderWay) -> Self {
-        under_way.lock().unwrap_or_else(PoisonError::into_inner).insert(id);
-        Self { id, under_way: Arc::clone(under_way) }
+        under_way.ids().insert(id);
+        Self { id, under_way: under_way.clone() }
     }
 }
 
 impl Drop for Mark {
     fn drop(&mut self) {
-        self.under_way.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.id);
+        self.under_way.end(self.id);
     }
 }
 

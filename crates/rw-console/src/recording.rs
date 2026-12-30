@@ -7,7 +7,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -19,6 +19,7 @@ use rw_proto::{
 use rw_record::{Film, FilmError, FilmFile, RecordingKey, Sound};
 use rw_store::{ActionRecord, Outcome, RecordedAs, RecordingEntry, RecordingIndex, StoreError};
 use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::{
     ConsoleEvent, ConsoleHandle, KnownPc, RequestError,
@@ -246,6 +247,8 @@ pub(crate) struct Recordings {
     tapes: Mutex<Tapes>,
     index: RecordingIndex,
     under_way: UnderWay,
+    /// Tells which recordings have ended. Whoever sends them takes it.
+    ended: Mutex<Option<UnboundedReceiver<u64>>>,
     keys: Mutex<Keys>,
     usual_folder: PathBuf,
     room: Room,
@@ -259,10 +262,12 @@ impl Recordings {
         room: Room,
         zone: TimeZone,
     ) -> Result<Self, StoreError> {
+        let (ended, told) = mpsc::unbounded_channel();
         Ok(Self {
             tapes: Mutex::default(),
             index: RecordingIndex::open(index)?,
-            under_way: UnderWay::default(),
+            under_way: UnderWay::telling(ended),
+            ended: Mutex::new(Some(told)),
             keys: Mutex::default(),
             usual_folder,
             room,
@@ -286,14 +291,25 @@ impl Recordings {
         settings.folder.clone().unwrap_or_else(|| self.usual_folder.clone())
     }
 
-    fn is_running(&self, id: u64) -> bool {
-        self.under_way.lock().unwrap_or_else(PoisonError::into_inner).contains(&id)
+    pub(crate) fn is_running(&self, id: u64) -> bool {
+        self.under_way.contains(id)
     }
 
-    /// Finishes what was interrupted, and deletes what is older than the teacher wants.
-    /// Says whether there was anything to do.
-    fn clean_up(&self, keep_days: Option<u32>, now: Timestamp) -> bool {
-        let Ok(all) = self.index.all() else { return false };
+    pub(crate) fn index(&self) -> &RecordingIndex {
+        &self.index
+    }
+
+    /// Finishes what was interrupted, and deletes what is older than the teacher wants,
+    /// unless somebody still needs it. Says whether there was anything to do, and what
+    /// is gone.
+    fn clean_up(
+        &self,
+        keep_days: Option<u32>,
+        now: Timestamp,
+        is_needed: impl Fn(u64, &RecordingEntry) -> bool,
+    ) -> (bool, Vec<u64>) {
+        let mut gone = Vec::new();
+        let Ok(all) = self.index.all() else { return (false, gone) };
         let mut had_work = false;
         let oldest =
             keep_days.and_then(|days| now.checked_sub((i64::from(days) * 24).hours()).ok());
@@ -301,11 +317,13 @@ impl Recordings {
             if self.is_running(id) {
                 continue;
             }
-            let is_old = oldest.is_some_and(|oldest| entry.began < oldest.as_millisecond());
+            let is_old = oldest.is_some_and(|oldest| entry.began < oldest.as_millisecond())
+                && !is_needed(id, &entry);
             had_work |= is_old || entry.length.is_none();
             if is_old {
-                if let Err(error) = self.delete(id, &entry) {
-                    tracing::warn!(%error, "an old recording could not be deleted");
+                match self.delete(id, &entry) {
+                    Ok(()) => gone.push(id),
+                    Err(error) => tracing::warn!(%error, "an old recording could not be deleted"),
                 }
             } else if entry.length.is_none()
                 && let Err(error) = self.finish_late(id, &entry)
@@ -313,7 +331,7 @@ impl Recordings {
                 tracing::warn!(%error, "an interrupted recording could not be finished");
             }
         }
-        had_work
+        (had_work, gone)
     }
 
     fn finish_late(&self, id: u64, entry: &RecordingEntry) -> Result<(), FilmError> {
@@ -336,7 +354,9 @@ impl Recordings {
             RecordedAs::Film => Film::open(open()?)?.finish()?,
             RecordedAs::Voices => Sound::open(open()?)?.finish()?,
         };
-        self.index.finish(id, length, bytes).map_err(forget)
+        self.index.finish(id, length, bytes).map_err(forget)?;
+        self.under_way.end(id);
+        Ok(())
     }
 
     /// Whether the folder two levels above can be seen, which holds one for every day.
@@ -410,7 +430,13 @@ impl Shared {
         let shared = Arc::clone(self);
         let keep_days = self.settings().recording.keep_days;
         self.runtime.spawn_blocking(move || {
-            if shared.recordings.clean_up(keep_days, Timestamp::now()) {
+            let is_needed = |id, entry: &RecordingEntry| shared.sending.needs(id, entry);
+            let (had_work, gone) =
+                shared.recordings.clean_up(keep_days, Timestamp::now(), is_needed);
+            for id in gone {
+                shared.sending.forget(id);
+            }
+            if had_work {
                 shared.emit(ConsoleEvent::RecordingChanged);
             }
         });
@@ -525,7 +551,7 @@ impl Shared {
             must_seal,
             zone: recordings.zone.clone(),
             index: recordings.index.clone(),
-            under_way: Arc::clone(&recordings.under_way),
+            under_way: recordings.under_way.clone(),
             room: Arc::clone(&recordings.room),
         }
     }
@@ -672,7 +698,10 @@ impl ConsoleHandle {
             return Ok(());
         };
         let deleted = recordings.delete(id, &entry);
-        self.note_recording("look.record.delete", &entry, &deleted);
+        if deleted.is_ok() {
+            self.shared.sending.forget(id);
+        }
+        self.shared.note_recording("look.record.delete", &entry, &deleted);
         deleted
     }
 
@@ -700,22 +729,24 @@ impl ConsoleHandle {
             _ => save_as_mp4(&entry.path, &keys, to, progress),
         };
         if !matches!(copied, Ok(false)) {
-            self.note_recording("look.record.copy", &entry, &copied);
+            self.shared.note_recording("look.record.copy", &entry, &copied);
         }
         copied
     }
+}
 
+impl Shared {
     /// Recordings show what somebody did, so what happens to them is noted as well.
-    fn note_recording<T, E: std::fmt::Display>(
+    pub(crate) fn note_recording<T, E: std::fmt::Display>(
         &self,
         action: &str,
         entry: &RecordingEntry,
         result: &Result<T, E>,
     ) {
         let began = Timestamp::from_millisecond(entry.began).unwrap_or_default();
-        let began = began.to_zoned_datetime(self.shared.recordings.zone.clone());
+        let began = began.to_zoned_datetime(self.recordings.zone.clone());
         let record = ActionRecord {
-            actor: self.shared.settings().display_name.clone(),
+            actor: self.settings().display_name.clone(),
             target: entry.name.clone(),
             action: action.into(),
             detail: began.strftime("%Y-%m-%d %H:%M").to_string(),
@@ -724,7 +755,13 @@ impl ConsoleHandle {
                 Err(error) => Outcome::Refused(error.to_string()),
             },
         };
-        self.shared.log.write(Timestamp::now(), record);
+        self.write_down(record);
+    }
+
+    /// Hears the number of each recording that nobody writes any more. It is given away
+    /// only once.
+    pub(crate) fn ended_recordings(&self) -> Option<UnboundedReceiver<u64>> {
+        lock(&self.recordings.ended).take()
     }
 }
 
@@ -809,7 +846,7 @@ mod tests {
             bytes: 1,
         };
         let id = recordings.index.add(&entry).unwrap();
-        recordings.clean_up(Some(30), Timestamp::now());
+        recordings.clean_up(Some(30), Timestamp::now(), |_, _| false);
         assert_eq!(recordings.index.get(id).unwrap(), None);
         assert_eq!(fs::read_dir(&pictures).unwrap().count(), 1, "only the notes are left");
     }
@@ -838,7 +875,7 @@ mod tests {
         for length in [Some(5), None] {
             recordings.index.add(&entry(deleted.clone(), length)).unwrap();
         }
-        recordings.clean_up(Some(30), Timestamp::now());
+        recordings.clean_up(Some(30), Timestamp::now(), |_, _| false);
         let left: Vec<u64> = recordings.index.all().unwrap().iter().map(|(id, _)| *id).collect();
         let kept: Vec<u64> = kept.into_iter().map(Result::unwrap).rev().collect();
         assert_eq!(left, kept, "the server may be back tomorrow");
