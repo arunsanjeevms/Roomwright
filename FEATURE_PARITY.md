@@ -153,10 +153,10 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 
 | ID | Feature | Milestone | Status | Evidence and notes |
 |---|---|---|---|---|
-| INS-01 | One installer for the console and the student client | 9 | Built | Installs the console, checked by the [installer tests](apps/setup/src/lib.rs). The student client joins it after its tests on a second PC |
-| INS-02 | Silent mode for Group Policy and Intune | 9 | Built | `RoomwrightSetup.exe --silent` works for the console, for one Windows account. Student PCs come with INS-01 |
-| INS-03 | Upgrade in place; clean uninstall that undoes every policy | 9 | Built | Both work for the console in the [installer tests](apps/setup/src/lib.rs). It sets no policies; the student client will |
-| INS-04 | Illustrated guide to every feature, opened from the Help menu | 9 | Planned | Screenshots use made-up students and simulated screens |
+| INS-01 | One installer for the console and the student client | 9 | Built | One file with both halves, checked by the [console tests](apps/setup/src/teacher.rs), the [student tests](apps/setup/src/student.rs), the [window tests](apps/setup/tests/window.rs) and `tools/check-setup.ps1`. The half for student PCs has only been tried with a made-up Windows. [What to check on a real one](STUDENT_PC_CHECKS.md) |
+| INS-02 | Silent mode for Group Policy and Intune | 9 | Built | `--silent` for the console, and `--student --silent --enrol <file>` for student PCs, which may run at every start. [Student tests](apps/setup/src/student.rs). Not tried on a real student PC yet |
+| INS-03 | Upgrade in place; clean uninstall that undoes every policy | 9 | Built | An update that fails leaves the old version. On a student PC, removing takes back every rule and deletes the notes. [Student tests](apps/student/src/setup.rs), [console tests](apps/setup/src/teacher.rs). Not tried on a real student PC yet |
+| INS-04 | Illustrated guide to every feature, opened from the Help menu | 9 | Tested | [The guide](guide/README.md), also on the [website](https://roomwright.arunsanjeev.dev/guide/), and in the Help menu with F1. Its [generator](tools/guide/src/check.rs) fails if a feature, a menu item or a picture is missing |
 | INS-05 | Practice class with 24 made-up students | 9 | Tested | Our own addition. [practice tests](apps/console/src/practice.rs), [interface tests](apps/console/tests/interface.rs) |
 
 ## Not built
