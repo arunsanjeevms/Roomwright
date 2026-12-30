@@ -4,7 +4,8 @@ use jiff::{Timestamp, ToSpan, tz::TimeZone};
 use rw_policy::limits::time_in_words;
 use rw_proto::{Blocked, PowerAction, ScreenState, SiteDetail, UsageSettings};
 use rw_student::{
-    Deed, News, NotesShown, RulesShown, Scene, SharedScreen, SoundLimit, TimeLeft, Watching,
+    Deed, News, NotesShown, RulesShown, Scene, SharedScreen, SoundLimit, TimeLeft, VoiceHere,
+    VoiceStage, Watching,
 };
 
 use crate::ui::{BannerKind, NoteKind, ViewerRow};
@@ -18,6 +19,11 @@ pub fn banner(scene: &Scene) -> Option<(BannerKind, String)> {
     let is_recorded = !watching.recording.is_empty();
     // These matter whatever else is going on.
     let command_line = has_command_line.then_some("a command line is open");
+    let talk = scene.voice.as_ref().filter(|voice| voice.stage == VoiceStage::Talking);
+    let microphone = talk.map(|talk| match talk.is_recorded {
+        true => "what you say is being recorded",
+        false => "your microphone is on",
+    });
     let class = is_shown.then_some("the class can see your screen");
     let recording = is_recorded.then_some("your screen is being recorded");
     let also = |more: &[Option<&str>]| -> String {
@@ -25,11 +31,13 @@ pub fn banner(scene: &Scene) -> Option<(BannerKind, String)> {
     };
     if let Some(name) = &watching.control {
         let text = format!("{name} is using your mouse and keyboard");
-        return Some((BannerKind::Control, text + &also(&[command_line, class, recording])));
+        let more = also(&[command_line, microphone, class, recording]);
+        return Some((BannerKind::Control, text + &more));
     }
     if let Some(name) = &scene.locked_by {
         let text = format!("{name} has locked your mouse and keyboard");
-        return Some((BannerKind::Locked, text + &also(&[command_line, class, recording])));
+        let more = also(&[command_line, microphone, class, recording]);
+        return Some((BannerKind::Locked, text + &more));
     }
     let (kind, names, what) = if has_command_line {
         (BannerKind::CommandLine, &watching.command_line, "using a command line on this PC")
@@ -37,6 +45,19 @@ pub fn banner(scene: &Scene) -> Option<(BannerKind, String)> {
         (BannerKind::Sharing, &watching.for_class, "showing your screen to the class")
     } else if is_recorded {
         (BannerKind::Recording, &watching.recording, "recording your screen")
+    } else if let Some(voice) = scene.voice.as_ref().filter(|it| it.stage != VoiceStage::Ringing) {
+        let VoiceHere { from, stage, is_recorded } = voice;
+        return Some(match (stage, is_recorded) {
+            (VoiceStage::Talking, true) => {
+                let text = format!("You are talking with {from}, who is recording it");
+                (BannerKind::Talking, text)
+            }
+            (VoiceStage::Talking, false) => {
+                let text = format!("You are talking with {from}, and your microphone is on");
+                (BannerKind::Talking, text)
+            }
+            _ => (BannerKind::Speaking, format!("{from} is speaking to you")),
+        });
     } else if !watching.close_up.is_empty() {
         (BannerKind::Looking, &watching.close_up, "looking at your screen")
     } else {
@@ -45,7 +66,8 @@ pub fn banner(scene: &Scene) -> Option<(BannerKind, String)> {
     let verb = if names.len() == 1 { "is" } else { "are" };
     let class = class.filter(|_| has_command_line);
     let recording = recording.filter(|_| has_command_line || is_shown);
-    Some((kind, format!("{} {verb} {what}{}", all_of(names), also(&[class, recording]))))
+    let more = also(&[microphone, class, recording]);
+    Some((kind, format!("{} {verb} {what}{more}", all_of(names))))
 }
 
 /// Who shows whose screen.
@@ -74,9 +96,10 @@ pub fn pause(state: ScreenState) -> &'static str {
     }
 }
 
-/// Everyone who is connected, and what each of them can see.
-pub fn viewers(watching: &Watching) -> Vec<ViewerRow> {
+/// Everyone who is connected, and what each of them can see and hear.
+pub fn viewers(watching: &Watching, voice: Option<&VoiceHere>) -> Vec<ViewerRow> {
     let row = |name: &String| {
+        let voice = voice.filter(|voice| voice.from == *name).map(|voice| voice.stage);
         let (note, active) = if watching.control.as_ref() == Some(name) {
             ("Is using your mouse and keyboard", true)
         } else if watching.command_line.contains(name) {
@@ -94,6 +117,13 @@ pub fn viewers(watching: &Watching) -> Vec<ViewerRow> {
             true if active => (format!("{note}, and is recording your screen"), true),
             true => ("Is recording your screen".to_owned(), true),
             false => (note.to_owned(), active),
+        };
+        let (note, active) = match voice {
+            Some(VoiceStage::Talking) => {
+                (format!("{note}. You are talking with each other."), true)
+            }
+            Some(VoiceStage::Speech) => (format!("{note}. Is speaking to you."), true),
+            _ => (note, active),
         };
         ViewerRow { name: name.into(), note: note.into(), active }
     };
@@ -487,6 +517,29 @@ mod tests {
     }
 
     #[test]
+    fn the_banner_always_tells_that_the_microphone_is_on() {
+        let voice =
+            |stage, is_recorded| Some(VoiceHere { from: "Mr Lind".into(), stage, is_recorded });
+        let mut scene = Scene { voice: voice(VoiceStage::Ringing, false), ..Scene::default() };
+        assert_eq!(banner(&scene), None, "nobody is heard yet");
+        scene.voice = voice(VoiceStage::Talking, false);
+        for change in [
+            |it| it.watching.recording = names(&["Mr Lind"]),
+            |it| it.watching.for_class = names(&["Mr Lind"]),
+            |it| it.watching.command_line = names(&["Mr Lind"]),
+            |it| it.watching.control = Some("Mr Lind".into()),
+        ] as [fn(&mut Scene); 4]
+        {
+            change(&mut scene);
+            let (_, text) = banner(&scene).unwrap();
+            assert!(text.contains(", and your microphone is on"), "{text}");
+        }
+        scene.voice = voice(VoiceStage::Talking, true);
+        let (_, text) = banner(&scene).unwrap();
+        assert!(text.contains(", and what you say is being recorded"), "{text}");
+    }
+
+    #[test]
     fn a_shared_screen_says_whose_it_is() {
         let options = ShareOptions {
             offer: 1,
@@ -582,7 +635,7 @@ mod tests {
             command_line: names(&["E"]),
             recording: names(&["A", "E"]),
         };
-        let rows = viewers(&watching);
+        let rows = viewers(&watching, None);
         let notes: Vec<_> = rows.iter().map(|row| (row.note.as_str(), row.active)).collect();
         assert_eq!(
             notes,
