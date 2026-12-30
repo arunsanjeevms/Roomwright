@@ -1,0 +1,86 @@
+# Builds the installer, runs all tests, and tries both halves on real Windows PCs. GitHub
+# lends them out and throws them away afterwards, so nothing here disturbs anybody.
+name: Windows
+
+on:
+  push:
+    branches: ["try/**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Another C compiler on the PC must not take part: Roomwright needs none.
+  STRAY_COMPILERS: strawberry|^/c/mingw|chocolatey|llvm
+
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the installer
+        run: |
+          export PATH="$(tr ':' '\n' <<< "$PATH" | grep -viE "$STRAY_COMPILERS" | paste -sd:)"
+          source tools/env.sh
+          cargo run --locked --release --package xtask -- dist
+      - run: cat dist/RoomwrightSetup.exe.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: |
+            dist/RoomwrightSetup.exe
+            dist/RoomwrightSetup.exe.sha256
+            target/release/xtask.exe
+          if-no-files-found: error
+
+  tests:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run all tests
+        run: |
+          export PATH="$(tr ':' '\n' <<< "$PATH" | grep -viE "$STRAY_COMPILERS" | paste -sd:)"
+          source tools/env.sh
+          cargo test --locked --workspace --no-fail-fast
+
+  real-pc:
+    needs: installer
+    strategy:
+      fail-fast: false
+      matrix:
+        # The first is as old as Windows 10. The last is Windows 11 on another processor.
+        windows: [windows-2022, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.windows }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+          path: built
+      - name: A student's PC
+        run: >
+          built/target/release/xtask.exe real built/dist/RoomwrightSetup.exe
+          --pictures pictures --this-pc-is-for-tests
+      - name: A teacher's PC
+        if: ${{ !cancelled() }}
+        run: >
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-setup.ps1
+          built/dist/RoomwrightSetup.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-${{ matrix.windows }}
+          path: pictures
