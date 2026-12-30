@@ -10,7 +10,7 @@ mod slide;
 
 use std::{error::Error, path::PathBuf, process::Command, time::Duration};
 
-use roomwright_console::ui::{DeskState, DeskView, SheetKind, TapeState, VoiceState};
+use roomwright_console::ui::{CameraLook, DeskState, DeskView, SheetKind, TapeState, VoiceState};
 use show::{Show, click_in};
 use slint::{Model, language::ColorScheme, platform::Key};
 
@@ -22,7 +22,7 @@ type Scene = (&'static str, fn(&Show) -> Done);
 /// The alarm goes off when the class starts, so this comes first.
 const ALARM: &str = "equipment";
 
-const CLASS: [Scene; 32] = [
+const CLASS: [Scene; 33] = [
     (ALARM, equipment),
     ("room", room),
     ("chosen", chosen),
@@ -36,6 +36,7 @@ const CLASS: [Scene; 32] = [
     ("share", share),
     ("their-screen", their_screen),
     ("voice", voice),
+    ("cameras", cameras),
     ("keys", keys),
     ("open", open),
     ("programs", programs),
@@ -314,6 +315,32 @@ fn voice(show: &Show) -> Done {
         player.save("voice-again-dark")
     })?;
     show.escape();
+    Ok(())
+}
+
+fn cameras(show: &Show) -> Done {
+    let count = |look| show.desks().iter().filter(|desk| desk.camera == look).count();
+    show.click("Ask for their cameras");
+    show.wait(Duration::from_millis(1_300));
+    show.save("cameras-asked")?;
+    // One of them is away from the desk, and one camera is in use.
+    show.until("they have answered", || count(CameraLook::Asked) == 1);
+    show.until("they can all be seen", || {
+        let seen = count(CameraLook::Seen);
+        seen > 10 && show.desks().iter().filter(|desk| desk.face.size().width > 0).count() == seen
+    });
+    show.wait(A_MOMENT);
+    show.save("cameras")?;
+    show.click("Show faces large");
+    show.wait(A_MOMENT);
+    show.save("cameras-faces")?;
+    show.colours(ColorScheme::Dark);
+    show.save("cameras-faces-dark")?;
+    show.colours(ColorScheme::Light);
+    show.look_at("Kira Tanaka", |look| look.save("cameras-close-up"))?;
+    show.escape();
+    show.click("Stop the cameras");
+    show.wait(A_MOMENT);
     Ok(())
 }
 
