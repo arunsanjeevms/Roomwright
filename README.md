@@ -30,11 +30,11 @@ Roomwright shows a teacher every student PC in the room, laid out like the room
 itself, and lets them help, talk to the class and get everyone's attention. It runs
 on your own network and needs no account and no cloud service.
 
-> **Status: in development.** You can install the teacher console and try it with a
-> practice class. The student program isn't in the installer yet, because it still
-> has to be tested on real student PCs, and nothing here has been through a security
-> review. Don't use it with a real class yet. [What works today](#what-works-today)
-> says exactly where it is.
+> **Status: ready to try, not to rely on.** Everything below works with made-up
+> students, and you can see all of it in the practice class. The program for student
+> PCs is in the installer now, but it hasn't been used on real student PCs yet, and
+> nothing here has been through a security review. Try it on one spare PC first.
+> [What works today](#what-works-today) says exactly where it is.
 
 ![The console: a seating plan with a live picture on every desk](site/src/shots/room.webp)
 
@@ -93,15 +93,14 @@ SHA-256 checksum, so you can compare it, or you can [build it yourself](#build-i
 
 | Area | State |
 |---|---|
-| Encrypted links, enrolment, finding PCs, reconnecting | Working, and tested with 30 student processes at once |
-| Seating plan and grid with live pictures, groups, filters, names | Working |
-| Close-up view, saving pictures, action log, settings | Working |
-| Remote control, keyboard lock, eyes up, clipboard, key sequences | Working with made-up students. Needs testing with a real keyboard, on a second PC |
-| Messages, questions with collected answers, hand-up button | Working |
-| Student service, tray icon, banner and panel | Built. Needs testing on a second PC |
-| Screen sharing, speaking to the class, calls, cameras that students switch on, files, programs, sound, power, command line, recording, sending recordings to the school's own storage, events for other systems, a history that several consoles share in a database, reports, name lists, missing hardware, what each PC is and has, a password and profile for each teacher | Working with made-up students, in the source here. They come with the next version |
-| Rules for programs, websites, the internet, USB drives, printing and time | The same. What they change in Windows needs testing on a second PC |
-| Installer for the teacher console, with a practice class | Working. The student program joins it after its tests on a second PC |
+| Seating plan with live pictures, close-up view, groups, names, saved pictures | Tested with 30 student programs at once |
+| Mouse and keyboard help, locks, eyes up, messages, questions, raised hands | Tested with made-up students, not with a real keyboard yet |
+| Shared screens, files, programs, sound, power, rules, time limits | The same. What they change in Windows needs testing on a real student PC |
+| Voice, calls and cameras that students switch on | Tested with made-up voices and pictures, not with real devices yet |
+| Recordings, reports, lists of names, missing equipment, PC reports, the command line, several teachers | Tested with made-up students |
+| The school's own storage, events for other systems, a shared history in PostgreSQL | Tested with servers on the same PC, not with a real provider yet |
+| Installer for the console, with a practice class and the guide | Checked with the finished installer on Windows 11 |
+| Installer for student PCs, also without a window | Tested with a made-up Windows. [The checks on a real PC](STUDENT_PC_CHECKS.md) are still to come |
 | Several students on one Remote Desktop server | Planned |
 
 [FEATURE_PARITY.md](FEATURE_PARITY.md) lists every planned feature and its state.
