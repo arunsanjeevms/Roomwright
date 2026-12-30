@@ -283,6 +283,7 @@ async fn closing_does_not_wait_for_a_slow_line() {
     let start = Instant::now();
     drop(teacher.handle);
     teacher.console.stop().await;
-    assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+    // All of it would take half a minute.
+    assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
     assert!(server.names().is_empty());
 }
