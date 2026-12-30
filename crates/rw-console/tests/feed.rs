@@ -121,7 +121,9 @@ async fn only_what_was_chosen_is_told() {
     // Afterwards it hears nothing at all, not even what was still waiting.
     server.refuse(500);
     teacher.handle.note("one", "", "");
-    eventually("it waits", || teacher.handle.feed().waiting > 0).await;
+    // One that is on its way already would still arrive.
+    eventually("it was refused", || teacher.handle.feed().problem.is_some()).await;
+    assert_eq!(teacher.handle.feed().waiting, 1);
     let kept = teacher.handle.feed_secret();
     teacher.handle.set_feed(FeedSettings::default(), &kept.purpose, None).unwrap();
     eventually("it is forgotten", || teacher.handle.feed().waiting == 0).await;
