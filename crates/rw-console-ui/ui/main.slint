@@ -647,6 +647,12 @@ export component MainWindow inherits Window {
             finish => { board.focus(); root.stop-speaking(); }
         }
 
+        if root.cameras.on: CameraBar {
+            cameras: root.cameras;
+            faces-first <=> root.faces-first;
+            stop => { board.focus(); root.stop-cameras(); }
+        }
+
         if root.share.on: ShareBar {
             share: root.share;
             // The buttons go away, and mustn't take the keyboard with them.
@@ -679,6 +685,7 @@ export component MainWindow inherits Window {
                     desks: root.desks;
                     grid: root.grid;
                     arranging: root.arranging;
+                    faces-first: root.faces-first;
                     plan-width: root.plan-width;
                     plan-height: root.plan-height;
                     desk-pressed(id, control, shift) => { root.desk-pressed(id, control, shift); }
@@ -811,6 +818,7 @@ export component MainWindow inherits Window {
                 audience: root.audience;
                 share: root.share;
                 voice: root.voice;
+                has-cameras: root.has-cameras;
                 needs: root.needs;
                 sent: root.sent-list;
                 transfers: root.transfers;
@@ -825,6 +833,7 @@ export component MainWindow inherits Window {
                 show-or-stop => { root.show-or-stop(); }
                 speak-or-stop => { root.speak-or-stop(); }
                 talk-or-stop => { root.talk-or-stop(); }
+                toggle-cameras => { root.toggle-cameras(); }
                 open-things => { root.open(SheetKind.open); }
                 programs => { root.open(SheetKind.programs); }
                 hand-out => { root.open(SheetKind.hand-out); }
