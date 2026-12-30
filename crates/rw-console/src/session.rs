@@ -349,6 +349,7 @@ pub(crate) async fn serve(
     shared.ask_for_hold(&key, false);
     shared.ask_for_letters(&key);
     shared.ask_for_share(&key);
+    shared.ask_for_voice(&key);
     shared.ask_for_limit(&key, false);
     shared.ask_for_rules(&key);
     shared.ask_for_usage(&key);
@@ -395,6 +396,10 @@ pub(crate) async fn serve(
             Ok(ToConsole::Event(StudentEvent::Share(event))) => {
                 shared.heard_about_share(&key, event);
             }
+            Ok(ToConsole::Voice(packet)) => shared.heard_student(&key, &packet),
+            Ok(ToConsole::Event(StudentEvent::Voice(event))) => {
+                shared.heard_about_voice(&key, event);
+            }
             Ok(ToConsole::Event(StudentEvent::Power(state))) => {
                 shared.emit(ConsoleEvent::Power { pc: key, state });
             }
@@ -428,6 +433,7 @@ pub(crate) async fn serve(
         current
     };
     shared.left_share(&key, connection, was_current);
+    shared.left_voice(&key, connection, was_current);
     if was_current {
         shared.left_recording(&key);
         shared.stockroom.was_here(&key);
