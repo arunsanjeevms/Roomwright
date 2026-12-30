@@ -27,7 +27,7 @@
 
 Roomwright shows a teacher every student PC in the room, laid out like the room
 itself, and lets them help, talk to the class and get everyone's attention. It runs
-on your own network, without an account or a cloud service.
+on your own network and needs no account and no cloud service.
 
 > **Status: in development.** You can install the teacher console and try it with a
 > practice class. The student program isn't in the installer yet, because it still
