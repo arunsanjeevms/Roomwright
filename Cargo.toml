@@ -15,6 +15,7 @@ rw-proto = { path = "crates/rw-proto" }
 rw-link = { path = "crates/rw-link" }
 rw-media = { path = "crates/rw-media" }
 rw-win = { path = "crates/rw-win" }
+rw-cloud = { path = "crates/rw-cloud" }
 rw-store = { path = "crates/rw-store" }
 rw-record = { path = "crates/rw-record" }
 rw-report = { path = "crates/rw-report" }
@@ -53,6 +54,7 @@ tokio = { version = "1.55", features = ["rt-multi-thread", "net", "sync", "time"
 toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2.5"
 zeroize = "1.9"
 # The macro that makes COM objects refers to it by name.
 windows-core = "0.101"
