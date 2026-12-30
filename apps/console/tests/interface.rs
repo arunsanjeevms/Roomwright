@@ -29,6 +29,8 @@ mod teacher;
 mod teachers;
 #[path = "interface/terminal.rs"]
 mod terminal;
+#[path = "interface/voice.rs"]
+mod voice;
 
 use std::{
     cell::Cell,
