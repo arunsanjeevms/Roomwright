@@ -1,7 +1,7 @@
 //! How recordings are described to the teacher.
 
 use jiff::{Timestamp, tz::TimeZone};
-use rw_console::{Recorded, RecordingNow};
+use rw_console::{Recorded, RecordedAs, RecordingNow};
 use rw_proto::files::amount;
 
 use crate::ui::{RecordingRow, TapeState};
@@ -104,7 +104,11 @@ pub fn row(
     };
     let user = entry.user.as_deref().filter(|user| *user != entry.name);
     let parts = [Some(moment(began, at, zone)), Some(time), user.map(str::to_owned)];
-    let kind = entry.is_folder.then(|| "pictures".to_owned());
+    let kind = match entry.what {
+        RecordedAs::Film => None,
+        RecordedAs::Pictures => Some("pictures".to_owned()),
+        RecordedAs::Voices => Some("conversation".to_owned()),
+    };
     RecordingRow {
         name: entry.name.as_str().into(),
         note: parts.into_iter().chain([kind]).flatten().collect::<Vec<_>>().join(" · ").into(),
@@ -177,7 +181,7 @@ mod tests {
             name: "Amira Khan".into(),
             user: Some("akhan".into()),
             path: "x.mp4".into(),
-            is_folder: false,
+            what: RecordedAs::Film,
             is_sealed: false,
             began: at("2026-09-14T08:15:00Z").as_millisecond(),
             length,
