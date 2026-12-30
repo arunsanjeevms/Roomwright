@@ -1,25 +1,28 @@
-//! Puts the teacher console on a PC for one Windows account, and takes it away
-//! again. Neither needs an administrator.
+//! Puts Roomwright on a PC and takes it away again: the console for a teacher, or the
+//! program that lets a teacher see and help on a student's PC.
+
+pub mod files;
+pub mod student;
+pub mod teacher;
+pub mod window;
 
 use std::{
-    fs::{self, OpenOptions},
-    io::{self, ErrorKind},
+    io,
     path::{Path, PathBuf},
 };
 
-use rw_win::{
-    WinError, folders,
-    programs::{self, Entry},
-};
+use rw_link::EnrolmentError;
+use rw_win::WinError;
 
-/// What the list of installed apps calls the entry.
-const ID: &str = "Roomwright";
 pub const CONSOLE: &str = "roomwright-console.exe";
+pub const STUDENT: &str = "roomwright-student.exe";
+pub const AGENT: &str = "roomwright-agent.exe";
 pub const UNINSTALLER: &str = "roomwright-uninstall.exe";
-/// Everything that belongs in the folder. The uninstaller removes only these.
-pub const FILES: [&str; 3] = [CONSOLE, UNINSTALLER, "LICENSE.txt"];
+pub const LICENCE: &str = "LICENSE.txt";
+pub const ALL_FILES: [&str; 5] = [CONSOLE, STUDENT, AGENT, UNINSTALLER, LICENCE];
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const WEBSITE: &str = "https://roomwright.arunsanjeev.dev/";
+const PUBLISHER: &str = "The Roomwright project";
 /// What Windows reports when another program has a file open.
 const SHARING_VIOLATION: i32 = 32;
 
@@ -29,8 +32,19 @@ pub enum SetupError {
     InUse,
     #[error("this copy of the installer is damaged. Download it again")]
     Damaged,
+    #[error("a student's PC needs an administrator")]
+    NeedsAdministrator,
+    #[error(
+        "parts of Roomwright are missing here. Run its installer once more, then remove it again"
+    )]
+    Incomplete,
     #[error("{}: {source}", path.display())]
     File { path: PathBuf, source: io::Error },
+    #[error(transparent)]
+    Enrolment(#[from] EnrolmentError),
+    /// What the student program says, as it is.
+    #[error("{0}")]
+    Student(String),
     #[error(transparent)]
     Windows(#[from] WinError),
 }
@@ -42,7 +56,20 @@ impl SetupError {
             _ => Self::File { path: path.into(), source },
         }
     }
+
+    /// What the installer ends with, for whoever runs it from a script.
+    pub fn code(&self) -> u8 {
+        match self {
+            Self::NeedsAdministrator => NEEDS_ADMINISTRATOR,
+            _ => FAILED,
+        }
+    }
 }
+
+pub const FAILED: u8 = 1;
+/// An option that isn't known.
+pub const MISUSED: u8 = 2;
+pub const NEEDS_ADMINISTRATOR: u8 = 3;
 
 /// A program inside the installer.
 pub struct Packed {
@@ -61,141 +88,24 @@ impl Packed {
     }
 }
 
-/// Where everything goes.
-#[derive(Clone, Debug)]
-pub struct Places {
-    pub folder: PathBuf,
-    pub start_menu: PathBuf,
-    pub desktop: PathBuf,
-    /// The part of the registry that lists installed apps.
-    pub list: String,
-}
-
-impl Places {
-    pub fn usual() -> Result<Self, SetupError> {
-        Ok(Self {
-            folder: folders::programs()?.join("Roomwright"),
-            start_menu: folders::start_menu()?,
-            desktop: folders::desktop()?,
-            list: programs::INSTALLED.into(),
-        })
-    }
-
-    fn shortcuts(&self) -> [PathBuf; 3] {
-        [
-            self.start_menu.join("Roomwright.lnk"),
-            self.start_menu.join("Roomwright practice class.lnk"),
-            self.desktop.join("Roomwright.lnk"),
-        ]
-    }
-
-    /// The version that is installed already, if any.
-    pub fn installed(&self) -> Option<String> {
-        let (version, folder) = programs::registered(&self.list, ID).ok()??;
-        folder.join(CONSOLE).is_file().then_some(version)
-    }
-}
-
-/// Installs or updates. `files` are names from [`FILES`] with their contents.
-pub fn install(
-    places: &Places,
-    files: &[(&str, Vec<u8>)],
-    on_desktop: bool,
-) -> Result<(), SetupError> {
-    let folder = &places.folder;
-    fs::create_dir_all(folder).map_err(SetupError::file(folder))?;
-    // Checking all of them first means that an update happens completely or not
-    // at all.
-    for (name, _) in files {
-        check_unused(&folder.join(name))?;
-    }
-    let new = |name: &str| folder.join(format!("{name}.new"));
-    for (name, bytes) in files {
-        let path = new(name);
-        fs::write(&path, bytes).map_err(SetupError::file(&path))?;
-    }
-    for (name, _) in files {
-        let path = folder.join(name);
-        fs::rename(new(name), &path).map_err(SetupError::file(&path))?;
-    }
-
-    let console = folder.join(CONSOLE);
-    let [start, practice, desktop] = places.shortcuts();
-    let about = "See and help the student PCs in your room";
-    programs::shortcut(&start, &console, "", about)?;
-    let about = "Try the console with made-up students";
-    programs::shortcut(&practice, &console, "--practice", about)?;
-    if on_desktop {
-        programs::shortcut(&desktop, &console, "", "See and help the student PCs in your room")?;
-    }
-
-    let uninstaller = folder.join(UNINSTALLER);
-    let size: usize = files.iter().map(|(_, bytes)| bytes.len()).sum();
-    let entry = Entry {
-        name: "Roomwright teacher console".into(),
-        version: VERSION.into(),
-        publisher: "The Roomwright project".into(),
-        website: WEBSITE.into(),
-        folder: folder.clone(),
-        icon: console,
-        remove: format!("\"{}\"", uninstaller.display()),
-        remove_quietly: format!("\"{}\" --silent", uninstaller.display()),
-        size_kb: (size / 1024) as u32,
-    };
-    programs::register(&places.list, ID, &entry)?;
-    Ok(())
-}
-
-/// Removes the programs and shortcuts. The teacher's own data stays.
-pub fn uninstall(places: &Places) -> Result<(), SetupError> {
-    let folder = &places.folder;
-    check_unused(&folder.join(CONSOLE))?;
-    let files = FILES.map(|name| folder.join(name));
-    for path in files.iter().chain(&places.shortcuts()) {
-        remove(path)?;
-    }
-    programs::unregister(&places.list, ID)?;
-    // Whatever else someone put there is theirs, and then the folder stays.
-    match fs::remove_dir(folder) {
-        Err(error)
-            if !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty) =>
-        {
-            Err(SetupError::file(folder)(error))
-        }
-        _ => Ok(()),
-    }
-}
-
-fn remove(path: &Path) -> Result<(), SetupError> {
-    match fs::remove_file(path) {
-        Err(error) if error.kind() != ErrorKind::NotFound => Err(SetupError::file(path)(error)),
-        _ => Ok(()),
-    }
-}
-
-/// Windows doesn't let anyone write to a program that is running.
-fn check_unused(path: &Path) -> Result<(), SetupError> {
-    match OpenOptions::new().write(true).open(path) {
-        Err(error) if error.kind() != ErrorKind::NotFound => Err(SetupError::file(path)(error)),
-        _ => Ok(()),
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use std::process::{Command, Stdio};
+mod testing {
+    use std::{fs, path::Path};
 
+    use rw_win::programs::{self, List};
     use tempfile::TempDir;
 
-    use super::*;
+    use crate::{student, teacher};
 
-    struct Pc {
+    /// Folders and a key that stand for a whole PC.
+    pub struct Pc {
         root: TempDir,
-        places: Places,
+        pub teacher: teacher::Places,
+        pub student: student::Places,
     }
 
     impl Pc {
-        fn new() -> Self {
+        pub fn new() -> Self {
             let root = TempDir::new().unwrap();
             let folder = |name: &str| {
                 let path = root.path().join(name);
@@ -203,17 +113,19 @@ mod tests {
                 path
             };
             let name = root.path().file_name().unwrap().display();
-            let places = Places {
+            // One key, so that nothing is left of it afterwards.
+            let list = List::at(format!(r"Software\Roomwright tests {name}"));
+            let teacher = teacher::Places {
                 folder: root.path().join("Programs").join("Roomwright"),
                 start_menu: folder("Start"),
                 desktop: folder("Desktop"),
-                // One key, so that nothing is left of it afterwards.
-                list: format!(r"Software\Roomwright tests {name}"),
+                list: list.clone(),
             };
-            Self { root, places }
+            let folder = root.path().join("Program Files").join("Roomwright");
+            Self { root, teacher, student: student::Places { folder, list } }
         }
 
-        fn files(&self) -> Vec<String> {
+        pub fn files(&self) -> Vec<String> {
             let mut found = Vec::new();
             let mut folders = vec![self.root.path().to_owned()];
             while let Some(folder) = folders.pop() {
@@ -233,73 +145,19 @@ mod tests {
 
     impl Drop for Pc {
         fn drop(&mut self) {
-            let _ = programs::unregister(&self.places.list, "");
+            let _ = programs::unregister(&self.teacher.list, "");
         }
     }
 
-    fn payload(console: &[u8]) -> Vec<(&'static str, Vec<u8>)> {
-        vec![(CONSOLE, console.to_vec()), (UNINSTALLER, b"u".to_vec()), (FILES[2], b"l".to_vec())]
+    pub fn program_that_waits() -> Vec<u8> {
+        let windows = std::env::var_os("SystemRoot").unwrap();
+        fs::read(Path::new(&windows).join(r"System32\more.com")).unwrap()
     }
+}
 
-    #[test]
-    fn installing_updating_and_removing_leaves_nothing_behind() {
-        let pc = Pc::new();
-        assert_eq!(pc.places.installed(), None);
-        install(&pc.places, &payload(b"old"), false).unwrap();
-        assert_eq!(pc.places.installed().as_deref(), Some(VERSION));
-        let expected = [
-            "LICENSE.txt",
-            "Roomwright practice class.lnk",
-            "Roomwright.lnk",
-            CONSOLE,
-            UNINSTALLER,
-        ];
-        assert_eq!(pc.files(), expected);
-
-        install(&pc.places, &payload(b"new"), true).unwrap();
-        assert_eq!(fs::read(pc.places.folder.join(CONSOLE)).unwrap(), b"new");
-        assert_eq!(pc.files().len(), expected.len() + 1);
-
-        uninstall(&pc.places).unwrap();
-        assert!(pc.files().is_empty(), "{:?}", pc.files());
-        assert!(!pc.places.folder.exists());
-        assert_eq!(pc.places.installed(), None);
-        // Removing it twice is no mistake either.
-        uninstall(&pc.places).unwrap();
-    }
-
-    #[test]
-    fn files_of_other_people_stay() {
-        let pc = Pc::new();
-        install(&pc.places, &payload(b"c"), false).unwrap();
-        fs::write(pc.places.folder.join("notes.txt"), "mine").unwrap();
-        uninstall(&pc.places).unwrap();
-        assert_eq!(pc.files(), ["notes.txt"]);
-    }
-
-    #[test]
-    fn nothing_changes_while_the_console_is_open() {
-        let pc = Pc::new();
-        // Any program that waits will do.
-        let waiting =
-            Path::new(&std::env::var_os("SystemRoot").unwrap()).join(r"System32\more.com");
-        install(&pc.places, &payload(&fs::read(waiting).unwrap()), false).unwrap();
-        let mut running = Command::new(pc.places.folder.join(CONSOLE))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .spawn()
-            .unwrap();
-
-        let before = pc.files();
-        let updated = install(&pc.places, &payload(b"new"), true);
-        let removed = uninstall(&pc.places);
-        let after = pc.files();
-        running.kill().unwrap();
-        running.wait().unwrap();
-        assert!(matches!(updated, Err(SetupError::InUse)), "{updated:?}");
-        assert!(matches!(removed, Err(SetupError::InUse)), "{removed:?}");
-        assert_eq!(before, after);
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
     #[test]
     fn a_damaged_installer_is_noticed() {

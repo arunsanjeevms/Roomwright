@@ -4471,12 +4471,18 @@ name = "roomwright-setup"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "i-slint-backend-testing",
+ "jiff",
  "miniz_oxide 0.9.1",
+ "rw-link",
+ "rw-proto",
+ "rw-ui",
  "rw-win",
  "slint",
  "slint-build",
  "tempfile",
  "thiserror 2.0.24",
+ "zeroize",
 ]
 
 [[package]]
