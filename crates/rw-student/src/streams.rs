@@ -1,6 +1,7 @@
 //! Captures the screen once and turns it into what each console asked to see.
 
 use std::{
+    io,
     sync::{Arc, Condvar, Mutex, PoisonError},
     thread,
     time::{Duration, Instant},
@@ -8,7 +9,7 @@ use std::{
 
 use rw_media::{
     AdaptiveEncoder, Frame, Grab, H264Encoder, H264Settings, MediaError, SETTLE_AFTER,
-    ScreenSource, h264, jpeg, scale::Scaler,
+    ScreenSource, camera::Camera, h264, jpeg, scale::Scaler,
 };
 use rw_proto::{
     Codec, MediaPacket, MediaPayload, MonitorChoice, RecordOptions, ScreenState, StreamId,
@@ -26,6 +27,8 @@ use crate::{ConsolePort, Platform};
 const RETRY: Duration = Duration::from_secs(1);
 const SLOWEST: Duration = Duration::from_secs(60);
 const FASTEST: Duration = Duration::from_millis(33);
+/// How often the student sees a new picture of themselves.
+const PREVIEW: Duration = Duration::from_millis(100);
 /// How soon to look again when the network is behind.
 const ROOM_CHECK: Duration = Duration::from_millis(15);
 /// Bits per second for video of one screen to one console.
@@ -149,6 +152,77 @@ fn capture_loop(
                 shot.rested += began.elapsed();
                 false
             });
+        }
+    }
+}
+
+/// Opens the camera and keeps looking, on a thread of its own. It is closed again as soon
+/// as nobody wants the pictures any more. `report` hears why there aren't any, and `None`
+/// once there are.
+pub(crate) fn look_through_camera(
+    platform: Arc<dyn Platform>,
+    interval_ms: u32,
+    mut report: impl FnMut(Option<String>) + Send + 'static,
+) -> io::Result<watch::Receiver<Shot>> {
+    let (publish, shots) = watch::channel(Shot::default());
+    let every = Duration::from_millis(u64::from(interval_ms)).clamp(FASTEST, SLOWEST);
+    thread::Builder::new()
+        .name("rw-camera".into())
+        .spawn(move || camera_loop(&*platform, every, &publish, &mut report))?;
+    Ok(shots)
+}
+
+fn camera_loop(
+    platform: &dyn Platform,
+    every: Duration,
+    publish: &watch::Sender<Shot>,
+    report: &mut dyn FnMut(Option<String>),
+) {
+    let mut camera: Option<Box<dyn Camera>> = None;
+    let mut told: Option<Option<String>> = None;
+    let mut say = |now: Option<String>| {
+        if told.as_ref() != Some(&now) {
+            told = Some(now.clone());
+            report(now);
+        }
+    };
+    let (mut sent, mut shown) = (None::<Instant>, None::<Instant>);
+    // Pictures come at the camera's own pace, which is never quite the wanted one.
+    let is_due = |last: &Option<Instant>, every: Duration| {
+        last.is_none_or(|last| last.elapsed() >= every / 10 * 9)
+    };
+    while !publish.is_closed() {
+        let taken = match &mut camera {
+            Some(open) => open.picture(),
+            None => match platform.open_camera() {
+                Ok(open) => {
+                    camera = Some(open);
+                    continue;
+                }
+                Err(error) => Err(error),
+            },
+        };
+        match taken {
+            // Nobody wants to be seen after the end.
+            Ok(_) if publish.is_closed() => return,
+            Ok(picture) => {
+                say(None);
+                if is_due(&shown, PREVIEW) {
+                    shown = Some(Instant::now());
+                    platform.show_camera(&picture);
+                }
+                if is_due(&sent, every) {
+                    sent = Some(Instant::now());
+                    publish_new(publish, Content::Picture(Arc::new(picture)));
+                }
+            }
+            Err(error) => {
+                tracing::info!(%error, "there is no picture from the camera");
+                camera = None;
+                say(Some(error.to_string()));
+                publish_state(publish, ScreenState::Unavailable);
+                thread::sleep(RETRY);
+            }
         }
     }
 }
