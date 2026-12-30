@@ -4,7 +4,7 @@
 use rw_proto::{Day, Part, PartKind};
 use windows::Win32::System::SystemInformation::{GetSystemFirmwareTable, RSMB};
 
-use super::{part, tidy};
+use super::{part, says_nothing, tidy};
 
 pub(super) const WAY: &str = "board";
 const MB: u64 = 1024 * 1024;
@@ -79,11 +79,11 @@ impl Entry<'_> {
         Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
     }
 
-    /// The text that the number at this place stands for.
+    /// The text that the number at this place stands for, if it says anything.
     fn text(&self, at: usize) -> Option<String> {
         let number = usize::from(self.byte(at)?).checked_sub(1)?;
         let text = self.texts.split(|byte| *byte == 0).nth(number)?;
-        tidy(&String::from_utf8_lossy(text))
+        tidy(&String::from_utf8_lossy(text)).filter(|text| !says_nothing(text))
     }
 }
 
@@ -147,7 +147,7 @@ fn described(entry: &Entry<'_>) -> Option<Part> {
             let size = memory_size(entry)?;
             let kind = memory_type(entry.byte(0x12).unwrap_or_default());
             let speed = entry.word(0x15).filter(|speed| !matches!(speed, 0 | 0xFFFF));
-            let maker = entry.text(0x17).filter(|maker| !maker.eq_ignore_ascii_case("unknown"));
+            let maker = entry.text(0x17);
             let model = entry.text(0x1A);
             let kind = match speed {
                 Some(speed) => format!("{kind}-{speed}"),
@@ -281,6 +281,23 @@ mod tests {
         assert_eq!(parts[2].serial, None);
         assert_ne!(parts[1].id, parts[2].id);
         assert_eq!(parts[3].size, Some(32 * 1024 * MB));
+    }
+
+    #[test]
+    fn words_that_say_nothing_are_no_names() {
+        let named = |maker, model| {
+            parts(&module(8192, 0, &["Default string", maker, "None", model])).remove(0)
+        };
+        assert_eq!(
+            named("Microsoft Corporation", "None").name,
+            "Microsoft Corporation (DDR4-3200)"
+        );
+        assert_eq!(named("Unknown", "Not Specified").name, "DDR4-3200");
+        assert_eq!(named("Unknown", "KF432").place, None);
+        let pc: &[(usize, &[u8])] = &[(4, &[1]), (5, &[2]), (7, &[3])];
+        let texts = ["System manufacturer", "System Product Name", "System Serial Number"];
+        let found = parts(&entry(1, 0x1B, pc, &texts)).remove(0);
+        assert_eq!((found.name.as_str(), found.serial), ("PC", None));
     }
 
     #[test]

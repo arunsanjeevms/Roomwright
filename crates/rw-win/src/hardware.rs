@@ -57,28 +57,34 @@ pub(crate) fn tidy(text: &str) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-/// Many makers leave something in this place that says nothing about the part.
-fn real_serial(text: &str) -> Option<String> {
-    const EMPTY_WORDS: [&str; 12] = [
+/// Many makers leave words in their tables that say nothing about the part.
+fn says_nothing(text: &str) -> bool {
+    const EMPTY_WORDS: [&str; 16] = [
         "none",
         "n/a",
         "na",
         "unknown",
         "not specified",
         "not available",
+        "undefined",
         "default string",
         "to be filled by o.e.m.",
+        "system manufacturer",
+        "system product name",
+        "system version",
         "system serial number",
         "base board serial number",
         "serial number",
         "123456789",
     ];
+    EMPTY_WORDS.contains(&text.to_lowercase().as_str())
+}
+
+fn real_serial(text: &str) -> Option<String> {
     let text = tidy(text)?;
     let first = text.chars().next()?;
-    let is_empty = text.chars().all(|c| c == first)
-        || EMPTY_WORDS.contains(&text.to_lowercase().as_str())
-        || text.starts_with("SerNum");
-    (!is_empty).then_some(text)
+    let is_empty = text.chars().all(|c| c == first) || text.starts_with("SerNum");
+    (!is_empty && !says_nothing(&text)).then_some(text)
 }
 
 #[cfg(test)]
