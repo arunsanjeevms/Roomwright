@@ -931,6 +931,8 @@ impl Desk {
                 }
             }
             StudentAction::UseShared(_) => {}
+            StudentAction::TakeCall => self.take_call(),
+            StudentAction::EndCall => self.end_call(&HungUp::ByStudent),
             StudentAction::MoreTime { password, minutes } => {
                 if self.time.as_ref().is_some_and(|time| time.can_extend) {
                     self.tell_warden(ToWarden::MoreTime { password, minutes });
