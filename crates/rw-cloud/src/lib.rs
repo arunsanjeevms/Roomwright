@@ -6,16 +6,25 @@
 mod azure;
 mod dav;
 mod ftps;
+mod history;
+#[cfg(test)]
+mod history_tests;
 mod hook;
+mod postgres;
 mod pretend;
+mod pretend_history;
 mod program;
 mod s3;
+mod scram;
 mod sftp;
 mod storage;
 mod words;
 
+pub use history::{Rights, SHARED_AT_ONCE, SharedAction, SharedHistory, SharedNote, SharedPc};
 pub use hook::{Hook, new_secret};
+pub use postgres::{DatabaseError, DatabaseSettings};
 pub use pretend::{Heard, PretendServer};
+pub use pretend_history::PretendDatabase;
 pub use rw_win::web::{Web, WebError};
 pub use sftp::{ServerKey, answer_if_asked, ask_for_key};
 pub use storage::{
