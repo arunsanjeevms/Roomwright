@@ -20,7 +20,10 @@ use crate::{
     equipment_words,
     leaving::{self, Away, PcPower},
     rules_words::{DeskRules, Standing, Waiting},
-    ui::{DeskState, DeskView, Direction, FactView, NeedKind, NeedView, SelectionView, TapeState},
+    ui::{
+        DeskState, DeskView, Direction, FactView, NeedKind, NeedView, SelectionView, TapeState,
+        VoiceState,
+    },
 };
 
 /// Someone who hasn't touched their PC for this long is worth a mention.
@@ -111,6 +114,7 @@ struct Desk {
     /// How far files are on their way to or from it, if any are.
     moving: Option<f32>,
     tape: TapeState,
+    voice: VoiceState,
     /// What has gone missing from it.
     gone: Gone,
 }
@@ -223,6 +227,7 @@ impl Room {
                     rules: DeskRules::default(),
                     moving: None,
                     tape: TapeState::None,
+                    voice: VoiceState::None,
                     gone: Gone::default(),
                 },
             };
@@ -262,6 +267,13 @@ impl Room {
     pub fn set_tapes(&mut self, tapes: HashMap<PublicKey, TapeState>) {
         for desk in &mut self.desks {
             desk.tape = tapes.get(&desk.pc.key).copied().unwrap_or(TapeState::None);
+        }
+    }
+
+    /// Who is being called, and who can't hear the teacher.
+    pub fn set_voices(&mut self, voices: HashMap<PublicKey, VoiceState>) {
+        for desk in &mut self.desks {
+            desk.voice = voices.get(&desk.pc.key).copied().unwrap_or(VoiceState::None);
         }
     }
 
@@ -314,6 +326,8 @@ impl Room {
             | ConsoleEvent::Failed { .. }
             | ConsoleEvent::ShareChanged
             | ConsoleEvent::TransferChanged
+            | ConsoleEvent::VoiceChanged
+            | ConsoleEvent::CallEnded { .. }
             | ConsoleEvent::RecordingChanged
             | ConsoleEvent::UsageChanged
             | ConsoleEvent::SharedInput { .. }
@@ -848,6 +862,7 @@ impl Room {
                     moving: desk.moving.unwrap_or(-1.0),
                     ruled: desk.standing(now).is_some_and(|rules| rules.applies()),
                     tape: desk.tape,
+                    voice: desk.voice,
                     gone: desk.gone.badge.as_str().into(),
                     gone_short: desk.gone.small_badge.as_str().into(),
                 }
