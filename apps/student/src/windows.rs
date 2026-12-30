@@ -21,8 +21,8 @@ use slint::{
 use crate::{
     shared::{SharedView, View},
     ui::{
-        BannerWindow, CallWindow, EyesUpWindow, LatelyRow, LetterWindow, MoreTimeWindow, NoteRow,
-        NotesWindow, PanelWindow, ShareWindow,
+        BannerWindow, CallWindow, CameraWindow, EyesUpWindow, LatelyRow, LetterWindow,
+        MoreTimeWindow, NoteRow, NotesWindow, PanelWindow, ShareWindow,
     },
     words,
 };
@@ -105,6 +105,10 @@ pub trait Surroundings {
     fn banner(&self, window: &BannerWindow);
     /// A call belongs right below the banner.
     fn call(&self, window: &CallWindow);
+    /// A teacher's wish to see the student belongs there too, so many logical pixels
+    /// further down. The picture of a camera that is on belongs in the lower left corner,
+    /// and in no picture of the screen.
+    fn camera(&self, window: &CameraWindow, below: f32);
     /// The notes belong in its lower right corner, above the taskbar.
     fn notes(&self, window: &NotesWindow);
     /// Makes a window cover one monitor.
@@ -137,6 +141,7 @@ impl Surroundings for OnlyDrawn {
     }
     fn banner(&self, _window: &BannerWindow) {}
     fn call(&self, _window: &CallWindow) {}
+    fn camera(&self, _window: &CameraWindow, _below: f32) {}
     fn notes(&self, _window: &NotesWindow) {}
     fn cover(&self, _window: &EyesUpWindow, _monitor: usize) {}
     fn place_shared(&self, _window: &ShareWindow) {}
@@ -434,6 +439,9 @@ impl StudentWindows {
         }
         if self.call.window().is_visible() {
             self.around.call(&self.call);
+        }
+        if self.camera.window().is_visible() {
+            self.place_camera();
         }
         if self.notes.window().is_visible() {
             self.around.notes(&self.notes);
