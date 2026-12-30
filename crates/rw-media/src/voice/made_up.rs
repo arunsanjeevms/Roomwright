@@ -53,20 +53,39 @@ impl Microphone for Tone {
     }
 }
 
+/// A microphone that hears whatever somebody makes up, moment by moment.
+pub struct Singer<F> {
+    sing: F,
+    pace: Pace,
+}
+
+impl<F: FnMut() -> Moment> Singer<F> {
+    pub fn new(sing: F) -> Self {
+        Self { sing, pace: Pace::default() }
+    }
+}
+
+impl<F: FnMut() -> Moment> Microphone for Singer<F> {
+    fn listen(&mut self) -> Result<Moment, SoundError> {
+        self.pace.wait();
+        Ok((self.sing)())
+    }
+}
+
 /// Loudspeakers that hand what they play to somebody else.
-pub struct Listener<F> {
-    volume: u8,
+pub struct Listener<V, F> {
+    volume: V,
     hear: F,
     pace: Pace,
 }
 
-impl<F: FnMut(&Moment)> Listener<F> {
-    pub fn new(volume: u8, hear: F) -> Self {
+impl<V: FnMut() -> u8, F: FnMut(&Moment)> Listener<V, F> {
+    pub fn new(volume: V, hear: F) -> Self {
         Self { volume, hear, pace: Pace::default() }
     }
 }
 
-impl<F: FnMut(&Moment)> Speaker for Listener<F> {
+impl<V: FnMut() -> u8, F: FnMut(&Moment)> Speaker for Listener<V, F> {
     fn play(&mut self, moment: &Moment) -> Result<(), SoundError> {
         self.pace.wait();
         (self.hear)(moment);
@@ -74,7 +93,7 @@ impl<F: FnMut(&Moment)> Speaker for Listener<F> {
     }
 
     fn volume(&mut self) -> Result<u8, SoundError> {
-        Ok(self.volume)
+        Ok((self.volume)())
     }
 }
 
