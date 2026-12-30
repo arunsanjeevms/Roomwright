@@ -7,6 +7,7 @@ import { Words, Fine, Heading, Glyph, Rule, ActionRow, IconButton, ProgressBar }
 import { AudienceView, NeedKind, NeedView, SelectionView, States } from "types.slint";
 import { SentView } from "talk.slint";
 import { ShareView } from "share.slint";
+import { VoiceView } from "voice.slint";
 import { TransferEntry, TransferView } from "files.slint";
 
 component NeedRow {
@@ -133,6 +134,7 @@ export component SidePanel inherits Rectangle {
     in property <SelectionView> selection;
     in property <AudienceView> audience;
     in property <ShareView> share;
+    in property <VoiceView> voice;
     in property <[NeedView]> needs;
     in property <[SentView]> sent;
     in property <[TransferView]> transfers;
@@ -147,6 +149,8 @@ export component SidePanel inherits Rectangle {
     callback write;
     callback ask;
     callback show-or-stop;
+    callback speak-or-stop;
+    callback talk-or-stop;
     callback open-things;
     callback programs;
     callback hand-out;
@@ -289,6 +293,28 @@ export component SidePanel inherits Rectangle {
                             label: @tr("Ask a question…");
                             enabled: root.reachable;
                             clicked => { root.ask(); }
+                        }
+                    }
+
+                    Pair {
+                        Half {
+                            icon: Icons.megaphone;
+                            tint: self.active ? Theme.orange : Theme.blue;
+                            text: self.active ? @tr("Speaking") : @tr("Speak");
+                            label: self.active ? @tr("Stop speaking to them") : @tr("Speak to them");
+                            active: root.voice.on && !root.voice.call;
+                            enabled: self.active || (root.reachable && !root.voice.call);
+                            clicked => { root.speak-or-stop(); }
+                        }
+
+                        Half {
+                            icon: Icons.talk;
+                            tint: self.active ? Theme.orange : Theme.blue;
+                            text: self.active ? @tr("Hang up") : @tr("Talk");
+                            label: self.active ? @tr("End the call") : @tr("Talk with this student");
+                            active: root.voice.call;
+                            enabled: self.active || (root.selection.count == 1 && root.selection.online > 0);
+                            clicked => { root.talk-or-stop(); }
                         }
                     }
 
