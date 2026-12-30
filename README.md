@@ -109,8 +109,9 @@ SHA-256 checksum, so you can compare it, or you can [build it yourself](#build-i
 [FEATURE_PARITY.md](FEATURE_PARITY.md) lists every planned feature and its state.
 [EVENTS.md](EVENTS.md) is for whoever connects another system, and
 [DATABASE.md](DATABASE.md) for whoever runs the database that several consoles share.
-[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) has the milestones and the reasons
-behind the larger decisions.
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how it is put together and what it defends
+against, [UI_SPECIFICATION.md](UI_SPECIFICATION.md) how it looks and behaves, and
+[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) has the milestones.
 
 ## Build it
 
