@@ -97,10 +97,10 @@ SHA-256 checksum, so you can compare it, or you can [build it yourself](#build-i
 | Remote control, keyboard lock, eyes up, clipboard, key sequences | Working with made-up students. Needs testing with a real keyboard, on a second PC |
 | Messages, questions with collected answers, hand-up button | Working |
 | Student service, tray icon, banner and panel | Built. Needs testing on a second PC |
-| Screen sharing, speaking to the class, calls, cameras that students switch on, files, programs, sound, power, command line, recording, reports, name lists, missing hardware, what each PC is and has, a password and profile for each teacher | Working with made-up students, in the source here. They come with the next version |
+| Screen sharing, speaking to the class, calls, cameras that students switch on, files, programs, sound, power, command line, recording, sending recordings to the school's own storage, events for other systems, reports, name lists, missing hardware, what each PC is and has, a password and profile for each teacher | Working with made-up students, in the source here. They come with the next version |
 | Rules for programs, websites, the internet, USB drives, printing and time | The same. What they change in Windows needs testing on a second PC |
 | Installer for the teacher console, with a practice class | Working. The student program joins it after its tests on a second PC |
-| Recordings in cloud storage, a shared history in a database, events for other systems | Planned |
+| A shared history in a database, several students on one Remote Desktop server | Planned |
 
 [FEATURE_PARITY.md](FEATURE_PARITY.md) lists every planned feature and its state.
 [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) has the milestones and the reasons
