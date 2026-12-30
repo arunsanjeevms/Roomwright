@@ -119,6 +119,13 @@ fn explain(code: &str, words: &str) -> String {
 }
 
 impl DatabaseError {
+    /// Whether only something in what was sent is the problem, and the rest may arrive.
+    pub fn is_about_the_data(&self) -> bool {
+        // "Data exception", "integrity constraint violation" and "program limit exceeded".
+        let is_odd = |code: &str| ["22", "23", "54"].iter().any(|class| code.starts_with(class));
+        matches!(self, Self::Refused { code, .. } if is_odd(code))
+    }
+
     pub(crate) fn is(&self, wanted: &str) -> bool {
         matches!(self, Self::Refused { code, .. } if code == wanted)
     }
