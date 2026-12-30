@@ -29,7 +29,7 @@ use roomwright_console::{
 use rw_console::{Console, ConsoleConfig, Sound, WindowPlace};
 use rw_link::Identity;
 use rw_media::h264;
-use rw_student::DEFAULT_PORT;
+use rw_student::{DEFAULT_PORT, PracticeFolder};
 use rw_win::{
     clipboard, closing,
     dialogs::{self, FileDialog, Pick},
@@ -41,7 +41,6 @@ use slint::{
     CloseRequestResponse, ComponentHandle, PhysicalPosition, PhysicalSize,
     winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent},
 };
-use tempfile::TempDir;
 use tokio::runtime::Runtime;
 use zeroize::Zeroizing;
 
@@ -59,7 +58,7 @@ struct Running {
     class: Option<PracticeClass>,
     runtime: Runtime,
     /// The practice class's own folder goes away with it.
-    _folder: Option<TempDir>,
+    _folder: Option<PracticeFolder>,
     /// Lets the next console open this folder.
     _hold: Option<Hold>,
 }
@@ -198,7 +197,8 @@ fn ask_who(
 /// The made-up class gets a console with a folder of its own. The real one's settings
 /// and key stay out of it.
 fn open_practice() -> anyhow::Result<Running> {
-    let folder = TempDir::with_prefix("Roomwright practice ").context("making a folder")?;
+    let folder = PracticeFolder::new();
+    std::fs::create_dir_all(folder.path()).context("making a folder")?;
     start_log(folder.path());
     let config = ConsoleConfig::new(folder.path().to_owned());
     let running = open(config, Identity::generate()?, None)?;
