@@ -13,6 +13,7 @@ mod programs;
 mod screens;
 mod share;
 mod texts;
+mod voice;
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
@@ -264,21 +265,30 @@ async fn connect(console: &ConsoleHandle, address: SocketAddr) -> Result<(), Add
 mod tests {
     use std::{
         collections::{HashMap, HashSet},
+        sync::atomic::{AtomicU8, Ordering},
         time::Instant,
     };
 
     use rw_console::{
-        CollectedNote, Console, ConsoleConfig, ConsoleEvent, Delivery, RulesOrder, Seat, ShareLook,
-        ShareSource,
+        CallEnd, CallStage, CollectedNote, Console, ConsoleConfig, ConsoleEvent, Delivery, Hears,
+        RulesOrder, Seat, ShareLook, ShareSource, Sound,
     };
-    use rw_media::{Frame, TestPattern, compare::difference};
+    use rw_media::{
+        Frame, TestPattern,
+        compare::difference,
+        voice::{Listener, Tone, level},
+    };
     use rw_proto::{
         Blocked, Command, Letter, LetterKind, MessageId, MonitorChoice, Power, PublicKey, Reply,
         RunCommand, Used,
     };
     use tokio::{sync::mpsc::UnboundedReceiver, time::timeout};
 
-    use super::{screens::lock, share::LARGEST, *};
+    use super::{
+        screens::{SILENT, lock},
+        share::LARGEST,
+        *,
+    };
 
     /// Everyone here draws, reads and writes at the same time, and so do other tests.
     const PATIENCE: Duration = Duration::from_secs(60);
@@ -291,8 +301,12 @@ mod tests {
     }
 
     async fn lesson(haste: u32) -> Lesson {
+        lesson_with(haste, Sound::none()).await
+    }
+
+    async fn lesson_with(haste: u32, sound: Sound) -> Lesson {
         let folder = TempDir::new().unwrap();
-        let config = ConsoleConfig::new(folder.path().into());
+        let config = ConsoleConfig { sound, ..ConsoleConfig::new(folder.path().into()) };
         let identity = Identity::generate().unwrap();
         let (console, events) =
             Console::start(config, identity, Arc::new(|_, _, _| ())).await.unwrap();
@@ -424,6 +438,73 @@ mod tests {
         // The class can end while some are off.
         ask(one, PowerAction::Sleep, 0).await;
         until(one, false, "while it sleeps").await;
+        lesson.class.stop().await;
+        drop(handle);
+        lesson.console.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_class_hears_the_teacher_and_talks_back() {
+        let loudest = Arc::new(AtomicU8::new(0));
+        let note = Arc::clone(&loudest);
+        let sound = Sound {
+            microphone: Arc::new(|| Ok(Box::new(Tone::new(200)))),
+            speaker: Arc::new(move || {
+                let note = Arc::clone(&note);
+                let hear = move |moment: &_| {
+                    note.fetch_max(level(moment), Ordering::Relaxed);
+                };
+                Ok(Box::new(Listener::new(|| 50, hear)))
+            }),
+        };
+        let mut lesson = lesson_with(20, sound).await;
+        let handle = lesson.console.handle();
+        let settings = handle.settings();
+        let key = |seat: usize| {
+            settings.pcs.iter().find(|pc| pc.label() == CLASS[seat].0).map(|pc| pc.key).unwrap()
+        };
+        let until = async |what: &str, check: &dyn Fn() -> bool| {
+            let end = Instant::now() + PATIENCE;
+            while !check() {
+                assert!(Instant::now() < end, "it never happened that {what}");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+
+        // One of them goes home soon.
+        let class: Vec<_> = (0..CLASS.len()).filter(|seat| *seat != UNPLUGGED).map(key).collect();
+        handle.speak_to(&class).unwrap();
+        until("everyone tells how loud it is", &|| {
+            let listeners = handle.voice().map(|voice| voice.listeners).unwrap_or_default();
+            listeners.iter().all(|(pc, hears)| match hears {
+                Hears::At(volume) => (*volume == 0) == (*pc == key(SILENT)),
+                _ => false,
+            })
+        })
+        .await;
+
+        // Whoever plays doesn't want to talk.
+        let (player, reader) = (key(7), key(2));
+        handle.call(&player);
+        let why = async {
+            loop {
+                let event = lesson.events.recv().await.expect("the console goes on");
+                if let ConsoleEvent::CallEnded { pc, why } = event {
+                    break (pc, why);
+                }
+            }
+        };
+        assert_eq!(timeout(PATIENCE, why).await.unwrap(), (player, CallEnd::Declined));
+
+        assert_eq!(loudest.load(Ordering::Relaxed), 0, "nobody has been heard so far");
+        handle.call(&reader);
+        until("somebody talks", &|| {
+            let call = handle.voice().and_then(|voice| voice.call);
+            call.is_some_and(|call| matches!(call.stage, CallStage::Talking { .. }))
+        })
+        .await;
+        until("they are heard", &|| loudest.load(Ordering::Relaxed) > 30).await;
+        handle.stop_speaking();
         lesson.class.stop().await;
         drop(handle);
         lesson.console.stop().await;
