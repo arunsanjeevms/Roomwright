@@ -19,8 +19,7 @@ use windows::{
     core::{GUID, Interface, Result},
 };
 
-use super::runtime::Runtime;
-use crate::MediaError;
+use crate::{MediaError, foundation::Runtime};
 
 pub struct Transform {
     runtime: &'static Runtime,

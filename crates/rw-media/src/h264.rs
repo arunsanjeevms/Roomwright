@@ -7,7 +7,6 @@
 mod decoder;
 mod encoder;
 mod nv12;
-mod runtime;
 mod transform;
 
 pub use decoder::H264Decoder;
