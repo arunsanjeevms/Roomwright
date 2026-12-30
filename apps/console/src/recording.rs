@@ -13,7 +13,8 @@ use std::{
 
 use jiff::Timestamp;
 use rw_console::{
-    RecordWhom, Recorded, RecordedAs, RecordingNow, RecordingSettings, save_as_mp4, save_as_wav,
+    RecordWhom, Recorded, RecordedAs, RecordingNow, RecordingSettings, SendState, save_as_mp4,
+    save_as_wav,
 };
 use rw_proto::PublicKey;
 use rw_record::{FilmError, RecordingKey};
@@ -29,6 +30,7 @@ use crate::{
     recording_form::{self, Draft, Problem},
     recording_words::{self, began},
     room::Room,
+    storage_form,
     times::{TypedTime, in_rows},
     ui::{PlayerWindow, RecordingRow, SheetKind, TapeState, TimeRow},
 };
@@ -49,6 +51,8 @@ pub(crate) struct RecordWork {
     /// The numbers of those in the list, in its order.
     shown: RefCell<Vec<u64>>,
     chosen: RefCell<HashSet<u64>>,
+    /// One of them is on its way to the storage.
+    is_going: Cell<bool>,
     rows: Rc<VecModel<RecordingRow>>,
 
     /// Whose screens can be chosen in the settings, in the order of the dialog.
@@ -245,6 +249,7 @@ impl App {
 
     /// Shows the recordings that match what is looked for.
     fn list_recordings(&self) {
+        let sending = self.console.sending();
         let (work, zone, at) = (&self.recording, &self.around.zone, Timestamp::now());
         let (all, now, search) = (work.all.borrow(), work.now.borrow(), work.search.borrow());
         let shown: Vec<&Recorded> =
@@ -256,7 +261,8 @@ impl App {
             .iter()
             .map(|it| {
                 let now = now.get(&PublicKey(it.entry.pc));
-                recording_words::row(it, now, chosen.contains(&it.id), at, zone)
+                let state = sending.states.get(&it.id);
+                recording_words::row(it, now, state, chosen.contains(&it.id), at, zone)
             })
             .collect();
         crate::app::show(&work.rows, rows);
@@ -265,12 +271,33 @@ impl App {
         self.window.set_recordings_chosen(chosen.len() as i32);
         self.window.set_recordings_running(chosen.iter().any(is_running));
         work.shown.replace(shown.iter().map(|it| it.id).collect());
+
+        let is_going = sending.states.values().any(|it| matches!(it, SendState::Going { .. }));
+        work.is_going.set(is_going);
+        self.window.set_has_storage(sending.is_on);
+        let place = self.console.settings().sending.storage.place();
+        let is_missing = |id: &u64| match sending.states.get(id) {
+            Some(SendState::Sent { place: there, .. }) => *there != place,
+            state => state.is_none(),
+        };
+        self.window.set_recordings_here(chosen.iter().any(is_missing));
+        let (text, warns) = storage_form::sentence(&sending, &place, at, zone);
+        self.window.set_storage_now(text.into());
+        self.window.set_storage_warns(warns);
     }
 
-    /// Once a second: those that are being written grow.
+    /// Some are on their way to the storage, or have arrived.
+    pub(crate) fn recordings_moved(&self) {
+        if self.window.get_sheet() == SheetKind::Recordings {
+            self.list_recordings();
+        }
+    }
+
+    /// Once a second: those that are being written grow, and others are sent.
     pub(crate) fn recordings_tick(&self) {
         let is_open = self.window.get_sheet() == SheetKind::Recordings;
-        if is_open && !self.recording.now.borrow().is_empty() {
+        let is_moving = self.recording.is_going.get() || !self.recording.now.borrow().is_empty();
+        if is_open && is_moving {
             self.recording.now.replace(self.console.recording_now());
             self.list_recordings();
         }
@@ -282,7 +309,7 @@ impl App {
     }
 
     /// Those that are chosen, in the order of the list.
-    fn chosen_recordings(&self) -> Vec<Recorded> {
+    pub(crate) fn chosen_recordings(&self) -> Vec<Recorded> {
         let chosen = self.recording.chosen.borrow();
         let all = self.recording.all.borrow();
         all.iter().filter(|recorded| chosen.contains(&recorded.id)).cloned().collect()
