@@ -17,6 +17,7 @@ import {
 } from "talk.slint";
 import { ShareBar, ShareLookView, ShareSheet, ShareView } from "share.slint";
 import { VoiceBar, VoiceView } from "voice.slint";
+import { CameraBar, CamerasView } from "camera.slint";
 import {
     LeavingBar, LeavingView, OpenSheet, PowerSheet, ProgramRow, ProgramsSheet, SoundSheet
 } from "run.slint";
@@ -45,6 +46,11 @@ export component MainWindow inherits Window {
     // How loud both sides are, from 0 to 1.
     in property <float> voice-own;
     in property <float> voice-theirs;
+    in property <CamerasView> cameras;
+    // A PC lets this console ask for its camera.
+    in property <bool> has-cameras;
+    // Students are large on the desks, with their screen in the corner.
+    in-out property <bool> faces-first;
     in property <LeavingView> leaving;
     // PCs that can be woken: those that are chosen, or all while nobody is.
     in property <int> asleep;
@@ -256,6 +262,9 @@ export component MainWindow inherits Window {
     callback stop-speaking;
     callback toggle-mute;
     callback toggle-voice-record;
+    // Asks whoever is chosen, or the whole class, or doesn't want to see them any more.
+    callback toggle-cameras;
+    callback stop-cameras;
     // Shows it to whoever is chosen as well.
     callback share-here;
     // Lets the student who is chosen use the teacher's screen, or nobody.
@@ -464,6 +473,7 @@ export component MainWindow inherits Window {
             MenuItem { title: root.voice.on && !root.voice.call ? @tr("Stop speaking") : @tr("Speak to them"); enabled: root.free && !root.voice.call && (root.voice.on || root.anyone); shortcut: @keys(Control + J); activated => { root.speak-or-stop(); } }
             MenuItem { title: root.voice.call ? @tr("Hang up") : @tr("Talk with this student"); enabled: root.free && (root.voice.call || (root.one-chosen && root.reachable)); shortcut: @keys(Control + Shift + J); activated => { root.talk-or-stop(); } }
             MenuItem { title: @tr("Mute my microphone"); checkable: true; checked: root.voice.muted; enabled: root.voice.on && (root.voice.talking || !root.voice.call); shortcut: @keys(F8); activated => { root.toggle-mute(); } }
+            if root.has-cameras: MenuItem { title: root.audience.seen ? @tr("Stop the cameras") : @tr("Ask for their cameras"); enabled: root.free && (root.audience.seen || root.audience.can-be-seen); shortcut: @keys(Control + Shift + D); activated => { root.toggle-cameras(); } }
             MenuSeparator { }
             MenuItem { title: root.share.on ? @tr("Stop showing the screen") : @tr("Show my screen…"); enabled: root.free && (root.share.on || root.anyone); shortcut: @keys(Control + D); activated => { root.show-or-stop(); } }
             MenuSeparator { }
@@ -712,6 +722,7 @@ export component MainWindow inherits Window {
                         MenuItem { title: @tr("Send a message…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.write); } }
                         MenuItem { title: @tr("Ask a question…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.ask); } }
                         MenuItem { title: root.voice.call ? @tr("Hang up") : @tr("Talk with this student"); enabled: root.voice.call || (root.selection.online > 0 && root.selection.count == 1); activated => { root.talk-or-stop(); } }
+                        if root.has-cameras: MenuItem { title: root.audience.seen ? @tr("Stop the cameras") : @tr("Ask for their cameras"); enabled: root.audience.seen || root.audience.can-be-seen; activated => { root.toggle-cameras(); } }
                         MenuSeparator { }
                         Menu {
                             title: @tr("Programs and files");
