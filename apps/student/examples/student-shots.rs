@@ -195,8 +195,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         windows.panel().invoke_more_time();
         windows.more_time().set_password("chalk dust".into());
         let more_time = |name: &str| -> Result<(), Box<dyn Error>> {
-            let height = windows.more_time().get_wanted_height();
-            stage.show(windows.more_time(), 420.0, height, scale)?.save(&file(name))
+            let window = windows.more_time();
+            // The reason for a refusal only takes up room once it has been drawn.
+            stage.show(window, 420.0, window.get_wanted_height(), scale)?;
+            stage.show(window, 420.0, window.get_wanted_height(), scale)?.save(&file(name))
         };
         more_time("more-time")?;
         windows.more_time().invoke_give();
