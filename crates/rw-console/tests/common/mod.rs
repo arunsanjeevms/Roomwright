@@ -3,7 +3,9 @@
 
 use std::{cell::Cell, net::SocketAddr, sync::Arc, time::Duration};
 
-use rw_console::{Console, ConsoleConfig, ConsoleEvent, ConsoleHandle, ConsoleSettings, LinkState};
+use rw_console::{
+    Console, ConsoleConfig, ConsoleEvent, ConsoleHandle, ConsoleSettings, LinkState, Sound,
+};
 use rw_link::{EnrolmentFile, Identity};
 use rw_proto::{Capabilities, MediaPacket, Part, PublicKey, Role, StreamId};
 use rw_store::SettingsFile;
@@ -37,6 +39,10 @@ impl Teacher {
     }
 
     pub async fn start_as(name: &str, listen: Option<SocketAddr>) -> Self {
+        Self::start_with(name, listen, Sound::none()).await
+    }
+
+    pub async fn start_with(name: &str, listen: Option<SocketAddr>, sound: Sound) -> Self {
         let folder = TempDir::new().unwrap();
         SettingsFile::new(folder.path().join("console.toml"))
             .save(&ConsoleSettings {
@@ -45,12 +51,21 @@ impl Teacher {
                 ..ConsoleSettings::default()
             })
             .unwrap();
-        Self::resume(folder, Identity::generate().unwrap(), listen).await
+        Self::open(folder, Identity::generate().unwrap(), listen, sound).await
     }
 
     pub async fn resume(folder: TempDir, identity: Identity, listen: Option<SocketAddr>) -> Self {
+        Self::open(folder, identity, listen, Sound::none()).await
+    }
+
+    async fn open(
+        folder: TempDir,
+        identity: Identity,
+        listen: Option<SocketAddr>,
+        sound: Sound,
+    ) -> Self {
         let (send, pictures) = mpsc::unbounded_channel();
-        let config = ConsoleConfig { listen, ..ConsoleConfig::new(folder.path().into()) };
+        let config = ConsoleConfig { listen, sound, ..ConsoleConfig::new(folder.path().into()) };
         let media = Arc::new(move |pc, _, packet| drop(send.send((pc, packet))));
         let (console, events) = Console::start(config, identity, media).await.unwrap();
         let handle = console.handle();
