@@ -5,10 +5,12 @@
 //! frame on the other side.
 
 mod adaptive;
+pub mod camera;
 pub mod compare;
 pub mod delta;
 mod desktop;
 mod error;
+mod foundation;
 mod frame;
 pub mod h264;
 pub mod jpeg;
