@@ -129,7 +129,7 @@ cargo build
 The `env` script builds a small stand-in for `dlltool`, which Rust's GNU target
 needs, and puts it on the path of that one shell.
 
-`cargo xtask dist` makes the installer, `dist/RoomwrightSetup.exe`.
+`cargo xtask dist` makes the installer, `dist/RoomwrightSetup.exe`, with the guide in it.
 
 ### Try it on one PC
 
@@ -166,7 +166,17 @@ mouse, replace what is on the clipboard, and put a file into the Recycle Bin. Th
 belong on a PC you can spare.
 
 After `cargo xtask dist`, `tools/check-setup.ps1` installs, updates, closes and
-removes Roomwright with the finished installer, and checks that nothing is left.
+removes the console with the finished installer, and checks that nothing is left.
+`tools/check-student.ps1` does the same for a student PC. It changes Windows, so it
+refuses to run unless you say that the PC is for tests.
+[STUDENT_PC_CHECKS.md](STUDENT_PC_CHECKS.md) lists what a person has to look at there.
+
+The guide is checked as well. This fails if it leaves out a feature or a menu item, or
+names something that the program doesn't show:
+
+```bash
+cargo run --manifest-path tools/guide/Cargo.toml -- check
+```
 
 [TEST_REPORT.md](TEST_REPORT.md) has the latest results, and what isn't tested yet.
 
