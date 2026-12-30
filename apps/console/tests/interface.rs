@@ -9,6 +9,8 @@ mod colleague;
 mod equipment;
 #[path = "interface/files.rs"]
 mod files;
+#[path = "interface/history.rs"]
+mod history;
 #[path = "interface/names.rs"]
 mod names;
 #[path = "interface/own_screen.rs"]
@@ -843,6 +845,90 @@ fn the_action_log_says_what_was_done() {
     assert_eq!(rows[0].action, "Saved a picture of the screen");
     assert_eq!((rows[0].pc.as_str(), rows[0].outcome.as_str()), ("LAB-01", "Done"));
     assert_eq!(rows[1].action, "Showed the screen on the board");
+    drop(students);
+    teacher.close();
+}
+
+#[test]
+fn escape_closes_every_dialog_right_away() {
+    let teacher = Teacher::new();
+    let mut kind = next_kind(SheetKind::None);
+    while kind != SheetKind::None {
+        teacher.app.window().invoke_open(kind);
+        teacher.breathe();
+        assert_eq!(teacher.sheet(), kind);
+        teacher.main().key(Key::Escape);
+        // Some lead back to the dialog that they usually come from.
+        assert_ne!(teacher.sheet(), kind);
+        teacher.app.window().set_sheet(SheetKind::None);
+        kind = next_kind(kind);
+    }
+    teacher.close();
+}
+
+/// Leads through every dialog there is, so that a new one can't be left out.
+fn next_kind(kind: SheetKind) -> SheetKind {
+    match kind {
+        SheetKind::None => SheetKind::AddPcs,
+        SheetKind::AddPcs => SheetKind::Rename,
+        SheetKind::Rename => SheetKind::Regroup,
+        SheetKind::Regroup => SheetKind::Remove,
+        SheetKind::Remove => SheetKind::Settings,
+        SheetKind::Settings => SheetKind::ActionLog,
+        SheetKind::ActionLog => SheetKind::About,
+        SheetKind::About => SheetKind::Message,
+        SheetKind::Message => SheetKind::EyesUp,
+        SheetKind::EyesUp => SheetKind::Write,
+        SheetKind::Write => SheetKind::Ask,
+        SheetKind::Ask => SheetKind::Sent,
+        SheetKind::Sent => SheetKind::Keys,
+        SheetKind::Keys => SheetKind::Share,
+        SheetKind::Share => SheetKind::ShareTheirs,
+        SheetKind::ShareTheirs => SheetKind::Open,
+        SheetKind::Open => SheetKind::Programs,
+        SheetKind::Programs => SheetKind::Sound,
+        SheetKind::Sound => SheetKind::Power,
+        SheetKind::Power => SheetKind::HandOut,
+        SheetKind::HandOut => SheetKind::Collect,
+        SheetKind::Collect => SheetKind::Transfer,
+        SheetKind::Transfer => SheetKind::StillGoing,
+        SheetKind::StillGoing => SheetKind::Rules,
+        SheetKind::Rules => SheetKind::EditRules,
+        SheetKind::EditRules => SheetKind::MoreTime,
+        SheetKind::MoreTime => SheetKind::Recordings,
+        SheetKind::Recordings => SheetKind::RecordSettings,
+        SheetKind::RecordSettings => SheetKind::Storage,
+        SheetKind::Storage => SheetKind::Events,
+        SheetKind::Events => SheetKind::History,
+        SheetKind::History => SheetKind::Names,
+        SheetKind::Names => SheetKind::Equipment,
+        SheetKind::Equipment => SheetKind::Teachers,
+        SheetKind::Teachers => SheetKind::System,
+        SheetKind::System => SheetKind::None,
+    }
+}
+
+#[test]
+fn no_dialog_changes_the_size_of_the_room() {
+    let (teacher, students) = Teacher::with_class(1);
+    teacher.click("LAB-01");
+    let window = teacher.app.window();
+    let edge = || {
+        teacher.main().picture().unwrap();
+        let find = |label| ElementHandle::find_by_accessible_label(window, label).next();
+        find("Fit everyone in the window")
+            .expect("the lower edge of the room")
+            .absolute_position()
+            .y
+    };
+    let before = edge();
+    let mut kind = next_kind(SheetKind::None);
+    while kind != SheetKind::None {
+        window.invoke_open(kind);
+        assert_eq!(edge(), before, "with {kind:?} open");
+        window.set_sheet(SheetKind::None);
+        kind = next_kind(kind);
+    }
     drop(students);
     teacher.close();
 }
