@@ -23,8 +23,11 @@ use roomwright_console::{
     teachers::SignedIn,
     ui::{DeskState, DeskView, LookWindow, MainWindow, SheetKind},
 };
-use rw_console::{Console, ConsoleConfig, ConsoleHandle, ConsoleSettings, KnownPc, MediaHandler};
+use rw_console::{
+    Console, ConsoleConfig, ConsoleHandle, ConsoleSettings, KnownPc, MediaHandler, Sound,
+};
 use rw_link::{EnrolmentFile, Identity};
+use rw_media::voice::{Listener, Tone, pitch};
 use rw_proto::{
     Capabilities, Command, InputEvent, MediaPacket, MediaPayload, Part, PublicKey, Role,
     TalkCommand,
@@ -117,6 +120,8 @@ pub struct Teacher {
     pub kept_keys: Rc<Cell<u32>>,
     /// How often the alarm has sounded.
     pub alarms: Rc<Cell<u32>>,
+    /// How high the voice is that comes out of the teacher's loudspeakers.
+    pub heard: Arc<Mutex<Option<u32>>>,
     /// How many bytes are free where recordings go.
     pub free_space: Arc<AtomicU64>,
 }
@@ -153,8 +158,10 @@ impl Teacher {
         let pictures = Pictures::start(mailbox.signals()).unwrap();
         let free_space = Arc::new(AtomicU64::new(u64::MAX));
         let free = Arc::clone(&free_space);
+        let heard = Arc::<Mutex<Option<u32>>>::default();
         let config = ConsoleConfig {
             zone: TimeZone::UTC,
+            sound: made_up_sound(&heard),
             room: Arc::new(move |_| Some(free.load(Ordering::Relaxed))),
             ..ConsoleConfig::new(folder.path().into())
         };
@@ -274,6 +281,7 @@ impl Teacher {
             screen,
             kept_keys,
             alarms,
+            heard,
             free_space,
         }
     }
@@ -490,6 +498,18 @@ impl Teacher {
         let began = Instant::now();
         runtime.block_on(console.stop());
         assert!(began.elapsed() < Duration::from_secs(4), "something kept the console running");
+    }
+}
+
+/// The teacher speaks at 700 Hz, and nothing is played.
+fn made_up_sound(heard: &Arc<Mutex<Option<u32>>>) -> Sound {
+    let heard = Arc::clone(heard);
+    Sound {
+        microphone: Arc::new(|| Ok(Box::new(Tone::new(700)))),
+        speaker: Arc::new(move || {
+            let heard = Arc::clone(&heard);
+            Ok(Box::new(Listener::new(|| 55, move |moment| *heard.lock().unwrap() = pitch(moment))))
+        }),
     }
 }
 
