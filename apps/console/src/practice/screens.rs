@@ -497,6 +497,8 @@ struct Student {
     bored: Option<(StreamId, Instant)>,
     /// When they answer a call that is ringing.
     ringing: Option<Instant>,
+    /// When they answer a teacher who would like to see them.
+    wanted: Option<Instant>,
     /// When they get around to Writer's question.
     asked: Option<Instant>,
     /// When they move the mouse, so that the screensaver ends.
@@ -571,6 +573,7 @@ impl Student {
             reading: None,
             bored: None,
             ringing: None,
+            wanted: None,
             asked: None,
             resting: None,
             back: None,
@@ -755,6 +758,7 @@ impl Student {
         self.read(now);
         self.watch(now);
         self.answer_call(now);
+        self.answer_for_camera(now);
         self.decide(now);
         if self.has_to_wait() {
             // They pick up where they left off, but not at once.
@@ -1131,6 +1135,30 @@ impl Student {
             Program::Game => self.windows.call().invoke_hang_up(),
             _ => self.windows.call().invoke_accept(),
         }
+    }
+
+    /// The same goes for being seen.
+    fn answer_for_camera(&mut self, now: Instant) {
+        let camera = self.scene.camera.as_ref();
+        if camera.is_none_or(|camera| camera.stage != CameraStage::Asked) {
+            self.wanted = None;
+            return;
+        }
+        let (due, answers) = self.hesitate(self.wanted, now);
+        self.wanted = Some(due);
+        match self.screen.get_program() {
+            _ if !answers => {}
+            Program::Game => self.windows.camera().invoke_switch_off(),
+            _ => self.windows.camera().invoke_switch_on(),
+        }
+    }
+
+    /// When something is answered, and whether that is now.
+    fn hesitate(&mut self, due: Option<Instant>, now: Instant) -> (Instant, bool) {
+        let due = due.unwrap_or_else(|| now + self.takes(2_000, 4_500));
+        let answers = now >= due && self.is_free();
+        // Again after a while, in case it got lost.
+        (if answers { now + Duration::from_secs(2) } else { due }, answers)
     }
 
     /// Fills in an answer. Most agree, and a few don't.
