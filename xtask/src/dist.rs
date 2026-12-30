@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{Context, ensure};
-use roomwright_setup::{CONSOLE, FILES, UNINSTALLER, VERSION};
+use roomwright_setup::{AGENT, ALL_FILES, CONSOLE, LICENCE, STUDENT, UNINSTALLER, VERSION};
 use rw_win::resources::{About, stamp};
 use sha2::{Digest, Sha256};
 
@@ -21,13 +21,25 @@ pub fn run() -> anyhow::Result<()> {
     let payload = dist.join("payload");
     fs::create_dir_all(&payload)?;
 
-    build(&["roomwright-console", "roomwright-uninstall"], true, None)?;
-    finish(root, CONSOLE, "Roomwright teacher console", &payload)?;
-    finish(root, UNINSTALLER, "Removes Roomwright", &payload)?;
-    fs::copy(root.join("LICENSE"), payload.join("LICENSE.txt"))?;
+    let programs = [
+        (CONSOLE, "Roomwright teacher console"),
+        (STUDENT, "Roomwright on a student PC"),
+        // Windows shows this name beside the sign near the clock.
+        (AGENT, "Roomwright"),
+        (UNINSTALLER, "Removes Roomwright"),
+    ];
+    let names: Vec<_> = programs.iter().map(|(name, _)| name.trim_end_matches(".exe")).collect();
+    build(&names, true, None)?;
+    for (name, description) in programs {
+        finish(root, name, description, &payload)?;
+    }
+    fs::copy(root.join("LICENSE"), payload.join(LICENCE))?;
     for entry in fs::read_dir(&payload)? {
         let name = entry?.file_name();
-        ensure!(FILES.iter().any(|file| name == *file), "{name:?} doesn't belong in the payload");
+        ensure!(
+            ALL_FILES.iter().any(|file| name == *file),
+            "{name:?} doesn't belong in the payload"
+        );
     }
 
     build(&["RoomwrightSetup"], true, Some(&payload))?;
