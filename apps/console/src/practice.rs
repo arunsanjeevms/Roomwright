@@ -28,8 +28,9 @@ use rw_policy::{
 };
 use rw_proto::{LastUser, PowerAction, Role};
 use rw_store::SettingsFile;
-use rw_student::{Desk, Machine, StudentAction, StudentSettings, leave_list, leave_notes};
-use tempfile::TempDir;
+use rw_student::{
+    Desk, Machine, PracticeFolder, StudentAction, StudentSettings, leave_list, leave_notes,
+};
 use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
 
 use self::{
@@ -89,7 +90,7 @@ pub struct PracticeClass {
     /// Lets go of the desks when the class ends.
     screens: Screens,
     /// Goes away together with the class.
-    _folder: TempDir,
+    _folder: PracticeFolder,
 }
 
 impl PracticeClass {
@@ -101,7 +102,7 @@ impl PracticeClass {
     /// Students who read and answer this many times faster than usual.
     pub async fn start_with_haste(console: &ConsoleHandle, haste: u32) -> anyhow::Result<Self> {
         let haste = haste.max(1);
-        let folder = TempDir::with_prefix("Roomwright students ").context("making a folder")?;
+        let folder = PracticeFolder::new();
         let work = CLASS.iter().enumerate().map(|(index, (name, program, number, done))| Work {
             name,
             program: *program,
@@ -284,6 +285,7 @@ mod tests {
         Blocked, Command, Letter, LetterKind, MessageId, MonitorChoice, Power, PublicKey, Reply,
         RunCommand, Used,
     };
+    use tempfile::TempDir;
     use tokio::{sync::mpsc::UnboundedReceiver, time::timeout};
 
     use super::{
