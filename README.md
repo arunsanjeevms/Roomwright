@@ -103,6 +103,7 @@ SHA-256 checksum, so you can compare it, or you can [build it yourself](#build-i
 | A shared history in a database, several students on one Remote Desktop server | Planned |
 
 [FEATURE_PARITY.md](FEATURE_PARITY.md) lists every planned feature and its state.
+[EVENTS.md](EVENTS.md) is for whoever connects another system.
 [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) has the milestones and the reasons
 behind the larger decisions.
 
