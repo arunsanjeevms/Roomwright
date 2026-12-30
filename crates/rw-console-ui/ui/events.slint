@@ -1,0 +1,181 @@
+// Telling another system what happens in the room.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Fine, Glyph, PushButton, Tone, TextField, CheckRow, Field, Notice, Sheet
+} from "@rw/controls.slint";
+
+// What is told, as the dialog has it. The secret isn't here.
+export struct EventsForm {
+    is-on: bool,
+    address: string,
+    presence: bool,
+    hands: bool,
+    rules: bool,
+    equipment: bool,
+    recordings: bool,
+    actions: bool,
+}
+
+export component EventsSheet inherits Sheet {
+    in-out property <EventsForm> form;
+    in-out property <string> secret;
+    // How things stand, in a sentence. Empty while nothing is told.
+    in property <string> now;
+    in property <bool> warns;
+    in property <bool> trying;
+    in property <string> note;
+    in property <string> problem;
+    callback new-secret;
+    callback copy-secret;
+    callback try-out;
+    callback save;
+    title: @tr("Events for other systems");
+    sheet-width: 640px;
+
+    on := CheckRow {
+        text: @tr("Tell another system what happens here");
+        note: @tr("Every event goes to a web address of your school's own, as JSON and with a signature.");
+        checked <=> root.form.is-on;
+    }
+
+    if root.now != "": Rectangle {
+        vertical-stretch: 0;
+        border-radius: Theme.corner;
+        background: root.warns ? Theme.orange-wash : Theme.sunken;
+
+        HorizontalLayout {
+            padding: 10px;
+            spacing: 10px;
+            Glyph { source: root.warns ? Icons.warning : Icons.web; colorize: root.warns ? Theme.orange : Theme.soft; }
+            Words { horizontal-stretch: 1; text: root.now; wrap: word-wrap; accessible-role: AccessibleRole.text; }
+        }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        preferred-height: 388px;
+        min-height: 140px;
+        border-radius: Theme.corner;
+        border-width: 1px;
+        border-color: Theme.frame;
+        clip: true;
+
+        ScrollView {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 14px;
+                alignment: start;
+
+                Field {
+                    title: @tr("Web address");
+                    TextField {
+                        label: @tr("Web address");
+                        placeholder: "https://events.school.example/roomwright";
+                        text <=> root.form.address;
+                    }
+                }
+
+                Field {
+                    title: @tr("Secret for the signature");
+                    note: @tr("The other system needs the same one, to tell real events from made-up ones.");
+                    HorizontalLayout {
+                        spacing: 8px;
+                        TextField {
+                            horizontal-stretch: 1;
+                            label: @tr("Secret for the signature");
+                            secret: true;
+                            placeholder: "whsec_…";
+                            text <=> root.secret;
+                        }
+                        PushButton { text: @tr("Copy"); enabled: root.secret != ""; clicked => { root.copy-secret(); } }
+                        PushButton { text: @tr("Make one up"); clicked => { root.new-secret(); } }
+                    }
+                }
+
+                Field {
+                    title: @tr("What is told");
+
+                    HorizontalLayout {
+                        spacing: 18px;
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            alignment: start;
+                            CheckRow {
+                                text: @tr("PCs and who signs in");
+                                note: @tr("Connected, gone, signed in, signed out.");
+                                checked <=> root.form.presence;
+                            }
+                            CheckRow {
+                                text: @tr("Hands and answers");
+                                note: @tr("That somebody answered, never what they wrote.");
+                                checked <=> root.form.hands;
+                            }
+                            CheckRow {
+                                text: @tr("What the rules stop");
+                                note: @tr("The program or website that was blocked.");
+                                checked <=> root.form.rules;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            alignment: start;
+                            CheckRow {
+                                text: @tr("Missing equipment");
+                                note: @tr("Which part of which PC.");
+                                checked <=> root.form.equipment;
+                            }
+                            CheckRow {
+                                text: @tr("Recordings");
+                                note: @tr("Finished, or sent to the storage.");
+                                checked <=> root.form.recordings;
+                            }
+                            CheckRow {
+                                text: @tr("Everything done here");
+                                note: @tr("The same as in the action log.");
+                                checked <=> root.form.actions;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+    if root.problem == "": Notice {
+        text: root.note != "" ? root.note
+            : @tr("Events have the names of students in them. Only tell a system that your school may use for that.");
+        icon: root.note != "" ? Icons.web : Icons.look;
+        marker: Theme.blue;
+        wash: Theme.blue-wash;
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+        PushButton {
+            text: root.trying ? @tr("Trying…") : @tr("Send a test event");
+            enabled: !root.trying && root.form.address != "" && root.secret != "";
+            clicked => { root.try-out(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton { text: @tr("Save"); tone: Tone.primary; clicked => { root.save(); } }
+    }
+
+    init => { on.focus(); }
+}
