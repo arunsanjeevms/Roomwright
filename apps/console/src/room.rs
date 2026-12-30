@@ -340,6 +340,8 @@ impl Room {
             | ConsoleEvent::CamerasChanged
             | ConsoleEvent::CameraEnded { .. }
             | ConsoleEvent::RecordingChanged
+            | ConsoleEvent::SendingChanged
+            | ConsoleEvent::FeedChanged
             | ConsoleEvent::UsageChanged
             | ConsoleEvent::SharedInput { .. }
             | ConsoleEvent::Refused { .. }
