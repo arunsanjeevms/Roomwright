@@ -1,0 +1,105 @@
+// The teacher's voice: for the class, or in a conversation with one student.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Glyph, PushButton } from "@rw/controls.slint";
+
+// How a student is with the teacher's voice.
+export enum VoiceState {
+    none,
+    // The teacher speaks, but nothing can be heard there.
+    deaf,
+    // Hasn't accepted yet.
+    calling,
+    talking,
+}
+
+// Whom the teacher is speaking to right now.
+export struct VoiceView {
+    on: bool,
+    // With one student, who has accepted once it is `talking`. Otherwise the teacher
+    // speaks and nobody answers.
+    call: bool,
+    talking: bool,
+    muted: bool,
+    recorded: bool,
+    // Somebody can't be heard, on whichever side.
+    warns: bool,
+    text: string,
+}
+
+// How loud somebody is at this moment.
+component Meter inherits Rectangle {
+    // From 0 to 1.
+    in property <float> level;
+    in property <string> label;
+    width: 56px;
+    height: 16px;
+    accessible-role: progress-indicator;
+    accessible-label: root.label;
+    accessible-value: round(root.level * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+
+    for part in 8: Rectangle {
+        x: part * 7px;
+        width: 5px;
+        height: 5px + part * 1.5px;
+        y: parent.height - self.height;
+        border-radius: 1.5px;
+        background: root.level * 8 > part + 0.2 ? Theme.green : Theme.frame;
+    }
+}
+
+// The microphone is on, so nobody should have to remember that.
+export component VoiceBar inherits Rectangle {
+    in property <VoiceView> voice;
+    // From 0 to 1.
+    in property <float> own;
+    in property <float> theirs;
+    callback toggle-mute;
+    callback toggle-record;
+    callback finish;
+
+    height: 40px;
+    background: Theme.orange-wash;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.voice.text;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 10px;
+        spacing: 10px;
+        cross-axis-alignment: center;
+
+        Glyph {
+            source: root.voice.muted ? Icons.microphone-off
+                : root.voice.warns ? Icons.warning
+                : root.voice.call ? Icons.talk : Icons.megaphone;
+            colorize: Theme.orange;
+        }
+        Words { horizontal-stretch: 1; text: root.voice.text; font-weight: 500; overflow: elide; accessible-role: none; }
+
+        if root.voice.talking || !root.voice.call: Glyph { source: Icons.microphone; size: 16px; colorize: Theme.soft; }
+        if root.voice.talking || !root.voice.call: Meter { level: root.own; label: @tr("How loud you are"); }
+        if root.voice.talking: Glyph { source: Icons.sound; size: 16px; colorize: Theme.soft; }
+        if root.voice.talking: Meter { level: root.theirs; label: @tr("How loud the student is"); }
+
+        if root.voice.talking: PushButton {
+            text: root.voice.recorded ? @tr("Stop recording") : @tr("Record");
+            label: root.voice.recorded ? @tr("Stop recording the conversation") : @tr("Record the conversation");
+            icon: Icons.record;
+            clicked => { root.toggle-record(); }
+        }
+        if root.voice.talking || !root.voice.call: PushButton {
+            text: root.voice.muted ? @tr("Unmute") : @tr("Mute");
+            icon: root.voice.muted ? Icons.microphone : Icons.microphone-off;
+            clicked => { root.toggle-mute(); }
+        }
+        PushButton {
+            text: root.voice.call ? @tr("Hang up") : @tr("Stop speaking");
+            icon: Icons.close;
+            clicked => { root.finish(); }
+        }
+    }
+}
