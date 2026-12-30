@@ -18,7 +18,7 @@ pub use files::{
     split_name, with_free_name,
 };
 pub use logfile::open_log;
-pub use recordings::{RecordingEntry, RecordingIndex};
+pub use recordings::{RecordedAs, RecordingEntry, RecordingIndex};
 pub use settings::{Loaded, Origin, SettingsFile};
 pub use usage::{CollectedNote, UsageHistory, UsageLog};
 
