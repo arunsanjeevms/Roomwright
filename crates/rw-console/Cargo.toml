@@ -12,8 +12,10 @@ workspace = true
 
 [dependencies]
 bytes.workspace = true
+data-encoding.workspace = true
 getrandom.workspace = true
 jiff.workspace = true
+rw-cloud.workspace = true
 rw-link.workspace = true
 rw-media.workspace = true
 rw-policy.workspace = true
@@ -21,6 +23,7 @@ rw-proto.workspace = true
 rw-record.workspace = true
 rw-store.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

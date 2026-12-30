@@ -403,7 +403,7 @@ impl Job {
             outcome,
         };
         drop(settings);
-        shared.log.write(Timestamp::now(), record);
+        shared.write_down(record);
     }
 }
 

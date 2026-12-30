@@ -32,8 +32,10 @@ use crate::{
     CallEnd, ConsoleSettings, Enrolment, KnownPc, Seat, ShareLook, ShareSource, Sharing, Sound,
     camera::{CameraEnd, Lens},
     equipment::Stockroom,
+    feed::Feed,
     files::Moves,
     recording::{Recordings, Room},
+    sending::SendingDesk,
     session::{self, Ended, Session},
     share::Show,
     usage::UsageDesk,
@@ -158,6 +160,12 @@ pub enum ConsoleEvent {
         pc: PublicKey,
         what: Blocked,
     },
+    /// A recording is on its way to the storage outside the room, has arrived there or
+    /// got stuck. [`ConsoleHandle::sending`] says how things stand.
+    SendingChanged,
+    /// Another system can be told about events again, or no longer.
+    /// [`ConsoleHandle::feed`] says how things stand.
+    FeedChanged,
     /// Someone joined or left the shared screen, or it ended.
     /// [`ConsoleHandle::sharing`] says how things stand.
     ShareChanged,
@@ -224,6 +232,9 @@ pub struct ConsoleConfig {
     pub sound: Sound,
     /// Files are named after the time here.
     pub zone: TimeZone,
+    /// A program that begins with [`rw_cloud::answer_if_asked`]. OpenSSH starts it to get
+    /// a password.
+    pub asker: PathBuf,
 }
 
 impl ConsoleConfig {
@@ -236,6 +247,7 @@ impl ConsoleConfig {
             room: Arc::new(|_| None),
             sound: Sound::none(),
             zone: TimeZone::system(),
+            asker: std::env::current_exe().unwrap_or_default(),
         }
     }
 }
@@ -285,6 +297,8 @@ pub(crate) struct Shared {
     pub(crate) sound: Sound,
     pub(crate) moves: Moves,
     pub(crate) recordings: Recordings,
+    pub(crate) sending: SendingDesk,
+    pub(crate) feed: Feed,
     pub(crate) usage: UsageDesk,
     pub(crate) stockroom: Stockroom,
     dialling: Mutex<HashMap<PublicKey, AbortHandle>>,
@@ -551,6 +565,7 @@ impl Shared {
     }
 
     pub(crate) fn emit(&self, event: ConsoleEvent) {
+        self.feed.hear(&event);
         let _ = self.events.send(event);
     }
 
@@ -645,8 +660,14 @@ impl Shared {
     /// Puts something into the log that no command did.
     pub(crate) fn note(&self, actor: String, target: String, action: &str) {
         let (action, detail) = (action.to_owned(), String::new());
-        let record = ActionRecord { actor, target, action, detail, outcome: Outcome::Done };
-        self.log.write(Timestamp::now(), record);
+        self.write_down(ActionRecord { actor, target, action, detail, outcome: Outcome::Done });
+    }
+
+    /// Puts something into the log, and tells other systems if they want to know.
+    pub(crate) fn write_down(&self, record: ActionRecord) {
+        let now = Timestamp::now();
+        self.feed.hear_action(now, &record);
+        self.log.write(now, record);
     }
 
     /// To be held by whatever has to end before the console is closed.
@@ -744,6 +765,15 @@ impl Console {
         let log = ActionWriter::open(config.folder.join("actions.redb"))?;
         let index = config.folder.join("recordings.redb");
         let recordings = Recordings::open(index, config.recordings, config.room, config.zone)?;
+        let sending = SendingDesk::open(
+            &config.folder.join("sent.redb"),
+            recordings.index().clone(),
+            settings.sending.clone(),
+            config.asker,
+        )?;
+        let whole = Arc::<()>::default();
+        let events_waiting = config.folder.join("events.redb");
+        let feed = Feed::open(&events_waiting, settings.feed.clone(), Arc::clone(&whole))?;
         let usage = UsageDesk::open(&config.folder.join("history.redb"))?;
         let stockroom = Stockroom::open(&config.folder.join("equipment.redb"))?;
 
@@ -778,6 +808,8 @@ impl Console {
             sound: config.sound,
             moves: Moves::new(speed_limit),
             recordings,
+            sending,
+            feed,
             usage,
             stockroom,
             dialling: Mutex::default(),
@@ -785,12 +817,16 @@ impl Console {
             listening: Mutex::default(),
             closing: AtomicBool::new(false),
             runtime: Handle::current(),
-            whole: Arc::default(),
+            whole,
         });
         for key in known {
             shared.keep_dialling(key);
         }
         shared.keep_recording();
+        if let Some(ended) = shared.ended_recordings() {
+            shared.keep_sending(ended);
+        }
+        shared.keep_feed();
         shared.keep_usage();
         shared.keep_equipment();
         let console = Self { shared };
@@ -842,6 +878,8 @@ impl Drop for Console {
         }
         self.shared.moves.close();
         self.shared.recordings.close();
+        self.shared.sending.close();
+        self.shared.feed.close();
         for list in [&self.shared.dialling, &self.shared.waking] {
             for (_, task) in lock(list).drain() {
                 task.abort();
@@ -924,7 +962,7 @@ impl ConsoleHandle {
             detail: detail.into(),
             outcome: Outcome::Done,
         };
-        self.shared.log.write(Timestamp::now(), record);
+        self.shared.write_down(record);
     }
 
     /// What this console did between two moments, newest first.
@@ -1107,7 +1145,7 @@ impl ConsoleHandle {
                     detail: String::new(),
                     outcome,
                 };
-                shared.log.write(Timestamp::now(), record);
+                shared.write_down(record);
                 (key, result)
             })
         });

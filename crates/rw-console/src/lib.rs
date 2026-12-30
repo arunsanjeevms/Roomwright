@@ -8,11 +8,13 @@
 mod camera;
 mod console;
 mod equipment;
+mod feed;
 mod files;
 mod recorder;
 mod recording;
 mod recording_copy;
 mod rules;
+mod sending;
 mod session;
 mod settings;
 mod share;
@@ -26,6 +28,7 @@ pub use console::{
     AddError, Console, ConsoleConfig, ConsoleError, ConsoleEvent, ConsoleHandle, LinkState,
     MediaHandler, RequestError,
 };
+pub use feed::{EventGroup, FeedSettings, FeedState};
 pub use files::{
     Collection, Direction, HandOut, Pickup, Progress, SearchEnd, Sorting, Transfer, TransferState,
     measure,
@@ -36,9 +39,11 @@ pub use recording::{
 };
 pub use recording_copy::{save_as_mp4, save_as_wav};
 pub use rules::{Delivery, RulesOrder, RulesSettings, WaitingOrder};
+pub use rw_cloud::{KeptSecret, Secret, StorageKind, StorageSettings};
 pub use rw_store::{
     ActionRecord, CollectedNote, KnownEquipment, LoggedAction, Outcome, RecordedAs, RecordingEntry,
 };
+pub use sending::{SendState, Sending, SendingSettings};
 pub use settings::{
     Colours, ConsoleSettings, Enrolment, FileSettings, KeySequence, KnownPc, LessonSettings,
     OpenedThing, Place, RunSettings, SavedQuestion, ViewSettings, WindowPlace,

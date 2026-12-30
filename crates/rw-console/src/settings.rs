@@ -8,7 +8,10 @@ use rw_proto::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{RecordingSettings, ReportSettings, RulesSettings, ShareLook, Sorting};
+use crate::{
+    FeedSettings, RecordingSettings, ReportSettings, RulesSettings, SendingSettings, ShareLook,
+    Sorting,
+};
 
 /// Where a desk stands on a room's plan, in desk-sized units.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -238,6 +241,8 @@ pub struct ConsoleSettings {
     pub files: FileSettings,
     pub rules: RulesSettings,
     pub recording: RecordingSettings,
+    pub sending: SendingSettings,
+    pub feed: FeedSettings,
     pub reports: ReportSettings,
     pub enrolments: Vec<Enrolment>,
     pub pcs: Vec<KnownPc>,

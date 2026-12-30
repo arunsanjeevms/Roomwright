@@ -256,7 +256,7 @@ impl Session {
                 Err(error) => Outcome::Refused(error.to_string()),
             },
         };
-        shared.log.write(Timestamp::now(), record);
+        shared.write_down(record);
     }
 }
 
