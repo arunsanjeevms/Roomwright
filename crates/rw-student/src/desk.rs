@@ -7,11 +7,11 @@ use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
 
 use rw_media::{CaptureError, Grab, ScreenSource, jpeg};
 use rw_proto::{
-    Command, HelpCommand, Hold, HungUp, InputEvent, KeyStep, LONGEST_TEXT, Letter, LetterKind,
-    LookCommand, MediaPacket, MessageId, MonitorChoice, PublicKey, Refusal, Reply, RunCommand,
-    ScreenState, ShareCommand, ShareEvent, ShareOptions, Shell, StreamId, StudentEvent,
-    StudentStatus, TalkCommand, TeacherHere, TerminalCommand, TerminalId, TerminalSize,
-    VoiceCommand, VoiceEvent, VoicePacket,
+    CameraCommand, CameraEvent, CameraId, CameraOff, CameraOptions, Command, HelpCommand, Hold,
+    HungUp, InputEvent, KeyStep, LONGEST_TEXT, Letter, LetterKind, LookCommand, MediaPacket,
+    MessageId, MonitorChoice, PublicKey, Refusal, Reply, RunCommand, ScreenState, ShareCommand,
+    ShareEvent, ShareOptions, Shell, StreamId, StudentEvent, StudentStatus, TalkCommand,
+    TeacherHere, TerminalCommand, TerminalId, TerminalSize, VoiceCommand, VoiceEvent, VoicePacket,
 };
 use tokio::{
     sync::{Notify, mpsc, oneshot, watch},
@@ -20,9 +20,10 @@ use tokio::{
 };
 
 use crate::{
-    AskAgain, CommandLine, Deed, Disk, EyesUp, InUse, Leaving, News, NotesShown, Received,
-    RulesHere, Scene, SessionId, SharedScreen, SoundLimit, Sounds, StudentAction, TimeLeft, Viewer,
-    VoiceHere, VoiceStage, Watching,
+    AskAgain, CameraHere, CameraStage, Cameras, CommandLine, Deed, Disk, EyesUp, InUse, Leaving,
+    News, NotesShown, Received, RulesHere, Scene, SessionId, SharedScreen, SoundLimit, Sounds,
+    StudentAction, TimeLeft, Viewer, VoiceHere, VoiceStage, Watching,
+    camera::{Lens, LensStage},
     files::Files,
     guard::{Caught, Guard, Guarded},
     observer::Observer,
@@ -47,7 +48,7 @@ const MOST_TERMINALS: usize = 4;
 
 /// What the desk needs from Windows, or from a stand-in during tests. Every
 /// error is a sentence for the teacher.
-pub trait Platform: InUse + Sounds {
+pub trait Platform: InUse + Sounds + Cameras {
     fn open_screen(&self) -> Result<Box<dyn ScreenSource>, CaptureError>;
     fn status(&self) -> StudentStatus;
     /// Draws what the student should see from now on.
@@ -1307,6 +1308,16 @@ impl Desk {
                     stage: line.stage,
                     is_recorded: line.is_recorded,
                 })
+            }),
+            camera: consoles.iter().find_map(|(_, console)| {
+                let lens = console.lens.as_ref()?;
+                let stage = match lens.stage {
+                    LensStage::Looking => return None,
+                    LensStage::Asked => CameraStage::Asked,
+                    LensStage::On => CameraStage::On,
+                };
+                let (from, trouble) = (console.viewer.name.clone(), lens.trouble.clone());
+                Some(CameraHere { from, stage, trouble })
             }),
             rules: self.rules.as_ref().map(|rules| rules.shown.clone()),
             time: self.time.clone(),
