@@ -1,4 +1,5 @@
-# Builds the website and publishes it at https://roomwright.arunsanjeev.dev/
+# Builds the website with the illustrated guide and publishes both at
+# https://roomwright.arunsanjeev.dev/
 name: Website
 
 on:
@@ -6,6 +7,8 @@ on:
     branches: [main]
     paths:
       - site/**
+      - guide/**
+      - tools/guide/**
       - FEATURE_PARITY.md
       - crates/rw-ui/ui/icons/**
       - .github/workflows/site.yml
@@ -38,6 +41,10 @@ jobs:
         working-directory: site
       - run: npm run build
         working-directory: site
+      # The workspace asks for the Windows toolchain, which doesn't run here.
+      - run: >
+          cargo +stable run --locked --manifest-path tools/guide/Cargo.toml --
+          site site/dist/guide
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site/dist
