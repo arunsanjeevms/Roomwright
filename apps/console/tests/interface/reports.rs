@@ -16,7 +16,7 @@ const NOTED: UsageSettings =
 
 impl Teacher {
     /// Opens the window the way a teacher does.
-    fn reports(&self) -> ReportsWindow {
+    pub fn reports(&self) -> ReportsWindow {
         self.with_control("u");
         let reports = self.app.reports_window().expect("the window is open");
         self.stage.show(&reports, 1120.0, 780.0, 1.0).unwrap();
@@ -28,19 +28,19 @@ impl Teacher {
         self.until("there is an answer", || !reports.get_busy());
     }
 
-    fn press(&self, reports: &ReportsWindow, label: &str) {
+    pub fn press(&self, reports: &ReportsWindow, label: &str) {
         let (x, y) = centre(reports, label);
         self.stage.on(reports).click(x, y);
         self.breathe();
     }
 
-    fn reads(&self, reports: &ReportsWindow, label: &str) -> bool {
+    pub fn reads(&self, reports: &ReportsWindow, label: &str) -> bool {
         self.stage.on(reports).picture().unwrap();
         ElementHandle::find_by_accessible_label(reports, label).next().is_some()
     }
 
     /// Takes the option with these words in one of the lists.
-    fn take(&self, reports: &ReportsWindow, list: &str, option: &str) {
+    pub fn take(&self, reports: &ReportsWindow, list: &str, option: &str) {
         let options = match list {
             "When" => reports.get_periods(),
             "Whose PCs" => reports.get_groups(),
@@ -83,7 +83,7 @@ impl Teacher {
 }
 
 /// The first cell of every row that can be seen.
-fn first_cells(reports: &ReportsWindow) -> Vec<String> {
+pub fn first_cells(reports: &ReportsWindow) -> Vec<String> {
     if reports.get_state() != ReportState::Ready {
         return Vec::new();
     }
