@@ -7,7 +7,10 @@ use std::{
     time::Duration,
 };
 
-use rw_media::{CaptureError, Grab, ScreenSource};
+use rw_media::{
+    CaptureError, Grab, ScreenSource,
+    voice::{Microphone, SoundError, Speaker},
+};
 use rw_policy::apps::TrustedDirs;
 use rw_proto::{
     HardwareAddress, InputEvent, KeyStep, MediaPacket, MonitorChoice, MonitorInfo, Part,
@@ -16,7 +19,7 @@ use rw_proto::{
 };
 use rw_student::{
     AskAgain, CommandLine, Disk, InFront, InUse, Inventory, Machine, MachineRules, News, OpenPage,
-    OpenProgram, Platform, ProcessCost, Scene, ShellSetting, SimulatedShell, made_up_parts,
+    OpenProgram, Platform, ProcessCost, Scene, ShellSetting, SimulatedShell, Sounds, made_up_parts,
     made_up_report,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -25,6 +28,7 @@ use super::{
     files::OwnFiles,
     screens::{self, Facts, Job, SIZE, Screens, Switched, lock},
     share::ClassShare,
+    voice,
 };
 
 /// Drawing never takes this long. The thread has ended, then.
@@ -194,6 +198,16 @@ impl Platform for PracticePc {
             programs: Box::new(move || programs(seat, &lock(&jobs))),
         };
         Ok(Arc::new(SimulatedShell::open(setting, shell)))
+    }
+}
+
+impl Sounds for PracticePc {
+    fn open_speaker(&self) -> Result<Box<dyn Speaker>, SoundError> {
+        Ok(voice::speaker(&self.facts))
+    }
+
+    fn open_microphone(&self) -> Result<Box<dyn Microphone>, SoundError> {
+        Ok(voice::microphone(&self.facts, self.seat))
     }
 }
 
