@@ -254,7 +254,7 @@ fn seat(index: usize) -> Place {
 async fn connect(console: &ConsoleHandle, address: SocketAddr) -> Result<(), AddError> {
     for _ in 1..TRIES {
         match console.add_by_address(address.to_string()).await {
-            Err(AddError::Unreachable(error)) => {
+            Err(error @ (AddError::Unreachable(_) | AddError::HungUp)) => {
                 tracing::warn!(%error, "a made-up student couldn't connect");
             }
             result => return result,
