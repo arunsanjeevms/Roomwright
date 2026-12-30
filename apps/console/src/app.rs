@@ -146,6 +146,8 @@ pub enum NewFile {
     Equipment,
     /// A copy of a recording that every player opens.
     Film,
+    /// The same of a conversation.
+    Voices,
     /// A report for Excel and its relatives.
     Workbook,
     /// A report that any program with tables reads.
