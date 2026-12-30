@@ -11,7 +11,8 @@ use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use rw_media::Frame;
 use rw_proto::{Answer, LetterKind, MessageId, PowerAction, StreamId};
 use rw_student::{
-    Deed, News, Password, Received, Refused, Scene, StudentAction, TimeLeft, VoiceHere, VoiceStage,
+    CameraHere, CameraStage, Deed, News, Password, Received, Refused, Scene, StudentAction,
+    TimeLeft, VoiceHere, VoiceStage,
 };
 use slint::{
     CloseRequestResponse, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer,
@@ -172,6 +173,7 @@ pub struct StudentWindows {
 
     banner: BannerWindow,
     call: CallWindow,
+    camera: CameraWindow,
     notes: NotesWindow,
     panel: PanelWindow,
     letter: LetterWindow,
@@ -251,6 +253,7 @@ impl StudentWindows {
             on_drawn: RefCell::default(),
             banner: BannerWindow::new()?,
             call: CallWindow::new()?,
+            camera: CameraWindow::new()?,
             notes: NotesWindow::new()?,
             panel: PanelWindow::new()?,
             letter: LetterWindow::new()?,
@@ -338,9 +341,12 @@ impl StudentWindows {
         );
         self.call.on_accept(with(|windows| (windows.act)(StudentAction::TakeCall)));
         self.call.on_hang_up(with(|windows| (windows.act)(StudentAction::EndCall)));
+        self.camera.on_switch_on(with(|windows| (windows.act)(StudentAction::CameraOn)));
+        self.camera.on_switch_off(with(|windows| (windows.act)(StudentAction::CameraOff)));
         // None of them has a button for it, but Alt+F4 could reach them.
         self.banner.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
         self.call.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
+        self.camera.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
         self.notes.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
     }
 
@@ -475,6 +481,10 @@ impl StudentWindows {
         &self.call
     }
 
+    pub fn camera(&self) -> &CameraWindow {
+        &self.camera
+    }
+
     pub fn notes(&self) -> &NotesWindow {
         &self.notes
     }
@@ -502,7 +512,7 @@ impl StudentWindows {
     }
 
     fn try_draw(&self, scene: &Scene) -> Result<(), slint::PlatformError> {
-        self.panel.set_viewers(list(words::viewers(&scene.watching, scene.voice.as_ref())));
+        self.panel.set_viewers(list(words::viewers(scene)));
         self.panel.set_hand_up(scene.hand_up);
         // From back to front.
         self.shared.draw(scene.shared.as_ref(), &*self.around)?;
@@ -521,6 +531,7 @@ impl StudentWindows {
             None => self.banner.hide()?,
         }
         self.draw_call(scene.voice.as_ref())?;
+        self.draw_camera(scene.camera.as_ref())?;
         let limits = scene.sound.iter().map(|limit| words::sound(limit).into());
         self.panel.set_limits(list(limits.collect()));
         let notes = scene.notes.as_ref();
@@ -544,6 +555,30 @@ impl StudentWindows {
         window.show()?;
         self.around.call(window);
         Ok(())
+    }
+
+    /// The same goes for being seen.
+    fn draw_camera(&self, camera: Option<&CameraHere>) -> Result<(), slint::PlatformError> {
+        let window = &self.camera;
+        let is_on = camera.is_some_and(|camera| camera.stage == CameraStage::On);
+        if !is_on {
+            window.set_picture(Image::default());
+        }
+        let Some(camera) = camera else {
+            window.set_on(false);
+            return window.hide();
+        };
+        window.set_from(camera.from.as_str().into());
+        window.set_trouble(camera.trouble.clone().unwrap_or_default().into());
+        window.set_on(is_on);
+        window.show()?;
+        self.place_camera();
+        Ok(())
+    }
+
+    fn place_camera(&self) {
+        let call = self.call.window().is_visible().then(|| self.call.get_wanted_height() + 8.0);
+        self.around.camera(&self.camera, call.unwrap_or_default());
     }
 
     fn draw_rules(&self, scene: &Scene) {
