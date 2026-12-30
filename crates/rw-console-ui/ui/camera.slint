@@ -1,0 +1,86 @@
+// Students who have switched their camera on, because the teacher asked.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Fine, Glyph, PushButton } from "@rw/controls.slint";
+
+// How far a student's camera is.
+export enum CameraLook {
+    none,
+    // The student hasn't answered yet.
+    asked,
+    seen,
+    // It is on, but gives no pictures.
+    broken,
+}
+
+export struct CamerasView {
+    // Somebody is seen, or has been asked.
+    on: bool,
+    // At least one camera is on.
+    seen: bool,
+    warns: bool,
+    text: string,
+}
+
+// A picture in a corner of another.
+export component Inset inherits Rectangle {
+    in property <image> picture;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.panel;
+    background: Theme.sunken;
+    clip: true;
+
+    if root.picture.width > 0: Image {
+        width: 100%;
+        height: 100%;
+        source: root.picture;
+        image-fit: cover;
+        image-rendering: smooth;
+    }
+
+    if root.picture.width == 0: Glyph {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: Icons.camera;
+        size: min(24px, parent.height * 0.6);
+        colorize: Theme.soft;
+    }
+}
+
+// Whom the teacher sees, and who hasn't answered yet.
+export component CameraBar inherits Rectangle {
+    in property <CamerasView> cameras;
+    in-out property <bool> faces-first;
+    callback stop;
+
+    height: 40px;
+    background: Theme.orange-wash;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.cameras.text;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 10px;
+        spacing: 10px;
+        cross-axis-alignment: center;
+
+        Glyph {
+            source: root.cameras.warns ? Icons.warning : Icons.camera;
+            colorize: Theme.orange;
+        }
+        Words { horizontal-stretch: 1; text: root.cameras.text; font-weight: 500; overflow: elide; accessible-role: none; }
+
+        if root.cameras.seen: PushButton {
+            text: root.faces-first ? @tr("Show screens large") : @tr("Show faces large");
+            icon: root.faces-first ? Icons.look : Icons.camera;
+            clicked => { root.faces-first = !root.faces-first; }
+        }
+        PushButton {
+            text: root.cameras.seen ? @tr("Stop the cameras") : @tr("Never mind");
+            icon: Icons.close;
+            clicked => { root.stop(); }
+        }
+    }
+}
