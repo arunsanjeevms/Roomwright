@@ -3,7 +3,12 @@
 
 use std::{
     collections::HashSet,
-    sync::mpsc,
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -22,9 +27,10 @@ use windows::Win32::{
             MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
         },
         WindowsAndMessaging::{
-            CallNextHookEx, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
-            LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PostThreadMessageW, SetWindowsHookExW,
-            UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_QUIT,
+            CallNextHookEx, GUITHREADINFO, GetGUIThreadInfo, GetMessageW, HC_ACTION,
+            KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT,
+            PostThreadMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, SetWindowsHookExW,
+            UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_NULL, WM_QUIT,
         },
     },
 };
@@ -38,9 +44,10 @@ const WINDOWS: u16 = 0x5B;
 const RETURN: u16 = 0x0D;
 /// Between the keys of a saved sequence, so that slow programs keep up.
 const KEY_GAP: Duration = Duration::from_millis(12);
-/// Between two letters. Some programs, such as the editor of Windows 11, only look up
-/// which letter it was when they get to it, and find the one that came last.
+/// Between two letters, so that a program has begun with the first.
 const LETTER_GAP: Duration = Duration::from_millis(20);
+/// How long a letter waits for a program that is busy with the one before.
+const PROGRAM_PATIENCE: u32 = 1_000;
 
 /// Turns a teacher's input into Windows input, and remembers what is held down.
 #[derive(Default)]
@@ -52,8 +59,7 @@ pub struct Injector {
 }
 
 impl Injector {
-    /// Carries out one event on the monitor that the teacher sees. Letters that a slow
-    /// network brings all at once are typed one after the other.
+    /// Carries out one event on the monitor that the teacher sees.
     pub fn apply(
         &mut self,
         event: InputEvent,
@@ -61,11 +67,18 @@ impl Injector {
         monitors: &[MonitorInfo],
     ) -> Result<(), WinError> {
         if matches!(event, InputEvent::Text(_)) {
-            let gap = self.typed.map(|typed| LETTER_GAP.saturating_sub(typed.elapsed()));
-            std::thread::sleep(gap.unwrap_or_default());
             self.typed = Some(Instant::now());
         }
         send(&self.plan(event, choice, monitors))
+    }
+
+    /// Before a letter, waits until the program in front has taken the one before. That
+    /// can take a second.
+    fn get_ready(&self, event: InputEvent) {
+        if let (InputEvent::Text(_), Some(typed)) = (event, self.typed) {
+            std::thread::sleep(LETTER_GAP.saturating_sub(typed.elapsed()));
+            wait_for_program();
+        }
     }
 
     /// What would be sent. Kept apart so that it can be tested without touching
@@ -123,6 +136,7 @@ pub fn press_keys(steps: &[KeyStep]) -> Result<(), WinError> {
                 for letter in text.chars() {
                     send(&type_letter(letter))?;
                     std::thread::sleep(LETTER_GAP);
+                    wait_for_program();
                 }
             }
             KeyStep::Pause { milliseconds } => {
@@ -132,6 +146,95 @@ pub fn press_keys(steps: &[KeyStep]) -> Result<(), WinError> {
         std::thread::sleep(KEY_GAP);
     }
     Ok(())
+}
+
+/// Waits until the program in front has finished what it is doing.
+///
+/// Windows only remembers one letter that isn't tied to a key. If a program is so busy
+/// that several wait for it, it gets the last one again and again. The editor of Windows 11
+/// is, at the first space.
+fn wait_for_program() {
+    let mut front =
+        GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    // SAFETY: the structure knows its size and outlives the call. Windows checks the
+    // window, and the message means nothing to anyone.
+    unsafe {
+        if GetGUIThreadInfo(0, &mut front).is_err() {
+            return;
+        }
+        let window = if front.hwndFocus.is_invalid() { front.hwndActive } else { front.hwndFocus };
+        if window.is_invalid() {
+            return;
+        }
+        // The first one may come before the letter, but the second comes after it.
+        for _ in 0..2 {
+            let (none, how) = ((WPARAM(0), LPARAM(0)), SMTO_ABORTIFHUNG);
+            SendMessageTimeoutW(window, WM_NULL, none.0, none.1, how, PROGRAM_PATIENCE, None);
+        }
+    }
+}
+
+/// Carries out what somebody does from elsewhere, one thing after the other. It has a
+/// thread of its own, because nothing else should have to wait for a busy program.
+pub struct InputQueue {
+    events: mpsc::Sender<Waiting>,
+    /// Goes up whenever all is let go. What was still waiting then is forgotten.
+    round: Arc<AtomicU64>,
+}
+
+struct Waiting {
+    round: u64,
+    event: InputEvent,
+    choice: MonitorChoice,
+}
+
+impl InputQueue {
+    /// `carry_out` gets every event when it is its turn.
+    pub fn new(
+        carry_out: impl FnMut(&mut Injector, InputEvent, MonitorChoice) + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::start(Injector::get_ready, carry_out)
+    }
+
+    fn start(
+        get_ready: impl Fn(&Injector, InputEvent) + Send + 'static,
+        mut carry_out: impl FnMut(&mut Injector, InputEvent, MonitorChoice) + Send + 'static,
+    ) -> io::Result<Self> {
+        let (events, waiting) = mpsc::channel::<Waiting>();
+        let round = Arc::<AtomicU64>::default();
+        let now = Arc::clone(&round);
+        std::thread::Builder::new().name("rw-input".into()).spawn(move || {
+            let mut injector = Injector::default();
+            for Waiting { round, event, choice } in waiting {
+                let is_wanted = || round == now.load(Ordering::Acquire);
+                if is_wanted() {
+                    get_ready(&injector, event);
+                }
+                // That may have changed in the meantime.
+                if is_wanted() {
+                    carry_out(&mut injector, event, choice);
+                }
+            }
+            // Nobody is left who could let go.
+            carry_out(&mut injector, InputEvent::ReleaseAll, MonitorChoice::Primary);
+        })?;
+        Ok(Self { events, round })
+    }
+
+    pub fn add(&self, event: InputEvent, choice: MonitorChoice) {
+        let round = match event {
+            InputEvent::ReleaseAll => self.round.fetch_add(1, Ordering::AcqRel) + 1,
+            _ => self.round.load(Ordering::Acquire),
+        };
+        // It only ends with the program.
+        let _ = self.events.send(Waiting { round, event, choice });
+    }
+}
+
+impl Drop for InputQueue {
+    fn drop(&mut self) {
+        self.round.fetch_add(1, Ordering::AcqRel);
+    }
 }
 
 fn send(inputs: &[INPUT]) -> Result<(), WinError> {
@@ -423,6 +526,37 @@ mod tests {
         assert_eq!(codes, [0xE9, 0xE9]);
         // SAFETY: as above.
         assert_eq!(unsafe { type_letter('\n')[0].Anonymous.ki.wVk.0 }, RETURN);
+    }
+
+    #[test]
+    fn whatever_waits_is_forgotten_when_all_is_let_go() {
+        let (seen, sees) = mpsc::channel();
+        let (go, may_go) = mpsc::channel::<()>();
+        // A program that is busy before every b.
+        let is_busy = move |_: &Injector, event| {
+            if event == InputEvent::Text('b') {
+                let _ = may_go.recv();
+            }
+        };
+        let queue = InputQueue::start(is_busy, move |_, event, _| {
+            let _ = seen.send(event);
+        })
+        .unwrap();
+        let add = |event| queue.add(event, MonitorChoice::Primary);
+        let next = || sees.recv_timeout(Duration::from_secs(10)).unwrap();
+        "abc".chars().for_each(|letter| add(InputEvent::Text(letter)));
+        assert_eq!(next(), InputEvent::Text('a'));
+        add(InputEvent::ReleaseAll);
+        add(InputEvent::Text('d'));
+        go.send(()).unwrap();
+        assert_eq!([next(), next()], [InputEvent::ReleaseAll, InputEvent::Text('d')]);
+
+        "abc".chars().for_each(|letter| add(InputEvent::Text(letter)));
+        assert_eq!(next(), InputEvent::Text('a'));
+        drop(queue);
+        go.send(()).unwrap();
+        assert_eq!(next(), InputEvent::ReleaseAll, "no key stays down");
+        assert!(sees.recv_timeout(Duration::from_secs(10)).is_err(), "and nothing comes later");
     }
 
     #[test]
