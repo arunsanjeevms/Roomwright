@@ -153,7 +153,8 @@ export const explained: Record<string, string> = {
   "MAN-09":
     "Command Prompt or PowerShell on a student’s PC, for administrators only. It is logged, and the student sees it.",
   "MAN-10": "Who did what, when, and whether it worked.",
-  "MAN-11": "Every student on the server gets a desk of their own.",
+  "MAN-11":
+    "Whoever signs in to a Remote Desktop server gets a desk of their own, with their own screen, rules and reports.",
   "MAN-12":
     "An alarm says what is gone, from which PC, since when, and who was signed in. If the part turns up in another PC, its serial number gives it away.",
 
