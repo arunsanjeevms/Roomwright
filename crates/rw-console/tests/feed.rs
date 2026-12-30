@@ -3,10 +3,13 @@
 mod common;
 
 use common::{Student, Teacher, connected, eventually};
+use jiff::Timestamp;
 use rw_cloud::PretendServer;
 use rw_console::{EventGroup, FeedSettings, KnownPc};
 use rw_link::Identity;
-use rw_proto::{PublicKey, Role};
+use rw_proto::{
+    Command, HelpCommand, Hold, Letter, LetterKind, MessageId, PublicKey, Role, TalkCommand,
+};
 use rw_student::StudentAction;
 use serde_json::Value;
 
@@ -74,6 +77,34 @@ async fn events_say_what_happened_where() {
     wait_for(&server, "pc.disconnected").await;
     let state = teacher.handle.feed();
     assert!(state.told.is_some() && state.problem.is_none() && state.lost == 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nobody_outside_reads_what_a_teacher_writes_to_students() {
+    let (teacher, _student, key) = class().await;
+    let server = PretendServer::start();
+    tell(&teacher, &server, &EventGroup::ALL);
+    let kind = LetterKind::Message { keep_open: false, lock_input: false };
+    let letter = Letter { id: MessageId(1), text: "See me after class".into(), kind };
+    let send = Command::Talk(TalkCommand::Send(letter));
+    teacher.handle.request(&key, send).await.unwrap();
+    let eyes_up = Hold { lock_input: false, eyes_up: Some("See me now".into()) };
+    teacher.handle.request(&key, Command::Help(HelpCommand::Hold(eyes_up))).await.unwrap();
+    teacher.handle.note("run.open", "LAB-01", "example.org");
+    let told = || {
+        let events = heard(&server);
+        let actions = events.iter().filter(|event| event["type"] == "teacher.action");
+        actions
+            .map(|event| (event["details"]["action"].clone(), event["details"]["detail"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let expected = [("talk.message", ""), ("help.eyes-up", ""), ("run.open", "example.org")];
+    let expected = expected.map(|(action, detail)| (action.into(), detail.into()));
+    eventually("all three are told", || told() == expected).await;
+    assert!(server.heard().iter().all(|it| !it.text().contains("See me")));
+    // The console's own log has it.
+    let log = teacher.handle.actions(Timestamp::MIN, Timestamp::MAX, 9).unwrap();
+    assert!(log.iter().any(|it| it.record.detail == "See me after class"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
