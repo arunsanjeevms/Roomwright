@@ -24,6 +24,7 @@ use crate::{
 pub enum SecretFor {
     Storage,
     Events,
+    History,
 }
 
 /// Keeps a secret where only this user can read it.

@@ -1,4 +1,5 @@
-//! Keeps the secrets of the storage and of the system that hears about events.
+//! Keeps the secrets of the storage, of the system that hears about events, and of the
+//! shared history.
 //!
 //! Windows seals the files for this user, and nothing about them is in the settings.
 
@@ -22,6 +23,7 @@ impl SecretFiles {
         self.folder.join(match what {
             SecretFor::Storage => "storage.rwkey",
             SecretFor::Events => "events.rwkey",
+            SecretFor::History => "history.rwkey",
         })
     }
 
@@ -29,6 +31,7 @@ impl SecretFiles {
         let purpose = match what {
             SecretFor::Storage => "storage for recordings",
             SecretFor::Events => "events for other systems",
+            SecretFor::History => "shared history",
         };
         SecretFile::new(self.path(what), purpose, Scope::User)
     }
@@ -44,7 +47,7 @@ impl SecretFiles {
 
     pub fn keep(&self, what: SecretFor, kept: &KeptSecret) -> Result<(), SecretFileError> {
         let is_needed = match what {
-            SecretFor::Storage => false,
+            SecretFor::Storage | SecretFor::History => false,
             // The address is as secret as the rest.
             SecretFor::Events => !kept.purpose.is_empty(),
         };
