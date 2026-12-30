@@ -97,10 +97,10 @@ SHA-256 checksum, so you can compare it, or you can [build it yourself](#build-i
 | Remote control, keyboard lock, eyes up, clipboard, key sequences | Working with made-up students. Needs testing with a real keyboard, on a second PC |
 | Messages, questions with collected answers, hand-up button | Working |
 | Student service, tray icon, banner and panel | Built. Needs testing on a second PC |
-| Screen sharing, files, programs, sound, power, command line, recording, reports, name lists, missing hardware, what each PC is and has, a password and profile for each teacher | Working with made-up students, in the source here. They come with the next version |
+| Screen sharing, speaking to the class, calls, files, programs, sound, power, command line, recording, reports, name lists, missing hardware, what each PC is and has, a password and profile for each teacher | Working with made-up students, in the source here. They come with the next version |
 | Rules for programs, websites, the internet, USB drives, printing and time | The same. What they change in Windows needs testing on a second PC |
 | Installer for the teacher console, with a practice class | Working. The student program joins it after its tests on a second PC |
-| Cameras, voice | Planned |
+| Cameras | Planned |
 
 [FEATURE_PARITY.md](FEATURE_PARITY.md) lists every planned feature and its state.
 [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) has the milestones and the reasons
@@ -200,7 +200,7 @@ License.
 ## Screenshots
 
 <!-- screenshots -->
-All 113 of them show the program itself with its practice class, where every student is made up.
+All 120 of them show the program itself with its practice class, where every student is made up.
 Click one to see it in full size, or [turn the pages on the website](https://roomwright.arunsanjeev.dev).
 
 <details open>
@@ -252,7 +252,7 @@ Click one to see it in full size, or [turn the pages on the website](https://roo
 </details>
 
 <details open>
-<summary><b>Talk</b> (7 pictures)</summary>
+<summary><b>Talk</b> (14 pictures)</summary>
 <br>
 
 <table>
@@ -268,6 +268,17 @@ Click one to see it in full size, or [turn the pages on the website](https://roo
 </tr>
 <tr>
 <td width="33%" valign="top"><a href="site/src/shots/message-read.webp"><img src="site/src/shots/small/message-read.webp" alt="14 of 23 students have read the message. It stays in the list at the side for the rest of the lesson, and can be taken away again."></a><br><b>Who has read it</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/voice-class.webp"><img src="site/src/shots/small/voice-class.webp" alt="A bar across the top says that 23 of 24 students hear you and that Sam Okafor’s sound is off, and shows how loud you are. Sam’s desk has a small mark as well."></a><br><b>Speak to the whole class</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/student-banner-speaking.webp"><img src="site/src/shots/small/student-banner-speaking.webp" alt="A blue banner at the top of the screen: Ms Okonkwo is speaking to you."></a><br><b>What the class sees meanwhile</b></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="site/src/shots/voice-calling.webp"><img src="site/src/shots/small/voice-calling.webp" alt="The console is calling Priya Nair. Neither of you hears anything before they accept."></a><br><b>Call one student</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/student-call.webp"><img src="site/src/shots/small/student-call.webp" alt="A small window on the student’s screen: Ms Okonkwo would like to talk with you. Your microphone goes on if you accept. The buttons are Not now and Accept."></a><br><b>The student decides</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/voice-talking.webp"><img src="site/src/shots/small/voice-talking.webp" alt="Talking with Priya Nair for 24 seconds, all of it recorded. Two meters show how loud you both are, beside the buttons to stop recording, to mute your microphone and to hang up."></a><br><b>A conversation</b></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="site/src/shots/voice-close-up.webp"><img src="site/src/shots/small/voice-close-up.webp" alt="Priya Nair’s screen during the call. The banner and a small window say that the microphone is on and that Ms Okonkwo is recording, with a button to hang up."></a><br><b>The student can always see it</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/voice-again.webp"><img src="site/src/shots/small/voice-again.webp" alt="A recorded conversation as two rows of bars, the teacher above and the student below. Playback skips silence, and a copy can be saved as a WAV file."></a><br><b>Listen to it again</b></td>
 </tr>
 </table>
 </details>
