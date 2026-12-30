@@ -26,12 +26,27 @@ pub enum VoiceCommand {
     End(CallId),
 }
 
+/// Why a student PC has ended a call.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HungUp {
+    /// The student didn't want to talk, or no longer does.
+    ByStudent,
+    /// Their keyboard and mouse are locked, or a teacher uses them. Whether somebody is
+    /// listened to is up to them alone.
+    NotFree,
+    SignedOut,
+    /// The PC couldn't go on.
+    Broken(String),
+}
+
 /// What a student PC has to say about a voice.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VoiceEvent {
     Accepted(CallId),
-    /// The student didn't want to talk, or has hung up.
-    Ended(CallId),
+    Ended {
+        call: CallId,
+        why: HungUp,
+    },
     /// How loud the voice is there, in percent and 0 while the sound is off, or why it
     /// can't be heard at all.
     Heard {
