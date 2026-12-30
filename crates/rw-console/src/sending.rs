@@ -489,6 +489,18 @@ impl ConsoleHandle {
         !desk.secret.for_purpose(&storage.purpose()).is_empty()
     }
 
+    /// Tells what is wrong with these settings, as far as this PC can know it.
+    pub fn check_storage(
+        &self,
+        storage: &StorageSettings,
+        secret: Option<&Secret>,
+    ) -> Result<(), String> {
+        let kept = lock(&self.shared.sending.desk).secret.for_purpose(&storage.purpose());
+        let secret = secret.unwrap_or(&kept);
+        let opened = open_storage(storage, secret, &self.shared.sending.asker);
+        opened.map(drop).map_err(|problem| problem.to_string())
+    }
+
     /// Sends a small file to see whether the settings are right.
     pub fn try_storage(
         &self,
