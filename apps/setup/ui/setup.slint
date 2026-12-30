@@ -2,28 +2,115 @@
 
 import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
-import { Words, Fine, Heading, Glyph, Rule, PushButton, Tone, CheckRow, Notice } from "@rw/controls.slint";
+import { Words, Fine, Heading, Glyph, Rule, FocusRing, Pressable, PushButton, Tone, CheckRow, Notice } from "@rw/controls.slint";
 
-export enum Step { ready, working, done }
+export { Theme }
+
+export enum Page { choose, teacher, student, working, done }
+
+// Who an enrolment file is from, and what it allows.
+export struct Enrolment {
+    console: string,
+    school: string,
+    may: string,
+    // One sentence for each thing that needs saying.
+    also: string,
+    until: string,
+}
+
+// One of the two kinds of PC.
+component Choice {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> text;
+    in property <string> installed;
+    callback clicked;
+    forward-focus: press;
+
+    vertical-stretch: 0;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.text;
+    accessible-action-default => { press.clicked(); }
+
+    Rectangle {
+        border-radius: Theme.corner;
+        border-width: 1px;
+        border-color: press.hovered ? Theme.blue : Theme.frame;
+        background: press.pressed ? Theme.blue-wash : press.hovered ? Theme.board : Theme.panel;
+        animate background, border-color { duration: Theme.quick; }
+    }
+
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 16px;
+        cross-axis-alignment: center;
+
+        Rectangle {
+            width: 44px;
+            height: 44px;
+            border-radius: 10px;
+            background: Theme.blue-wash;
+            Glyph { source: root.icon; size: 26px; colorize: Theme.blue; }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Words { text: root.title; font-size: Theme.lead; font-weight: 600; }
+            Fine { text: root.text; wrap: word-wrap; font-size: 13px; }
+            if root.installed != "": Fine {
+                text: @tr("Version {} is installed", root.installed);
+                font-size: 13px;
+                color: Theme.green;
+            }
+        }
+
+        Glyph { source: Icons.chevron-right; colorize: Theme.soft; }
+    }
+
+    press := Pressable { clicked => { root.clicked(); } }
+    if press.focused: FocusRing { }
+}
 
 export component SetupWindow inherits Window {
     in property <string> version;
-    // The version that is on this PC already, or nothing.
-    in property <string> installed;
-    in property <string> folder;
-    in property <int> megabytes;
+    // The versions that are on this PC already, or nothing.
+    in property <string> teacher-installed;
+    in property <string> student-installed;
+    in property <string> teacher-folder;
+    in property <int> teacher-megabytes;
+    in property <int> student-megabytes;
     in property <string> problem;
-    in-out property <Step> step: Step.ready;
+    // What else to know after it went well.
+    in property <string> warning;
+    // What the teacher's console calls this PC, such as "LAB-07, 10.0.4.17".
+    in property <string> this-pc;
+    in property <bool> is-administrator;
+    in property <string> file;
+    in property <Enrolment> enrolment;
+    in-out property <Page> page: Page.choose;
+    in-out property <bool> for-student;
     in-out property <bool> on-desktop: true;
 
-    callback install(on-desktop: bool);
+    callback look-for-file;
+    callback choose-file;
+    callback install;
     callback open(practice: bool);
     callback leave;
 
+    property <string> installed: root.for-student ? root.student-installed : root.teacher-installed;
+    property <bool> busy: root.page == Page.working;
+    // While it works, the page from before stays in view.
+    property <bool> shows-teacher: root.page == Page.teacher || (root.busy && !root.for-student);
+    property <bool> shows-student: root.page == Page.student || (root.busy && root.for-student);
+    property <bool> can-install: !root.busy && (!root.for-student || root.file != "" || root.student-installed != "");
+
     title: @tr("Roomwright setup");
     icon: Icons.mark;
-    width: 560px;
-    height: 430px;
+    width: 580px;
+    height: 500px;
     background: Theme.panel;
     default-font-family: Theme.font;
     default-font-size: Theme.body;
@@ -47,11 +134,16 @@ export component SetupWindow inherits Window {
                 horizontal-stretch: 1;
                 alignment: center;
                 Heading {
-                    text: root.step == Step.done ? @tr("Roomwright is ready") : root.installed == "" ? @tr("Install Roomwright") : @tr("Update Roomwright");
+                    text: root.page == Page.done ? (root.for-student ? @tr("This PC is ready") : @tr("Roomwright is ready"))
+                        : root.page != Page.choose && root.installed != "" ? @tr("Update Roomwright")
+                        : @tr("Install Roomwright");
                     font-size: Theme.title;
                 }
                 Fine {
-                    text: root.installed == "" || root.step == Step.done ? @tr("Version {}, the teacher console", root.version) : @tr("From version {} to {}", root.installed, root.version);
+                    text: root.page == Page.choose ? @tr("Version {}", root.version)
+                        : root.page != Page.done && root.installed != "" && root.installed != root.version ? @tr("From version {} to {}", root.installed, root.version)
+                        : root.for-student ? @tr("Version {}, for a student's PC", root.version)
+                        : @tr("Version {}, the teacher console", root.version);
                     font-size: Theme.body;
                 }
             }
@@ -64,22 +156,111 @@ export component SetupWindow inherits Window {
             padding-right: 28px;
             spacing: 14px;
 
-            if root.step != Step.done: VerticalLayout {
+            if root.page == Page.choose: VerticalLayout {
+                spacing: 12px;
+                Words { text: @tr("Who uses this PC?"); font-size: Theme.lead; }
+                Choice {
+                    icon: Icons.plan;
+                    title: @tr("A teacher");
+                    text: @tr("See and help the class from here. It is only for your Windows account and needs no administrator.");
+                    installed: root.teacher-installed;
+                    clicked => {
+                        root.for-student = false;
+                        root.page = Page.teacher;
+                    }
+                }
+                Choice {
+                    icon: Icons.desktop;
+                    title: @tr("Students");
+                    text: @tr("Lets a teacher see and help on this PC. It is for everybody who signs in here and needs an administrator.");
+                    installed: root.student-installed;
+                    clicked => {
+                        root.for-student = true;
+                        root.page = Page.student;
+                        root.look-for-file();
+                    }
+                }
+            }
+
+            if root.shows-teacher: VerticalLayout {
                 spacing: 14px;
                 Words {
                     wrap: word-wrap;
-                    text: @tr("This installs the program for a teacher's PC, for your Windows account only. It needs {} MB and no administrator.", root.megabytes);
+                    text: @tr("This installs the program for a teacher's PC, for your Windows account only. It needs {} MB and no administrator.", root.teacher-megabytes);
                 }
-                Fine { text: root.folder; overflow: elide; font-size: 13px; }
+                Fine { text: root.teacher-folder; overflow: elide; font-size: 13px; }
                 CheckRow {
                     text: @tr("Put a shortcut on the desktop");
-                    enabled: root.step == Step.ready;
+                    enabled: !root.busy;
                     checked <=> root.on-desktop;
                 }
-                if root.problem != "" && root.step == Step.ready: Notice { text: root.problem; icon: Icons.warning; }
             }
 
-            if root.step == Step.done: VerticalLayout {
+            if root.shows-student: VerticalLayout {
+                spacing: 12px;
+                Words {
+                    wrap: word-wrap;
+                    text: root.student-installed == ""
+                        ? @tr("Teachers can then see this PC and help on it. A sign beside the clock always shows that. It needs {} MB.", root.student-megabytes)
+                        : @tr("This PC is set up already. It only needs an enrolment file to let another teacher in.");
+                }
+
+                Rectangle {
+                    border-radius: Theme.corner;
+                    border-width: 1px;
+                    border-color: Theme.frame;
+                    background: Theme.board;
+
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            cross-axis-alignment: center;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Words {
+                                    text: root.file == "" ? @tr("Enrolment file") : root.enrolment.console;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                }
+                                Fine {
+                                    text: root.file == "" ? @tr("From the teacher's console: “Add student PCs” in its Room menu") : root.enrolment.school;
+                                    overflow: elide;
+                                    font-size: 13px;
+                                }
+                            }
+                            PushButton {
+                                text: root.file == "" ? @tr("Choose…") : @tr("Change…");
+                                label: @tr("Choose the enrolment file");
+                                icon: Icons.file;
+                                enabled: !root.busy;
+                                clicked => { root.choose-file(); }
+                            }
+                        }
+
+                        if root.file != "": Words { text: root.enrolment.may; wrap: word-wrap; }
+                        if root.file != "" && root.enrolment.also != "": Words { text: root.enrolment.also; wrap: word-wrap; }
+                        if root.file != "": Fine { text: root.enrolment.until; font-size: 13px; }
+                    }
+                }
+
+                if root.problem == "": Notice {
+                    text: @tr("This part is new and still being tested. Try it on one PC before you set up a whole room.");
+                    icon: Icons.warning;
+                }
+            }
+
+            if (root.page == Page.teacher || root.page == Page.student) && root.problem != "": Notice {
+                text: root.problem;
+                icon: Icons.warning;
+                marker: Theme.red;
+                wash: Theme.red-wash;
+            }
+
+            if root.page == Page.done && !root.for-student: VerticalLayout {
                 spacing: 14px;
                 Words {
                     wrap: word-wrap;
@@ -87,12 +268,31 @@ export component SetupWindow inherits Window {
                 }
                 Words {
                     wrap: word-wrap;
-                    text: @tr("The program for student PCs comes with a later version, once it has been tested on them.");
+                    text: @tr("For the student PCs, choose “Add student PCs” in its Room menu and save an enrolment file. Then run this installer on each of them, with the file beside it.");
                 }
+            }
+
+            if root.page == Page.done && root.for-student: VerticalLayout {
+                spacing: 14px;
+                Words {
+                    wrap: word-wrap;
+                    text: root.enrolment.console == "" ? @tr("The teachers who could see this PC before can see it again.")
+                        : @tr("{} can see this PC from now on. On the teacher's PC, choose “Add student PCs” in the Room menu and add it there.", root.enrolment.console);
+                }
+                Words {
+                    wrap: word-wrap;
+                    text: @tr("This PC is {}.", root.this-pc);
+                    font-weight: 600;
+                }
+                Words {
+                    wrap: word-wrap;
+                    text: @tr("Whoever uses this PC finds Roomwright beside the clock, with everything that teachers can see and do.");
+                }
+                if root.warning != "": Notice { text: root.warning; icon: Icons.warning; }
             }
         }
 
-        HorizontalLayout {
+        if !root.shows-student: HorizontalLayout {
             padding-left: 28px;
             padding-right: 28px;
             padding-bottom: 14px;
@@ -109,25 +309,33 @@ export component SetupWindow inherits Window {
             padding-left: 28px;
             padding-right: 28px;
             spacing: 10px;
-            alignment: end;
 
-            if root.step != Step.done: PushButton {
+            if root.shows-teacher || root.shows-student: PushButton {
+                text: @tr("Back");
+                icon: Icons.chevron-left;
+                enabled: !root.busy;
+                clicked => { root.page = Page.choose; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.page != Page.done: PushButton {
                 text: @tr("Cancel");
-                enabled: root.step == Step.ready;
+                enabled: !root.busy;
                 clicked => { root.leave(); }
             }
-            if root.step != Step.done: PushButton {
-                text: root.step == Step.working ? @tr("Installing…") : root.installed == "" ? @tr("Install") : @tr("Update");
+            if root.shows-teacher || root.shows-student: PushButton {
+                text: root.busy ? @tr("Installing…") : root.installed == "" ? @tr("Install") : @tr("Update");
+                icon: root.for-student && !root.is-administrator ? Icons.protected : @image-url("");
                 tone: Tone.primary;
-                enabled: root.step == Step.ready;
-                clicked => {
-                    root.step = Step.working;
-                    root.install(root.on-desktop);
-                }
+                enabled: root.can-install;
+                clicked => { root.install(); }
             }
-            if root.step == Step.done: PushButton { text: @tr("Close"); clicked => { root.leave(); } }
-            if root.step == Step.done: PushButton { text: @tr("Open the practice class"); icon: Icons.group; clicked => { root.open(true); } }
-            if root.step == Step.done: PushButton { text: @tr("Open Roomwright"); tone: Tone.primary; clicked => { root.open(false); } }
+            if root.page == Page.done: PushButton {
+                text: @tr("Close");
+                tone: root.for-student ? Tone.primary : Tone.plain;
+                clicked => { root.leave(); }
+            }
+            if root.page == Page.done && !root.for-student: PushButton { text: @tr("Open the practice class"); icon: Icons.group; clicked => { root.open(true); } }
+            if root.page == Page.done && !root.for-student: PushButton { text: @tr("Open Roomwright"); tone: Tone.primary; clicked => { root.open(false); } }
         }
     }
 }
