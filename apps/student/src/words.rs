@@ -4,8 +4,8 @@ use jiff::{Timestamp, ToSpan, tz::TimeZone};
 use rw_policy::limits::time_in_words;
 use rw_proto::{Blocked, PowerAction, ScreenState, SiteDetail, UsageSettings};
 use rw_student::{
-    Deed, News, NotesShown, RulesShown, Scene, SharedScreen, SoundLimit, TimeLeft, VoiceHere,
-    VoiceStage, Watching,
+    CameraStage, Deed, News, NotesShown, RulesShown, Scene, SharedScreen, SoundLimit, TimeLeft,
+    VoiceHere, VoiceStage,
 };
 
 use crate::ui::{BannerKind, NoteKind, ViewerRow};
@@ -298,6 +298,10 @@ pub fn news(News { from, deed }: &News) -> (NoteKind, String) {
             let text = format!("{from} wanted to talk with you. You can put your hand up.");
             (NoteKind::Talk, text)
         }
+        Deed::WantedToSee => {
+            let text = format!("{from} wanted to see you through your camera. It stayed off.");
+            (NoteKind::Camera, text)
+        }
         Deed::OpenedCommandLine => {
             (NoteKind::CommandLine, format!("{from} opened a command line on this PC"))
         }
@@ -360,6 +364,7 @@ pub fn takes_longer(deed: &Deed) -> bool {
             | Deed::TimeIsShort { .. }
             | Deed::KeepsNotes(_)
             | Deed::WantedToTalk
+            | Deed::WantedToSee
             | Deed::LeftPage { text: Some(_), .. }
     )
 }
