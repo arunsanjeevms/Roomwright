@@ -211,6 +211,7 @@ impl Show {
             }),
             paste: Box::new(move || Ok(pasted.borrow().clone())),
             teacher: Some(SignedIn { profiles, id: FIRST, identity }),
+            open_guide: Box::new(|| Ok(())),
             open_practice: None,
             screen: Box::new(MadeUpScreen::new(&stage)?),
             keep_key: Box::new(|_| Ok(())),
