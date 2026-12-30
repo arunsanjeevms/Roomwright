@@ -4,13 +4,14 @@ use hmac::{Hmac, KeyInit, Mac};
 use jiff::Timestamp;
 use rw_proto::{PublicKey, Role};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::LinkError;
 
 const FORMAT: u32 = 1;
 const PROOF_LABEL: &[u8] = b"roomwright enrolment 1";
+const PRINT_LABEL: &[u8] = b"roomwright fingerprint 1";
 
 #[derive(Debug, thiserror::Error)]
 pub enum EnrolmentError {
@@ -46,6 +47,12 @@ impl Token {
     /// Checks a proof in constant time.
     pub fn verify(&self, binding: &[u8; 32], student: &PublicKey, proof: &[u8; 32]) -> bool {
         self.mac(binding, student).verify_slice(proof).is_ok()
+    }
+
+    /// Tells whether this is a token that was used before, without giving it away.
+    pub fn fingerprint(&self) -> String {
+        let hash = Sha256::new().chain_update(PRINT_LABEL).chain_update(self.0.as_slice());
+        data_encoding::BASE32_NOPAD.encode(&hash.finalize())
     }
 
     fn mac(&self, binding: &[u8; 32], student: &PublicKey) -> Hmac<Sha256> {
@@ -216,6 +223,15 @@ mod tests {
         assert!(!token.verify(&[9; 32], &student, &proof));
         assert!(!token.verify(&binding, &PublicKey([3; 32]), &proof));
         assert!(!Token::generate().unwrap().verify(&binding, &student, &proof));
+    }
+
+    #[test]
+    fn a_fingerprint_tells_tokens_apart_and_hides_them() {
+        let (token, other) = (Token::generate().unwrap(), Token::generate().unwrap());
+        assert_eq!(token.fingerprint(), token.clone().fingerprint());
+        assert_ne!(token.fingerprint(), other.fingerprint());
+        let secret = data_encoding::BASE32_NOPAD.encode(token.0.as_slice());
+        assert!(!token.fingerprint().contains(&secret[..8]));
     }
 
     #[test]
