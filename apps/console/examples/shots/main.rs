@@ -10,7 +10,7 @@ mod slide;
 
 use std::{error::Error, path::PathBuf, process::Command, time::Duration};
 
-use roomwright_console::ui::{DeskState, DeskView, SheetKind, TapeState};
+use roomwright_console::ui::{DeskState, DeskView, SheetKind, TapeState, VoiceState};
 use show::{Show, click_in};
 use slint::{Model, language::ColorScheme, platform::Key};
 
@@ -22,7 +22,7 @@ type Scene = (&'static str, fn(&Show) -> Done);
 /// The alarm goes off when the class starts, so this comes first.
 const ALARM: &str = "equipment";
 
-const CLASS: [Scene; 31] = [
+const CLASS: [Scene; 32] = [
     (ALARM, equipment),
     ("room", room),
     ("chosen", chosen),
@@ -35,6 +35,7 @@ const CLASS: [Scene; 31] = [
     ("help", help),
     ("share", share),
     ("their-screen", their_screen),
+    ("voice", voice),
     ("keys", keys),
     ("open", open),
     ("programs", programs),
@@ -267,6 +268,52 @@ fn share(show: &Show) -> Done {
     show.click("Stop showing");
     show.escape();
     show.wait(A_MOMENT);
+    Ok(())
+}
+
+fn voice(show: &Show) -> Done {
+    let is = |desk: &DeskView, state| desk.voice == state;
+    show.click("Speak to them");
+    // Those without sound come first, and then the others.
+    show.until("somebody can't hear it", || {
+        show.desks().iter().any(|desk| is(desk, VoiceState::Deaf))
+    });
+    show.wait(Duration::from_secs(2));
+    show.save("voice-class")?;
+    show.click("Mute");
+    show.wait(A_MOMENT);
+    show.save("voice-muted")?;
+    show.click("Stop speaking");
+
+    show.click("Priya Nair");
+    show.click("Talk with this student");
+    show.wait(Duration::from_millis(600));
+    show.save("voice-calling")?;
+    show.until("the student takes it", || {
+        show.desks().iter().any(|desk| is(desk, VoiceState::Talking))
+    });
+    show.click("Record the conversation");
+    // Long enough for both of them to say something a few times.
+    show.wait(Duration::from_secs(24));
+    show.save("voice-talking")?;
+    show.colours(ColorScheme::Dark);
+    show.save("voice-talking-dark")?;
+    show.colours(ColorScheme::Light);
+    show.look_at("Priya Nair", |look| look.save("voice-close-up"))?;
+    show.click("Hang up");
+    show.wait(A_MOMENT);
+    show.escape();
+
+    show.dialog(SheetKind::Recordings);
+    show.save("voice-recordings")?;
+    show.play("Priya Nair", |player| {
+        player.jump_to_the_middle();
+        player.at(r"C:\Users\Ms Okonkwo\Videos\Roomwright");
+        player.save("voice-again")?;
+        player.colours(ColorScheme::Dark);
+        player.save("voice-again-dark")
+    })?;
+    show.escape();
     Ok(())
 }
 
