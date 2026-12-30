@@ -150,6 +150,46 @@ async fn recordings_arrive_and_are_not_sent_twice() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_what_is_chosen_goes_if_that_is_wanted() {
+    let shelf = Shelf::new();
+    let (chosen, _) = shelf.add("Léa.mp4", 2, RecordedAs::Film, 50);
+    let (other, _) = shelf.add("Tom.mp4", 1, RecordedAs::Film, 50);
+    let (server, teacher) = (server(), shelf.open().await);
+    let by_hand = || SendingSettings { since: None, ..to(&server, 0) };
+    teacher.handle.set_sending(by_hand(), Some(Secret::new(SECRET))).unwrap();
+    let sending = teacher.handle.sending();
+    assert!(sending.is_on && sending.waiting() == 0);
+    teacher.handle.send_recordings(&[chosen]).unwrap();
+    eventually("the chosen one has arrived", || is_sent(&teacher, chosen)).await;
+    assert_eq!(teacher.handle.sending().states.get(&other), None);
+
+    // Whoever switches it off doesn't want to hear of the rest again.
+    server.refuse(503);
+    teacher.handle.send_recordings(&[other]).unwrap();
+    assert_eq!(teacher.handle.sending().waiting(), 1);
+    teacher.handle.set_sending(SendingSettings::default(), None).unwrap();
+    assert!(!teacher.handle.sending().is_on);
+    server.accept();
+    teacher.handle.set_sending(by_hand(), Some(Secret::new(SECRET))).unwrap();
+    let sending = teacher.handle.sending();
+    assert!(is_sent(&teacher, chosen) && sending.waiting() == 0);
+    teacher.handle.send_recordings(&[chosen]).unwrap();
+    assert_eq!((teacher.handle.sending().waiting(), server.names().len()), (0, 1));
+
+    // Another storage may have what the first one has.
+    let mut another = by_hand();
+    another.storage.bucket = "archive".into();
+    teacher.handle.set_sending(another, Some(Secret::new(SECRET))).unwrap();
+    teacher.handle.send_recordings(&[chosen]).unwrap();
+    eventually("it is there as well", || {
+        let states = teacher.handle.sending().states;
+        matches!(states.get(&chosen), Some(SendState::Sent { place, .. }) if place == "archive")
+    })
+    .await;
+    assert_eq!(server.names().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_problem_is_told_and_new_settings_solve_it() {
     let shelf = Shelf::new();
     let (film, _) = shelf.add("Léa.mp4", 1, RecordedAs::Film, 50);
