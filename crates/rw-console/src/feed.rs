@@ -100,7 +100,7 @@ enum News {
 }
 
 enum Order {
-    News(Timestamp, News),
+    News(Timestamp, Box<News>),
     /// Who knows the names of the PCs.
     Names(Weak<Shared>),
     Hook(Option<Arc<Hook>>, Option<String>),
@@ -177,25 +177,25 @@ impl Feed {
             _ => return,
         };
         if self.wants(group) {
-            self.order(Order::News(Timestamp::now(), News::Event(event.clone())));
+            self.order(Order::News(Timestamp::now(), Box::new(News::Event(event.clone()))));
         }
     }
 
     pub(crate) fn hear_action(&self, at: Timestamp, record: &ActionRecord) {
         if self.wants(EventGroup::Actions) {
-            self.order(Order::News(at, News::Action(record.clone())));
+            self.order(Order::News(at, Box::new(News::Action(record.clone()))));
         }
     }
 
     pub(crate) fn recording_finished(&self, entry: &RecordingEntry) {
         if self.wants(EventGroup::Recordings) {
-            self.order(Order::News(Timestamp::now(), News::Finished(entry.clone())));
+            self.order(Order::News(Timestamp::now(), Box::new(News::Finished(entry.clone()))));
         }
     }
 
     pub(crate) fn recording_sent(&self, entry: &RecordingEntry) {
         if self.wants(EventGroup::Recordings) {
-            self.order(Order::News(Timestamp::now(), News::Sent(entry.clone())));
+            self.order(Order::News(Timestamp::now(), Box::new(News::Sent(entry.clone()))));
         }
     }
 
@@ -255,7 +255,7 @@ impl Desk {
             let mut is_over = false;
             for order in first.into_iter().chain(inbox.try_iter()).take(BATCH) {
                 match order {
-                    Order::News(at, news) => events.extend(self.in_words(at, news)),
+                    Order::News(at, news) => events.extend(self.in_words(at, *news)),
                     Order::Names(names) => self.names = names,
                     Order::Hook(hook, problem) => {
                         if hook.is_none() && problem.is_none() {
