@@ -193,6 +193,8 @@ pub struct Surroundings {
     pub sound_alarm: Box<dyn Fn()>,
     /// Who is signed in, and the others who can. `None` in the practice class.
     pub teacher: Option<SignedIn>,
+    /// Opens the illustrated guide.
+    pub open_guide: Box<dyn Fn() -> Result<(), String>>,
     /// Opens another console with a made-up class. `None` in that console.
     pub open_practice: Option<OpenPractice>,
     pub zone: TimeZone,
@@ -447,6 +449,11 @@ impl App {
             app.save_places(&places);
         });
         on!(self, on_save_settings(settings) => |app| app.save_settings(&settings));
+        on!(self, on_open_guide() => |app| {
+            if let Err(problem) = (app.around.open_guide)() {
+                app.toast(&format!("The guide can't be opened: {problem}"));
+            }
+        });
         on!(self, on_open_practice() => |app| {
             if let Some(Err(error)) = app.around.open_practice.as_ref().map(|open| open()) {
                 app.tell("The practice class didn't start", &format!("The reason: {error}."));
