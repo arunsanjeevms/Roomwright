@@ -23,6 +23,8 @@ use crate::{
 };
 
 const PASSWORD: &str = "blue whale ü";
+/// What whoever looks after the database reads.
+const PAGE: &str = include_str!("../../../DATABASE.md");
 
 struct Server {
     process: Child,
@@ -310,4 +312,62 @@ fn a_real_server_keeps_the_history() {
     assert!(refused.to_string().starts_with("the account isn't allowed to do that"), "{refused}");
     // After a refusal the connection can still be used.
     assert_eq!(writer.pcs().unwrap(), [pc_of("Chloe Martin")]);
+
+    the_page_is_right(&server, &mut admin);
+}
+
+/// Does what the page for whoever looks after the database says, step by step.
+fn the_page_is_right(server: &Server, admin: &mut Database) {
+    let blocks: Vec<&'static str> =
+        PAGE.split("```sql\n").skip(1).filter_map(|rest| rest.split("```").next()).collect();
+    let (first, others) = blocks.split_first().unwrap();
+    // Here, passwords were kept in the old way before. That's what the first line is for.
+    // A database can't be made together with something else.
+    for question in first.split_inclusive(";\n") {
+        admin.run(question).unwrap();
+    }
+    let password_of = |block: &'static str| {
+        block.split("PASSWORD '").nth(1).and_then(|rest| rest.split('\'').next()).unwrap()
+    };
+    let sign_in = |user: &str, password: &str| {
+        SharedHistory::open(&server.confirmed(user, "roomwright"), &Secret::new(password)).unwrap()
+    };
+    let mut history = sign_in("roomwright", password_of(first));
+    history.tell_pcs(&[pc_of("Amira Khan")]).unwrap();
+    let sent = notes();
+    let many: Vec<_> = (0..20_000)
+        .map(|index| {
+            let SharedNote { pc, note, .. } = sent[index % sent.len()].clone();
+            let began = 1_800_000_000_000 + index as i64 * 60_000;
+            SharedNote { pc, number: index as u64, note: UsageNote { began, ..note } }
+        })
+        .collect();
+    for part in many.chunks(2_000) {
+        history.add_notes(part).unwrap();
+    }
+    let mut owner = server.database("admin", "roomwright").unwrap();
+    let mut size = 0;
+    let question = "SELECT pg_total_relation_size('roomwright_usage')";
+    owner.ask(question, &[], |row| size = row[0].unwrap().parse::<usize>().unwrap()).unwrap();
+    println!("{} bytes for each note", size / many.len());
+
+    for block in others {
+        owner.run(block).unwrap_or_else(|error| panic!("{error} in {block}"));
+        let Some(words) = block.strip_prefix("CREATE ROLE ") else { continue };
+        let user = words.split(' ').next().unwrap();
+        let mut history = sign_in(user, password_of(block));
+        let is_reader = user == "reader";
+        let rights = Rights { write: !is_reader, read: is_reader, delete: false };
+        assert_eq!(history.rights().unwrap(), rights, "{user}");
+    }
+}
+
+#[test]
+fn the_page_explains_every_column() {
+    let columns = crate::history::MAKE.lines().filter_map(|line| line.strip_prefix("    "));
+    let names: Vec<&str> = columns.filter_map(|line| line.split(' ').next()).collect();
+    assert!(names.len() > 25);
+    for name in names.into_iter().filter(|name| *name != "PRIMARY") {
+        assert!(PAGE.contains(&format!("`{name}`")), "{name} isn't on the page");
+    }
 }
