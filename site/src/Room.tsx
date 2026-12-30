@@ -171,7 +171,8 @@ export function Room() {
         </div>
         <div className="tray-says">
           <p aria-live={touring ? "off" : "polite"}>
-            {now.says} {now.state !== "works" && <Badge state={now.state} />}
+            {now.says}{" "}
+            {now.state !== "works" && now.state !== "proven" && <Badge state={now.state} />}
           </p>
           {mode === "ask" && <Tally />}
           {!calm && (

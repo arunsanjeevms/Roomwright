@@ -230,7 +230,7 @@ export function Tour() {
           </button>
           <figcaption>
             <span aria-live={touring ? "off" : "polite"}>{text}</span>
-            {picture.state !== "works" ? (
+            {picture.state !== "works" && picture.state !== "proven" ? (
               <Badge state={picture.state} />
             ) : (
               <span className="version">Version {release.version}</span>

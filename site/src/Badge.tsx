@@ -2,6 +2,7 @@ import { Icon } from "./Icon";
 import { type State, stateNames } from "./parity";
 
 export const stateIcons: Record<State, string> = {
+  proven: "desktop",
   works: "check",
   next: "download",
   built: "clock",

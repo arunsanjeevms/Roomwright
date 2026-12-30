@@ -1,7 +1,7 @@
 import source from "../../FEATURE_PARITY.md?raw";
 import { chapters, explained } from "./explained";
 
-export type State = "works" | "next" | "built" | "planned";
+export type State = "proven" | "works" | "next" | "built" | "planned";
 
 export interface Feature {
   id: string;
@@ -24,7 +24,7 @@ const states: Record<string, State> = {
   Built: "built",
   Next: "next",
   Tested: "works",
-  Device: "works",
+  Device: "proven",
 };
 
 function wordsFor<T>(words: Record<string, T>, what: string): T {
@@ -52,7 +52,8 @@ export const groups: Group[] = source
 export const features = groups.flatMap((group) => group.features);
 
 export const stateNames: Record<State, string> = {
-  works: "Works now",
+  proven: "Works on installed PCs",
+  works: "Works in the practice class",
   next: "In the next version",
   built: "Still being tested",
   planned: "Planned",
@@ -65,6 +66,6 @@ export function stateOf(...ids: string[]): State {
     if (!feature) throw new Error(`there is no feature ${id}`);
     return feature.state;
   });
-  const furthestBehind: State[] = ["planned", "built", "next"];
-  return furthestBehind.find((state) => found.includes(state)) ?? "works";
+  const furthestBehind: State[] = ["planned", "built", "next", "works"];
+  return furthestBehind.find((state) => found.includes(state)) ?? "proven";
 }

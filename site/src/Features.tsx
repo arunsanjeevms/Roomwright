@@ -11,9 +11,21 @@ import { type Feature, type Group, type State, features, groups, stateNames } fr
 import { pictureFor, pictures, picturesOf } from "./pictures";
 
 const count = (state: State) => features.filter((feature) => feature.state === state).length;
-const order = (["works", "next", "built", "planned"] as const).filter((state) => count(state) > 0);
+const order = (["proven", "works", "next", "built", "planned"] as const).filter(
+  (state) => count(state) > 0,
+);
+
+/** What so many features do, said after their number. */
+const together: Record<State, string> = {
+  proven: "work on installed PCs",
+  works: "work in the practice class",
+  next: "come with the next version",
+  built: "are built",
+  planned: "are planned",
+};
 
 const meanings: Record<State, string> = {
+  proven: "tried with the installed program on Windows 11 and Windows Server",
   works: "tested, with made-up students",
   next: "tested, but not in the download yet",
   built: "waiting for a real student PC",
@@ -53,7 +65,7 @@ function Entry({ feature: { id, name, text, state } }: { feature: Feature }) {
             </>
           )}
         </p>
-        {/* Most of them work, so only the others have to say how far they are. */}
+        {/* All of them are tested, so only the others have to say how far they are. */}
         <small className={state === "works" ? "hidden" : ""}>{stateNames[state]}</small>
       </div>
     </li>
@@ -136,9 +148,8 @@ export function Features() {
       <div className="heading">
         <Title id="features-title" text="Everything it does, with pictures" />
         <p data-rise>
-          {features.length} features and {pictures.length} screenshots, and Roomwright is still
-          growing. Each picture opens in full size, and the arrow keys turn the pages. How far each
-          one is comes straight from{" "}
+          {features.length} features and {pictures.length} screenshots. Each picture opens in full
+          size, and the arrow keys turn the pages. How far each one is comes straight from{" "}
           <a href={`${REPOSITORY}/blob/main/FEATURE_PARITY.md`}>the project’s own record</a>, where
           everything that works links to the test that proves it.
         </p>
@@ -159,7 +170,7 @@ export function Features() {
               <strong>
                 <Count to={count(state)} />
               </strong>{" "}
-              {stateNames[state].toLowerCase()}
+              {together[state]}
               <small>{meanings[state]}</small>
             </span>
           </button>

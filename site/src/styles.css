@@ -977,6 +977,7 @@ main > .hero {
   font-weight: 600;
 }
 
+.badge-proven,
 .badge-works {
   background: var(--green-wash);
   color: var(--green);
@@ -1825,6 +1826,7 @@ main > .hero {
   font-size: 0.875rem;
 }
 
+.part-proven,
 .part-works {
   background: var(--green-wash);
   color: var(--green);
@@ -1985,6 +1987,8 @@ main > .hero {
   margin-top: 1.1rem;
 }
 
+.feature-proven > .icon,
+.feature-proven small,
 .feature-works > .icon {
   color: var(--green);
 }
