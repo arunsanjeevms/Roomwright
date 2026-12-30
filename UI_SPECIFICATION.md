@@ -103,6 +103,11 @@ touched the PC. Badges on the picture are for what stops the student (hand up, e
 locked, being helped). Small signs in the lower right corner are for what goes on beside
 it (rules, recording, sound, files).
 
+**People on a server** have desks like everyone else. The desk only shows the person. Which
+server they work on is a fact in the side panel, because on every desk it would be noise.
+Whoever has signed out keeps the desk, and it says “Signed out” as long as the server is
+there. Dialogs say when something would affect others on the same server.
+
 **Who is meant** is the same everywhere: the chosen desks, or everyone who is shown if
 none is chosen. The title of the side panel and of every dialog says it in words, such as
 “Message to Amira Khan and 2 others”.
@@ -129,6 +134,9 @@ unless the teacher needs the opposite.
 | Notice | Lower right corner | What was just done here, and why something was closed. Goes away by itself |
 | Countdown | Lower right corner | Before the PC switches off or the time is up. Can't be closed, but tells what to do |
 | Call, camera | Middle, then a corner at the bottom | The student has to agree. The button that ends it is always in view |
+
+While something covers the whole screen, the Start menu and other panels of Windows are
+closed, because they would lie above it.
 
 They never take the keyboard away from somebody who is typing, except for eyes up, a lock
 and a message that has to be read.
