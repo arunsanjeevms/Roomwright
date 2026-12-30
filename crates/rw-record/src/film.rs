@@ -5,7 +5,7 @@ use std::{
 };
 
 use crate::{
-    Contents, FilmError, Header, Picture, RecordingKey, Store, Vault, avc,
+    Contents, FilmError, Header, Picture, RecordingKey, Sound, Store, Vault, avc,
     bytes::read_at,
     mkv::{self, MkvWriter},
     mp4::{self, Mp4Writer},
@@ -224,7 +224,7 @@ impl<S: Store> Film<S> {
     }
 }
 
-/// A file with a film in it, whether that is encrypted or not.
+/// A file with a recording in it, whether that is encrypted or not.
 pub enum FilmFile {
     Open(File),
     Sealed(Box<Vault<File>>),
@@ -256,6 +256,13 @@ impl FilmFile {
 
 impl Film<FilmFile> {
     /// Opens a film to look at it.
+    pub fn open_path(path: &Path, keys: &[RecordingKey]) -> Result<Self, FilmError> {
+        Self::open(FilmFile::open(File::open(path)?, keys)?)
+    }
+}
+
+impl Sound<FilmFile> {
+    /// Opens a conversation to listen to it.
     pub fn open_path(path: &Path, keys: &[RecordingKey]) -> Result<Self, FilmError> {
         Self::open(FilmFile::open(File::open(path)?, keys)?)
     }
