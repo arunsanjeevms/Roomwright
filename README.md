@@ -13,6 +13,7 @@
 <p align="center">
   <a href="https://github.com/arunsanjeevms/Roomwright/releases/latest/download/RoomwrightSetup.exe"><b>Download for Windows</b></a>
   · <a href="https://roomwright.arunsanjeev.dev">Website</a>
+  · <a href="https://roomwright.arunsanjeev.dev/guide/">Guide</a>
   · <a href="#screenshots">Screenshots</a>
   · <a href="https://github.com/arunsanjeevms/Roomwright/releases">All releases</a>
   · <a href="FEATURE_PARITY.md">Feature list</a>
@@ -50,7 +51,8 @@ on your own network and needs no account and no cloud service.
 </tr>
 </table>
 
-[All the screenshots](#screenshots) are at the end of this page.
+[The guide](guide/README.md) explains every feature step by step, and
+[all the screenshots](#screenshots) are at the end of this page.
 
 ## Try it
 
@@ -179,6 +181,7 @@ removes Roomwright with the finished installer, and checks that nothing is left.
 | `crates/rw-console`, `crates/rw-student` | What each side does, without any windows |
 | `crates/rw-ui`, `rw-console-ui`, `rw-student-ui` | The look, the icons and the windows |
 | `apps/console`, `apps/student`, `apps/setup` | The programs and the installer |
+| `guide` | The illustrated guide, and `tools/guide` makes a page of it |
 | `site` | The website, made with React |
 | `xtask` | Chores such as the 30-student test and packing the installer |
 
