@@ -115,11 +115,11 @@ against, [UI_SPECIFICATION.md](UI_SPECIFICATION.md) how it looks and behaves, an
 
 ## Build it
 
-You need Windows 10 or 11, [Rust](https://rustup.rs) with the
-`x86_64-pc-windows-gnu` toolchain, and Git Bash or PowerShell. You don't need
-Visual Studio or a C compiler.
+You need Windows 10 or 11, [Rust](https://rustup.rs), and Git Bash or PowerShell. You
+don't need Visual Studio or a C compiler.
 
 ```bash
+rustup toolchain install stable-x86_64-pc-windows-gnu
 git clone https://github.com/arunsanjeevms/Roomwright
 cd Roomwright
 source tools/env.sh          # in PowerShell: . .\tools\env.ps1
