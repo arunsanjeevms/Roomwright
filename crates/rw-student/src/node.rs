@@ -244,15 +244,17 @@ async fn listen(shared: Arc<Shared>, listener: TcpListener) {
                 sessions.spawn(async move {
                     let _ = stream.set_nodelay(true);
                     let secured = rw_link::accept(stream, &shared.identity).await;
-                    drop(place);
                     let Ok(secured) = secured else { return };
                     let known = shared.settings().console(&secured.peer()).cloned();
                     match known {
                         Some(console) => {
+                            drop(place);
                             session::serve(shared, secured, console).await;
                         }
                         None => {
                             tracing::warn!(%from, peer = ?secured.peer(), "refused a console that isn't enrolled");
+                            session::turn_away(secured).await;
+                            drop(place);
                         }
                     }
                 });

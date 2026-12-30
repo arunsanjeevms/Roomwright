@@ -48,6 +48,16 @@ impl ConsolePort for NetworkPort {
     }
 }
 
+/// Tells a console that isn't enrolled here so, and nothing else.
+pub(crate) async fn turn_away(secured: Secured<TcpStream>) {
+    let (sender, _receiver) = rw_link::start(secured, LinkOptions::default());
+    if send(&sender, Channel::Control, &ToConsole::Stranger).await.is_ok() {
+        // The console hangs up when it has read that.
+        let _ = timeout(HELLO_LIMIT, sender.closed()).await;
+    }
+    sender.close();
+}
+
 /// Serves an enrolled console until the connection ends.
 pub(crate) async fn serve(
     shared: Arc<Shared>,
