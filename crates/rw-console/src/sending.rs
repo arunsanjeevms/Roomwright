@@ -565,7 +565,9 @@ impl ConsoleHandle {
                 states.insert(*id, SendState::Sent { at, place: place.clone() });
             }
         }
-        if let Some(Current { id, of, sent, .. }) = &desk.current {
+        // One that was stopped is only about to notice.
+        let current = desk.current.as_ref().filter(|it| !it.stop.load(Ordering::Relaxed));
+        if let Some(Current { id, of, sent, .. }) = current {
             let sent = sent.load(Ordering::Relaxed).min(*of);
             states.insert(*id, SendState::Going { sent, of: *of });
         }
