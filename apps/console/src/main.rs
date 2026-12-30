@@ -342,6 +342,7 @@ fn surroundings(teacher: Option<SignedIn>, keys: KeyChain) -> anyhow::Result<Sur
                 NewFile::List => ("Save the list", "Text file", "txt"),
                 NewFile::Names => ("Save the names", "CSV table", "csv"),
                 NewFile::Film => ("Save a copy of the recording", "MP4 film", "mp4"),
+                NewFile::Voices => ("Save a copy of the conversation", "WAV sound", "wav"),
                 NewFile::Workbook => ("Save the report", "Excel workbook", "xlsx"),
                 NewFile::Equipment => ("Save the equipment", "Excel workbook", "xlsx"),
                 NewFile::Csv => ("Save the report", "CSV table", "csv"),
@@ -375,7 +376,7 @@ fn surroundings(teacher: Option<SignedIn>, keys: KeyChain) -> anyhow::Result<Sur
             let kind = match wanted {
                 Wanted::List => kind("Text file", &["txt"]),
                 Wanted::Names => kind("CSV table", &["csv", "txt"]),
-                Wanted::Recording => kind("Recordings", &["mp4", "mkv", "rwrec", "jpg"]),
+                Wanted::Recording => kind("Recordings", &["mp4", "mkv", "wav", "rwrec", "jpg"]),
                 _ => None,
             };
             let dialog = FileDialog { pick, title: title.into(), kind };
