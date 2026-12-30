@@ -316,6 +316,10 @@ pub enum StudentAction {
     TakeCall,
     /// Doesn't want to talk, or hangs up.
     EndCall,
+    /// Switches the camera on. Only then is it opened.
+    CameraOn,
+    /// Doesn't want to be seen, or no longer does.
+    CameraOff,
     /// Only counts while the teacher lets this student use the shared screen.
     UseShared(InputEvent),
     /// A teacher is here and gives more time.
