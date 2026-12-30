@@ -433,6 +433,7 @@ fn surroundings(
         plays_video: Box::new(|| h264::probe().decode),
         sound_alarm: Box::new(rw_win::sound::alarm),
         teacher,
+        open_guide: Box::new(open_guide),
         open_practice: (!practice).then(|| -> OpenPractice {
             Box::new(|| {
                 let program = std::env::current_exe()?;
@@ -441,6 +442,17 @@ fn surroundings(
         }),
         zone: TimeZone::system(),
     })
+}
+
+/// The guide was installed beside the program. A program that was built here shows the
+/// one on the website.
+fn open_guide() -> Result<(), String> {
+    let beside = std::env::current_exe().map(|program| program.with_file_name("guide.html"));
+    let opened = match beside {
+        Ok(guide) if guide.exists() => launch::open_file(&guide),
+        _ => launch::open("https://roomwright.arunsanjeev.dev/guide/", ""),
+    };
+    opened.map_err(|error| error.to_string())
 }
 
 fn place_window(window: &slint::Window, usual: (f32, f32), before: Option<WindowPlace>) {
