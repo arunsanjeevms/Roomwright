@@ -20,6 +20,8 @@ pub struct Viewer {
     pub key: PublicKey,
     pub name: String,
     pub role: Role,
+    /// Whoever enrolled this PC lets it ask students to switch their camera on.
+    pub may_ask_for_camera: bool,
 }
 
 /// What the student is told about who can see their screen. The console has no
