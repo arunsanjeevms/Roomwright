@@ -34,6 +34,7 @@ mod stocktaker;
 mod streams;
 mod tally;
 mod terminals;
+mod voice;
 mod warden;
 
 pub use caretaker::{Machine, MachineRules, ProcessCost};
@@ -48,7 +49,7 @@ pub use remote::{Switchboard, run_agent};
 pub use scene::{
     Deed, Ending, EyesUp, Leaving, News, NotesShown, Password, Received, Refused, RulesHere,
     RulesShown, Scene, SessionId, SharedScreen, SoundLimit, StudentAction, TimeLeft, Viewer,
-    Watching,
+    VoiceHere, VoiceStage, Watching,
 };
 pub use simulated::{Pressed, SimulatedPc};
 pub use simulated_disk::SimulatedDisk;
@@ -58,3 +59,4 @@ pub use simulated_shell::{ShellSetting, SimulatedShell};
 pub use stock::Inventory;
 pub use stocktaker::leave_list;
 pub use terminals::CommandLine;
+pub use voice::Sounds;
