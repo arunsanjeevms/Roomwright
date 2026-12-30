@@ -63,6 +63,9 @@ function Get-Writers([string]$Path) {
         $who = $rule.IdentityReference.Value
         if ($rule.AccessControlType -eq 'Allow' -and $who -notin $trusted -and ($rule.FileSystemRights -band $write)) { $who }
     }
+    # An owner can always change the rules.
+    $owner = (Get-Acl $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value
+    if ($owner -notin $trusted) { "owner $owner" }
 }
 
 if ((Get-Service $service -ErrorAction SilentlyContinue) -or (Test-Path $folder) -or (Test-Path $data)) {
@@ -78,7 +81,8 @@ try {
     Test-That 'it succeeds' ($script:code -eq 0) ('exit code {0} after {1:n1} s' -f $script:code, $time.TotalSeconds)
     $names = (Get-ChildItem $folder -Name | Sort-Object) -join ', '
     Test-That 'exactly four files' ($names -eq 'LICENSE.txt, roomwright-agent.exe, roomwright-student.exe, roomwright-uninstall.exe') $names
-    Test-That 'users cannot change the programs' (-not (Get-Writers $folder)) ((Get-Writers $folder) -join ', ')
+    $writers = @(Get-Writers $folder) + @(Get-ChildItem $folder | ForEach-Object { Get-Writers $_.FullName })
+    Test-That 'users cannot change the programs' ($writers.Count -eq 0) ($writers -join ', ')
     $listed = Get-ItemProperty $entry
     Test-That 'listed under installed apps' ($listed.DisplayName -eq $title) $listed.DisplayVersion
 
