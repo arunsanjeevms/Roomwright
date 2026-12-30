@@ -908,6 +908,34 @@
       "shows": ["CON-05"],
       "dark": true,
       "focus": "window"
+    },
+    {
+      "file": "history",
+      "title": "One history for several consoles",
+      "alt": "The dialog for the shared history: which PostgreSQL database, which account, and for how long entries stay there. A line says that everything has arrived.",
+      "shows": ["CON-01"],
+      "dark": true,
+      "focus": "window"
+    },
+    {
+      "file": "history-certificate",
+      "title": "Is it really that database?",
+      "alt": "The console shows the fingerprint of a server that this PC doesn’t know, and asks whether it is the right one.",
+      "shows": ["CON-01"],
+      "focus": "window"
+    },
+    {
+      "file": "reports-everyone",
+      "title": "A report about every room",
+      "alt": "A report about the PCs of a colleague’s console, with the room behind each name. A switch leads back to this console’s own PCs.",
+      "shows": ["CON-01", "REP-03"]
+    },
+    {
+      "file": "action-log-everyone",
+      "title": "What colleagues did",
+      "alt": "The action log of every console that shares its history, with the teacher, the PC and what was done.",
+      "shows": ["CON-01", "MAN-10"],
+      "focus": "window"
     }
   ],
   "Install": [
