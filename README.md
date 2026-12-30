@@ -57,9 +57,10 @@ on your own network and needs no account and no cloud service.
 ## Try it
 
 1. Download [RoomwrightSetup.exe](https://github.com/arunsanjeevms/Roomwright/releases/latest/download/RoomwrightSetup.exe)
-   and start it. It needs 64-bit Windows 10 or 11, but no administrator, because it
-   installs only for your own Windows account.
-2. Choose **Open the practice class**. 24 made-up students take their seats on your
+   and start it. It needs 64-bit Windows 10 or 11.
+2. Choose **A teacher** and **Install**. That needs no administrator, because it is only
+   for your own Windows account.
+3. Choose **Open the practice class**. 24 made-up students take their seats on your
    PC. They write, draw and play in programs of their own, and they react: help one
    with your mouse and keyboard, ask everyone a question, or call for eyes up. No
    real PC is involved, and nothing leaves yours.
@@ -70,9 +71,11 @@ SHA-256 checksum, so you can compare it, or you can [build it yourself](#build-i
 
 | To | Do this |
 |---|---|
-| Install without a window | `RoomwrightSetup.exe --silent`, and `--desktop-shortcut` for a shortcut |
+| Set up a student PC | [Make an enrolment file](guide/start.md#make-an-enrolment-file), run the same installer there and choose **Students** |
+| Install the console without a window | `RoomwrightSetup.exe --silent`, and `--desktop-shortcut` for a shortcut |
+| Set up many student PCs, with Group Policy for example | `RoomwrightSetup.exe --student --silent --enrol <file>`. [More about it](guide/start.md#set-up-many-pcs-at-once) |
 | Update | Close Roomwright and start the newer installer |
-| Remove it | Windows settings, Installed apps, Roomwright teacher console |
+| Remove it | Windows settings, Installed apps, “Roomwright teacher console” or “Roomwright student PC” |
 | Delete your room, settings and log too | Delete the folder `%LOCALAPPDATA%\Roomwright` afterwards |
 
 ## Why it is different
