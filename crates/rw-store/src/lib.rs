@@ -8,6 +8,7 @@ mod equipment;
 mod files;
 mod logfile;
 mod recordings;
+mod sending;
 mod settings;
 mod usage;
 
@@ -19,6 +20,7 @@ pub use files::{
 };
 pub use logfile::open_log;
 pub use recordings::{RecordedAs, RecordingEntry, RecordingIndex};
+pub use sending::{Outbox, SentBook, SentMark};
 pub use settings::{Loaded, Origin, SettingsFile};
 pub use usage::{CollectedNote, UsageHistory, UsageLog};
 
