@@ -3,7 +3,7 @@
 //!
 //! Usage: `cargo run --example student-shots -- <folder> [scale]`
 
-use std::{error::Error, path::PathBuf, rc::Rc};
+use std::{error::Error, path::PathBuf, rc::Rc, time::Duration};
 
 use jiff::{SignedDuration, Timestamp};
 use roomwright_student::{OnlyDrawn, SceneInbox, StudentWindows, ui};
@@ -14,7 +14,7 @@ use rw_proto::{
 };
 use rw_student::{
     Deed, Ending, EyesUp, Leaving, News, NotesShown, Received, Refused, RulesShown, Scene,
-    SharedScreen, Showing, SoundLimit, TimeLeft,
+    SharedScreen, Showing, SoundLimit, TimeLeft, VoiceHere, VoiceStage,
 };
 use rw_ui::offscreen::Stage;
 use slint::{ComponentHandle, Global, language::ColorScheme};
@@ -43,6 +43,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (scheme, theme) in [(ColorScheme::Light, "light"), (ColorScheme::Dark, "dark")] {
         ui::Theme::get(windows.panel()).invoke_choose(scheme);
         ui::Theme::get(windows.banner()).invoke_choose(scheme);
+        ui::Theme::get(windows.call()).invoke_choose(scheme);
         ui::Theme::get(windows.letter()).invoke_choose(scheme);
         ui::Theme::get(windows.shared()).invoke_choose(scheme);
         ui::Theme::get(windows.notes()).invoke_choose(scheme);
@@ -60,6 +61,28 @@ fn main() -> Result<(), Box<dyn Error>> {
         });
         stage.show(windows.panel(), 400.0, 440.0, scale)?.save(&file("panel-command-line"))?;
         stage.show(windows.banner(), 460.0, 38.0, scale)?.save(&file("banner-command-line"))?;
+
+        let voice = |stage, is_recorded| {
+            show(&|scene| {
+                scene.voice = Some(VoiceHere { from: "Ms Okonkwo".into(), stage, is_recorded });
+            });
+        };
+        let call = |name: &str| -> Result<(), Box<dyn Error>> {
+            let height = windows.call().get_wanted_height();
+            let call = stage.show(windows.call(), 400.0, height, scale)?;
+            // The colours of a button change slowly.
+            stage.wait(Duration::from_millis(300));
+            call.save(&file(name))
+        };
+        voice(VoiceStage::Speech, false);
+        stage.show(windows.banner(), 280.0, 38.0, scale)?.save(&file("banner-speaking"))?;
+        voice(VoiceStage::Ringing, false);
+        call("call")?;
+        voice(VoiceStage::Talking, false);
+        call("talking")?;
+        stage.show(windows.banner(), 440.0, 38.0, scale)?.save(&file("banner-talking"))?;
+        voice(VoiceStage::Talking, true);
+        call("talking-recorded")?;
 
         let leaving = |action, seconds| {
             let at = Timestamp::now() + SignedDuration::from_secs(seconds);
