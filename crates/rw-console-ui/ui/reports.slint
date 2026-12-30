@@ -193,6 +193,8 @@ export component NotesSheet inherits Sheet {
     in property <int> not-ours;
     // PCs whose enrolment allows no more than names of websites.
     in property <int> only-names;
+    // Whether the notes are in a shared history, too.
+    in property <bool> shared;
     in property <string> problem;
     callback save(form: NotesForm);
     callback forget;
@@ -261,7 +263,8 @@ export component NotesSheet inherits Sheet {
     if root.problem != "": Notice { text: root.problem; marker: Theme.red; wash: Theme.red-wash; }
 
     if root.sure: Notice {
-        text: @tr("Every note is deleted, here and on the PCs, and can't be brought back. PCs that are off follow when they are back.");
+        text: root.shared ? @tr("Every note about these PCs is deleted, here, on the PCs and in the shared history, and can't be brought back. PCs that are off follow when they are back.")
+            : @tr("Every note is deleted, here and on the PCs, and can't be brought back. PCs that are off follow when they are back.");
         marker: Theme.red;
         wash: Theme.red-wash;
     }
@@ -664,6 +667,7 @@ export component ReportsWindow inherits Window {
         terms-here: root.terms-here;
         not-ours: root.not-ours;
         only-names: root.only-names;
+        shared: root.shared;
         problem: root.notes-problem;
         save(form) => { root.save-notes(form); }
         forget => { root.forget-notes(); }
