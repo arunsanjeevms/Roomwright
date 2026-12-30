@@ -286,6 +286,7 @@ struct Attached {
     loudest: Option<u8>,
     terminals: HashMap<TerminalId, Terminal>,
     line: Option<Line>,
+    lens: Option<Lens>,
 }
 
 impl Attached {
@@ -410,6 +411,7 @@ impl Desk {
                     loudest: None,
                     terminals: HashMap::new(),
                     line: None,
+                    lens: None,
                 };
                 self.attached.insert(session, console);
             }
@@ -1065,6 +1067,8 @@ impl Desk {
             StudentAction::UseShared(_) => {}
             StudentAction::TakeCall => self.take_call(),
             StudentAction::EndCall => self.end_call(&HungUp::ByStudent),
+            StudentAction::CameraOn => self.switch_camera_on(),
+            StudentAction::CameraOff => self.end_camera(&CameraOff::ByStudent),
             StudentAction::MoreTime { password, minutes } => {
                 if self.time.as_ref().is_some_and(|time| time.can_extend) {
                     self.tell_warden(ToWarden::MoreTime { password, minutes });
