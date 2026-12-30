@@ -3,6 +3,7 @@
 import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
 import { VoiceState } from "voice.slint";
+import { CameraLook } from "camera.slint";
 
 export enum DeskState {
     waiting,
@@ -56,6 +57,9 @@ export struct DeskView {
     ruled: bool,
     tape: TapeState,
     voice: VoiceState,
+    camera: CameraLook,
+    // What the student's camera shows, if it is on.
+    face: image,
     // What has gone missing from the PC, such as "Memory missing". Empty if nothing has.
     gone: string,
     // The same where there is little room, such as "Memory".
@@ -118,6 +122,10 @@ export struct AudienceView {
     limited: int,
     // The screens of all of them are recorded.
     recorded: bool,
+    // One of them is seen through their camera, or has been asked.
+    seen: bool,
+    // One of them can be asked.
+    can-be-seen: bool,
 }
 
 export global States {
