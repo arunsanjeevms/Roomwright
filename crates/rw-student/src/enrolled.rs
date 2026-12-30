@@ -21,6 +21,9 @@ pub struct EnrolledConsole {
     /// Whether it may ask the student to switch the camera on.
     #[serde(default)]
     pub may_ask_for_camera: bool,
+    /// Tells whether an enrolment file is the one that was used last.
+    #[serde(default)]
+    pub used: Option<String>,
     /// Kept only until the console has recorded this PC, then deleted.
     #[serde(default)]
     pub token: Option<Token>,
@@ -36,6 +39,7 @@ impl From<EnrolmentFile> for EnrolledConsole {
             addresses: file.console_addresses,
             may_note_pages: file.may_note_pages,
             may_ask_for_camera: file.may_ask_for_camera,
+            used: Some(file.token.fingerprint()),
             token: Some(file.token),
         }
     }
@@ -65,6 +69,12 @@ impl StudentSettings {
         self.consoles.push(console);
     }
 
+    /// Whether this very file was used here before.
+    pub fn has_used(&self, file: &EnrolmentFile) -> bool {
+        let used = self.console(&file.console_key).and_then(|console| console.used.as_ref());
+        used == Some(&file.token.fingerprint())
+    }
+
     /// The most that this PC may note about websites.
     pub fn most_site_detail(&self) -> SiteDetail {
         let is_allowed = |it: &EnrolledConsole| it.may_note_pages && it.role.allows(Role::Admin);
@@ -88,6 +98,8 @@ impl StudentSettings {
 
 #[cfg(test)]
 mod tests {
+    use jiff::Timestamp;
+
     use super::*;
 
     fn console(id: u8, role: Role) -> EnrolledConsole {
@@ -99,8 +111,27 @@ mod tests {
             addresses: vec![],
             may_note_pages: false,
             may_ask_for_camera: false,
+            used: None,
             token: Some(Token::generate().unwrap()),
         }
+    }
+
+    #[test]
+    fn a_file_is_known_again_after_it_was_used() {
+        let file = |id| {
+            let expires = Timestamp::UNIX_EPOCH;
+            EnrolmentFile::new("Hill Road", "Room 1", PublicKey([id; 32]), Role::Admin, expires)
+                .unwrap()
+        };
+        let (first, second) = (file(1), file(1));
+        let mut settings = StudentSettings::default();
+        assert!(!settings.has_used(&first));
+        settings.enrol(first.clone().into());
+        settings.confirm(&first.console_key);
+        assert!(settings.has_used(&first) && !settings.has_used(&second));
+        assert!(!settings.has_used(&file(2)));
+        settings.enrol(second.clone().into());
+        assert!(settings.has_used(&second) && !settings.has_used(&first));
     }
 
     #[test]
