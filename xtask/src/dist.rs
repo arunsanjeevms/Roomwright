@@ -7,7 +7,9 @@ use std::{
 };
 
 use anyhow::{Context, ensure};
-use roomwright_setup::{AGENT, ALL_FILES, CONSOLE, LICENCE, STUDENT, UNINSTALLER, VERSION};
+use roomwright_setup::{
+    AGENT, ALL_FILES, CONSOLE, LICENCE, STUDENT, UNINSTALLER, VERSION, archive,
+};
 use rw_win::resources::{About, stamp};
 use sha2::{Digest, Sha256};
 
@@ -42,7 +44,11 @@ pub fn run() -> anyhow::Result<()> {
         );
     }
 
-    build(&["RoomwrightSetup"], true, Some(&payload))?;
+    let read = |name| Ok((name, fs::read(payload.join(name))?));
+    let files = ALL_FILES.into_iter().map(read).collect::<anyhow::Result<Vec<_>>>()?;
+    let packed = root.join("target/programs.pack");
+    fs::write(&packed, archive::make(&files)?)?;
+    build(&["RoomwrightSetup"], true, Some(&packed))?;
     let setup = finish(root, SETUP, "Roomwright setup", &dist)?;
     let bytes = fs::read(&setup)?;
     let sum: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
