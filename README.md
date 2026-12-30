@@ -218,7 +218,7 @@ License.
 ## Screenshots
 
 <!-- screenshots -->
-All 143 of them show the program itself with its practice class, where every student is made up.
+All 144 of them show the program itself with its practice class, where every student is made up.
 Click one to see it in full size, or [turn the pages on the website](https://roomwright.arunsanjeev.dev).
 
 <details open>
@@ -465,7 +465,7 @@ Click one to see it in full size, or [turn the pages on the website](https://roo
 </details>
 
 <details open>
-<summary><b>Manage</b> (22 pictures)</summary>
+<summary><b>Manage</b> (23 pictures)</summary>
 <br>
 
 <table>
@@ -491,20 +491,21 @@ Click one to see it in full size, or [turn the pages on the website](https://roo
 </tr>
 <tr>
 <td width="33%" valign="top"><a href="site/src/shots/teachers.webp"><img src="site/src/shots/small/teachers.webp" alt="Ms Okonkwo, Dr Adler and Mr Lind look after the same student PCs. Dr Adler has no password yet, and the window says what that means."></a><br><b>The teachers of this console</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/library.webp"><img src="site/src/shots/small/library.webp" alt="Seven people work on the server of a library over Remote Desktop. Each has a desk with their own screen, and the server has one of its own."></a><br><b>Everybody on a server</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/teachers-add.webp"><img src="site/src/shots/small/teachers-add.webp" alt="A new teacher gets a name that students see, a password if they want one, and a copy of the seating plan to start with."></a><br><b>Add a colleague</b></td>
-<td width="33%" valign="top"><a href="site/src/shots/teachers-password.webp"><img src="site/src/shots/small/teachers-password.webp" alt="It keeps others at this PC from opening Roomwright as you. Nobody can look it up, not even an administrator."></a><br><b>Change your password</b></td>
 </tr>
 <tr>
+<td width="33%" valign="top"><a href="site/src/shots/teachers-password.webp"><img src="site/src/shots/small/teachers-password.webp" alt="It keeps others at this PC from opening Roomwright as you. Nobody can look it up, not even an administrator."></a><br><b>Change your password</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/add-pcs.webp"><img src="site/src/shots/small/add-pcs.webp" alt="Save an enrolment file, install it on each PC, and the PC appears by itself. It decides what this console may do there: only look, run lessons, or everything."></a><br><b>Add student PCs</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/add-pcs-found.webp"><img src="site/src/shots/small/add-pcs-found.webp" alt="The enrolment file is saved, and four PCs that were set up with it have appeared in the list. One button adds them all."></a><br><b>New PCs turn up by themselves</b></td>
-<td width="33%" valign="top"><a href="site/src/shots/names.webp"><img src="site/src/shots/small/names.webp" alt="A list from a spreadsheet, with a preview of what would change: five PCs get new names and groups, and one line belongs to none of them."></a><br><b>Names for a new school year</b></td>
 </tr>
 <tr>
+<td width="33%" valign="top"><a href="site/src/shots/names.webp"><img src="site/src/shots/small/names.webp" alt="A list from a spreadsheet, with a preview of what would change: five PCs get new names and groups, and one line belongs to none of them."></a><br><b>Names for a new school year</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/regroup.webp"><img src="site/src/shots/small/regroup.webp" alt="A desk moves to “Year 8 / Set 2”. Groups can be shown on their own, and rules can apply to one of them."></a><br><b>Groups inside groups</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/rename.webp"><img src="site/src/shots/small/rename.webp" alt="The name on the board can be anything. Without one, it is the PC’s own."></a><br><b>A name for every desk</b></td>
-<td width="33%" valign="top"><a href="site/src/shots/action-log.webp"><img src="site/src/shots/small/action-log.webp" alt="What this console asked the student PCs to do, when, and whether it worked. Each PC keeps its own copy."></a><br><b>Everything is written down</b></td>
 </tr>
 <tr>
+<td width="33%" valign="top"><a href="site/src/shots/action-log.webp"><img src="site/src/shots/small/action-log.webp" alt="What this console asked the student PCs to do, when, and whether it worked. Each PC keeps its own copy."></a><br><b>Everything is written down</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/remove.webp"><img src="site/src/shots/small/remove.webp" alt="The console forgets the PC and can’t see it any more. To bring it back, someone has to install a new enrolment file there."></a><br><b>Let a PC go</b></td>
 </tr>
 </table>

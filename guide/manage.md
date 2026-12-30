@@ -63,6 +63,39 @@ teacher's enrolment file on them, one after the other.
 ![Ms Okonkwo, Dr Adler and Mr Lind look after the same student PCs. Dr Adler has no password yet, and the window says what that means.](../site/src/shots/teachers.webp)
 ![The window behind the icon near the clock. It names every teacher who is connected, and says that Ms Okonkwo is looking at this screen. The button at the bottom puts a hand up.](../site/src/shots/student-panel.webp)
 
+## Look after students on a Remote Desktop server
+
+<!-- MAN-11 -->
+
+If many people work on one Windows Server over Remote Desktop, each of them gets a desk of
+their own, as if everybody had a PC.
+
+1. Enrol the server like any other student PC. This is needed only once.
+2. Whoever signs in turns up in the room by themselves, under the name of their account and
+   in the group of the server. **Rename…** gives them a better one.
+3. When they sign out, their desk stays where it is and says **Signed out**. Next time they
+   are in the same place.
+
+Everything works as with a PC: pictures, help, messages, files, programs, reports and
+rules. They hold for that one person, and nobody else on the server notices. A few things
+belong to the server itself:
+
+- **Shutting down, restarting and sleeping** only work from the server's own desk, because
+  others may be working there. If somebody is, Windows refuses unless you insist.
+- **Printing and the internet** can only be switched off for everybody. Give that rule to
+  the server's own desk.
+- **Rules for the server's own desk** count for everybody who works on it, also for
+  administrators. Leave it out if you mean the students only.
+- **Missing equipment and the PC report** are about the server, so you find them at its
+  desk.
+
+A server that is set up for Remote Desktop is recognised by itself. If yours isn't, write
+`workplaces = true` into `C:\ProgramData\Roomwright\Student\student.toml`, above the first
+line in square brackets, and restart the service **Roomwright**. Citrix and similar
+products haven't been tried.
+
+![Seven people work on the server of a library. Each has a desk, and the server has one of its own.](../site/src/shots/library.webp)
+
 ## Notice missing equipment
 
 <!-- MAN-12 -->

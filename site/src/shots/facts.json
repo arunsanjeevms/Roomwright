@@ -43,6 +43,7 @@
   "keys": {"size": [1920, 1200], "focus": [418, 291, 1083]},
   "leaving": {"size": [1920, 1200]},
   "leaving-student": {"size": [1680, 1140]},
+  "library": {"size": [1920, 1200]},
   "lock": {"size": [1920, 1200]},
   "lock-student": {"size": [1680, 1140]},
   "locked-windows": {"size": [1920, 1200], "focus": [0, 220, 1488]},

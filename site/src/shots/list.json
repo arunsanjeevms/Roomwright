@@ -826,6 +826,13 @@
       "focus": "window"
     },
     {
+      "file": "library",
+      "title": "Everybody on a server",
+      "alt": "Seven people work on the server of a library over Remote Desktop. Each has a desk with their own screen, and the server has one of its own.",
+      "shows": ["MAN-11"],
+      "dark": true
+    },
+    {
       "file": "teachers-add",
       "title": "Add a colleague",
       "alt": "A new teacher gets a name that students see, a password if they want one, and a copy of the seating plan to start with.",
