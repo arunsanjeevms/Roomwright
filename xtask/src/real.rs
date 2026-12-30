@@ -27,10 +27,11 @@ use rw_policy::{
     sites::{SitePattern, SitePolicy},
 };
 use rw_proto::{
-    Blocked, Command, HelpCommand, Hold, InputEvent, Launch, Letter, LetterKind, LookCommand,
-    MessageId, MonitorChoice, PointerButton, Power, PowerAction, PowerState, PublicKey, Reply,
-    Role, RunCommand, ScreenState, Shell, SiteDetail, StudentStatus, TalkCommand, TerminalCommand,
-    TerminalEvent, TerminalId, TerminalSize, UsageSettings, WallOptions,
+    Blocked, Command, HelpCommand, Hold, InputEvent, KeyStep, Launch, Letter, LetterKind,
+    LookCommand, MessageId, Modifiers, MonitorChoice, PointerButton, Power, PowerAction,
+    PowerState, PublicKey, Reply, Role, RunCommand, ScreenState, Shell, SiteDetail, StudentStatus,
+    TalkCommand, TerminalCommand, TerminalEvent, TerminalId, TerminalSize, UsageSettings,
+    WallOptions,
     files::{Afterwards, Folder, IfThere, Location},
 };
 use rw_win::accounts;
@@ -314,14 +315,42 @@ impl Lesson<'_> {
     }
 
     async fn eyes_up(&mut self) -> anyhow::Result<String> {
+        self.start_menu().await?;
         let words = Some("Eyes up, please".to_owned());
         let held = self.hold(Hold { lock_input: true, eyes_up: words }).await?;
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
         let picture = self.picture("2-eyes-up").await;
         let free = self.hold(Hold::default()).await?;
         let plain = plain(&picture?);
         ensure!((60.0..99.9).contains(&plain), "{plain:.1}% of the screen have one colour");
         Ok(format!("after {held:.0?}, and gone after {free:.0?}; {plain:.0}% have one colour"))
+    }
+
+    /// Opens it, because it lies above all windows, unless it is open already.
+    async fn start_menu(&mut self) -> anyhow::Result<()> {
+        let pc = self.pc;
+        let is_open = |status: &StudentStatus| {
+            status.active_app.as_ref().is_some_and(|app| {
+                let app = app.to_lowercase();
+                app.contains("start") || app.contains("search")
+            })
+        };
+        for _ in 0..3 {
+            if is_open(&self.status()) {
+                break;
+            }
+            let modifiers = Modifiers { control: true, ..Modifiers::default() };
+            let keys = vec![KeyStep::Press { modifiers, key: 0x1B }];
+            self.ask(Command::Help(HelpCommand::PressKeys(keys))).await?;
+            let opens = self
+                .teacher
+                .until("the Start menu is open", |t, _| t.statuses.get(&pc).is_some_and(is_open));
+            let _ = tokio::time::timeout(Duration::from_secs(8), opens).await;
+        }
+        self.picture("2-start-menu").await?;
+        let front = self.status().active_app;
+        ensure!(is_open(&self.status()), "the Start menu does not open: {front:?}");
+        Ok(())
     }
 
     async fn message(&self) -> anyhow::Result<String> {
@@ -415,6 +444,8 @@ impl Lesson<'_> {
         self.ask(Command::Help(HelpCommand::EndControl)).await?;
         picture?;
         let copied = copied?;
+        // Notes look only every five seconds at what is in front.
+        tokio::time::sleep(Duration::from_secs(6)).await;
         in_front
             .with_context(|| format!("{front:?} was there, and got {} letters", copied.len()))?;
         let short: String = copied.chars().take(200).collect();
