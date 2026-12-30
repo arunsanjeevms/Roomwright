@@ -627,6 +627,16 @@ export component MainWindow inherits Window {
             stop => { root.stay-on(); board.focus(); }
         }
 
+        if root.voice.on: VoiceBar {
+            voice: root.voice;
+            own: root.voice-own;
+            theirs: root.voice-theirs;
+            toggle-mute => { root.toggle-mute(); }
+            toggle-record => { root.toggle-voice-record(); }
+            // The button goes away, and mustn't take the keyboard with it.
+            finish => { board.focus(); root.stop-speaking(); }
+        }
+
         if root.share.on: ShareBar {
             share: root.share;
             // The buttons go away, and mustn't take the keyboard with them.
@@ -701,6 +711,7 @@ export component MainWindow inherits Window {
                         MenuItem { title: root.audience.locked ? @tr("Unlock mouse and keyboard") : @tr("Lock mouse and keyboard"); enabled: root.selection.online > 0; activated => { root.toggle-lock(); } }
                         MenuItem { title: @tr("Send a message…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.write); } }
                         MenuItem { title: @tr("Ask a question…"); enabled: root.selection.online > 0; activated => { root.open(SheetKind.ask); } }
+                        MenuItem { title: root.voice.call ? @tr("Hang up") : @tr("Talk with this student"); enabled: root.voice.call || (root.selection.online > 0 && root.selection.count == 1); activated => { root.talk-or-stop(); } }
                         MenuSeparator { }
                         Menu {
                             title: @tr("Programs and files");
