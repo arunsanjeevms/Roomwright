@@ -1208,6 +1208,16 @@ impl Desk {
             self.end_call(&HungUp::NotFree);
             scene = self.scene();
         }
+        // So is whether somebody is seen.
+        let is_free = match scene.camera.as_ref().map(|camera| camera.stage) {
+            Some(CameraStage::Asked) => !locked && self.control.is_none(),
+            Some(CameraStage::On) => !locked,
+            None => true,
+        };
+        if !is_free {
+            self.end_camera(&CameraOff::NotFree);
+            scene = self.scene();
+        }
         // Someone who can't type should always see why, and never the reverse.
         if locked && scene != self.shown {
             self.platform.show(&scene);
