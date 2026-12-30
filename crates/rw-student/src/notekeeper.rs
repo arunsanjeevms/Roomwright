@@ -244,9 +244,10 @@ impl Notekeeper {
             self.tally = Tally::new(self.settings(), last.as_ref(), self.now());
             self.tidy().await;
         }
-        self.publish();
+        // The student is told first, and only then the teachers.
         self.tell_desk().await;
         self.desk.catch_up().await;
+        self.publish();
         Ok(Reply::Done)
     }
 
