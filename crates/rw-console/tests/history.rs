@@ -12,6 +12,7 @@ use rw_link::Identity;
 use rw_proto::{PublicKey, UsageNote, UsagePage, Used};
 use rw_store::UsageHistory;
 use tempfile::TempDir;
+use tokio::time::{Duration, sleep, timeout};
 
 const MINUTE: i64 = 60_000;
 
@@ -89,12 +90,25 @@ async fn all_there(teacher: &Teacher) -> HistoryState {
     handle.history()
 }
 
-fn users(teacher: &Teacher) -> (Vec<String>, Vec<SharedPc>) {
-    let mut users = Vec::new();
-    let take = |CollectedNote { note, .. }| users.push(note.user);
-    let pcs = teacher.handle.read_shared_usage(0..i64::MAX, take).unwrap();
+async fn users(teacher: &Teacher) -> (Vec<String>, Vec<SharedPc>) {
+    let begin = |pcs| (Vec::new(), pcs);
+    let take = |(users, _): &mut (Vec<String>, _), CollectedNote { note, .. }| {
+        users.push(note.user);
+    };
+    let read = teacher.handle.read_shared_usage(0..i64::MAX, begin, take);
+    let (mut users, pcs) = read.await.unwrap();
     users.sort();
     (users, pcs)
+}
+
+/// Waits until exactly these users can be found in what the consoles share.
+async fn until_there(teacher: &Teacher, wanted: &[&str]) {
+    let look = async {
+        while users(teacher).await.0 != wanted {
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    timeout(Duration::from_secs(20), look).await.expect("they are there in time");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -114,7 +128,7 @@ async fn everything_goes_there_and_comes_back() {
     let is_there = || database.actions() == [added.clone(), sent.clone()];
     soon(&teacher, "both actions are there", is_there).await;
 
-    let (notes, pcs) = users(&teacher);
+    let (notes, pcs) = users(&teacher).await;
     assert_eq!(notes, ["amira", "ben"]);
     let amira = SharedPc {
         pc: PublicKey([1; 32]),
@@ -123,7 +137,7 @@ async fn everything_goes_there_and_comes_back() {
         room: "Year 8".into(),
     };
     assert_eq!(pcs, [amira]);
-    let actions = teacher.handle.read_shared_actions(0..i64::MAX, 9).unwrap();
+    let actions = teacher.handle.read_shared_actions(0..i64::MAX, 9).await.unwrap();
     let latest = &actions[0].record;
     assert_eq!((latest.action.as_str(), latest.detail.as_str()), ("talk.message", ""));
     assert_eq!(latest.outcome, Outcome::Done);
@@ -187,13 +201,13 @@ async fn consoles_see_each_others_pcs() {
     all_there(&one).await;
     all_there(&other).await;
     for teacher in [&one, &other] {
-        eventually("both PCs", || users(teacher).0 == ["amira", "ben", "dev"]).await;
-        assert_eq!(users(teacher).1.len(), 2);
+        until_there(teacher, &["amira", "ben", "dev"]).await;
+        assert_eq!(users(teacher).await.1.len(), 2);
     }
     // Everyone only deletes what comes from the own PCs.
     let handle = one.handle.clone();
     tokio::task::spawn_blocking(move || handle.forget_usage()).await.unwrap().unwrap();
-    eventually("the notes are gone", || users(&other).0 == ["dev"]).await;
+    until_there(&other, &["dev"]).await;
     let is_noted = || one.handle.settings().history.forget_before.is_none();
     eventually("that's done", is_noted).await;
     assert!(!one.handle.has_usage() && other.handle.has_usage());
@@ -247,6 +261,8 @@ async fn an_account_may_be_allowed_to_write_only() {
     share(&teacher, &database);
     assert!(all_there(&teacher).await.problem.is_none(), "old entries simply stay");
     assert_eq!(database.notes(), 1);
-    let refused = teacher.handle.read_shared_usage(0..i64::MAX, |_| {}).unwrap_err();
+    assert!(!teacher.handle.may_read_history());
+    let read = teacher.handle.read_shared_usage(0..i64::MAX, drop, |(), _| {});
+    let refused = read.await.unwrap_err();
     assert!(refused.starts_with("the account isn't allowed to do that"), "{refused}");
 }
