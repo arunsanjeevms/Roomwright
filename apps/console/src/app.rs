@@ -512,12 +512,18 @@ impl App {
         self.view_changed();
     }
 
+    /// New pictures come in many times a second and change nothing else.
+    fn show_desks(&self, room: &Room, now: Timestamp) {
+        let images = self.images.borrow();
+        let picture = |key: &PublicKey| images.get(key).cloned().unwrap_or_default();
+        let face = |key: &PublicKey| self.face(key);
+        show(&self.desks, room.views(now, &self.around.zone, picture, face));
+    }
+
     pub(crate) fn redraw(&self) {
         let room = self.room.borrow();
-        let images = self.images.borrow();
         let (now, zone) = (Timestamp::now(), &self.around.zone);
-        let picture = |key: &PublicKey| images.get(key).cloned().unwrap_or_default();
-        show(&self.desks, room.views(now, zone, picture));
+        self.show_desks(&room, now);
         show(&self.needs, room.needs(now, zone));
         self.show_audience(&room, now);
         self.show_share(&room);
@@ -561,7 +567,7 @@ impl App {
             window.set_group_filter(index.map_or(0, |index| index as i32 + 1));
             let gone = index.is_none();
             *self.group_choices.borrow_mut() = groups;
-            drop((room, images));
+            drop(room);
             if gone {
                 self.filter_changed();
             }
@@ -649,7 +655,7 @@ impl App {
     }
 
     fn show_pictures(self: &Rc<Self>) {
-        let mut changed = false;
+        let (mut has_changed, mut is_first) = (false, false);
         for ((pc, stream), shown) in self.pictures.take() {
             if stream == CLOSE_UP {
                 self.with_look(|look| look.show(pc, shown));
@@ -657,12 +663,14 @@ impl App {
             }
             if let Some(picture) = shown.picture {
                 self.images.borrow_mut().insert(pc, Image::from_rgba8(picture));
-                self.room.borrow_mut().set_has_picture(&pc, true);
-                changed = true;
+                is_first |= self.room.borrow_mut().set_has_picture(&pc, true);
+                has_changed = true;
             }
         }
-        if changed {
+        if is_first {
             self.redraw();
+        } else if has_changed {
+            self.show_desks(&self.room.borrow(), Timestamp::now());
         }
     }
 
