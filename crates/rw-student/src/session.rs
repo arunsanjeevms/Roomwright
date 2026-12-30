@@ -54,7 +54,8 @@ pub(crate) async fn serve(
     secured: Secured<TcpStream>,
     console: EnrolledConsole,
 ) -> CloseReason {
-    let mut hello = Hello::new(shared.name.clone(), shared.capabilities());
+    let can = Capabilities { camera: console.may_ask_for_camera, ..shared.capabilities() };
+    let mut hello = Hello::new(shared.name.clone(), can);
     hello.enrolment_proof =
         console.token.as_ref().map(|t| t.prove(secured.binding(), &shared.identity.public()));
     hello.cards = shared.caretaker.cards().await;
@@ -79,7 +80,12 @@ pub(crate) async fn serve(
     // Being greeted means the console has recorded this PC, so the token is spent.
     shared.confirm(&console.key);
     let session = shared.begin(&console.key, &sender);
-    let viewer = Viewer { key: console.key, name: theirs.name, role: console.role };
+    let viewer = Viewer {
+        key: console.key,
+        name: theirs.name,
+        role: console.role,
+        may_ask_for_camera: console.may_ask_for_camera,
+    };
     tracing::info!(console = %viewer.name, role = viewer.role.label(), "console connected");
     shared.desk.attach(session, viewer.clone(), Arc::new(NetworkPort(sender.clone()))).await;
 
