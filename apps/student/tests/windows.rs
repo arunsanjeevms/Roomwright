@@ -649,6 +649,57 @@ fn the_banner_stays_above_the_covers() {
 }
 
 #[test]
+fn a_call_is_up_to_the_student() {
+    let pupil = Pupil::new();
+    let (call, banner) = (pupil.windows.call(), pupil.windows.banner());
+    let sees = |stage, is_recorded| {
+        pupil.sees(|scene| {
+            scene.watching.connected = vec!["Ms Okonkwo".into()];
+            scene.voice = Some(VoiceHere { from: "Ms Okonkwo".into(), stage, is_recorded });
+        });
+    };
+    let note = || pupil.windows.panel().get_viewers().row_data(0).unwrap().note;
+    let lay_out = || {
+        pupil.stage.show(call, 400.0, call.get_wanted_height(), 1.0).unwrap();
+    };
+    // Speaking to the class is no question.
+    sees(VoiceStage::Speech, false);
+    assert!(!call.window().is_visible());
+    assert_eq!(banner.get_text(), "Ms Okonkwo is speaking to you");
+    assert!(note().ends_with("Is speaking to you."), "{}", note());
+
+    pupil.placed();
+    sees(VoiceStage::Ringing, false);
+    assert!(call.window().is_visible() && !call.get_talking() && !banner.window().is_visible());
+    assert_eq!(pupil.placed(), ["call"]);
+    lay_out();
+    pupil.click(call, "Not now");
+    let (x, y) = pupil.centre(call, "Accept");
+    pupil.stage.on(call).click(x, y);
+    assert_eq!(pupil.done.take(), [StudentAction::EndCall, StudentAction::TakeCall]);
+    call.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+    assert!(call.window().is_visible());
+
+    sees(VoiceStage::Talking, false);
+    assert_eq!(banner.get_kind(), BannerKind::Talking);
+    assert!(banner.get_text().ends_with("your microphone is on"));
+    assert!(ElementHandle::find_by_accessible_label(call, "Accept").next().is_none());
+    lay_out();
+    pupil.stage.on(call).click(x, y);
+    assert_eq!(pupil.done.take(), [], "a double click doesn't hang up");
+    pupil.windows.keep_in_place();
+    assert_eq!(pupil.placed(), ["banner", "call", "banner", "call"]);
+    sees(VoiceStage::Talking, true);
+    assert_eq!(banner.get_text(), "You are talking with Ms Okonkwo, who is recording it");
+    assert!(call.get_recorded());
+    lay_out();
+    pupil.click(call, "Hang up");
+    assert_eq!(pupil.done.take(), [StudentAction::EndCall]);
+    pupil.sees(|_| ());
+    assert!(!call.window().is_visible() && !banner.window().is_visible());
+}
+
+#[test]
 fn a_shared_screen_shows_whose_it_is_and_the_newest_picture() {
     let pupil = Pupil::new();
     let window = pupil.windows.shared();
