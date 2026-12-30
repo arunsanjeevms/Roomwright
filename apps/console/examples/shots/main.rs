@@ -10,7 +10,10 @@ mod slide;
 
 use std::{error::Error, path::PathBuf, process::Command, time::Duration};
 
-use roomwright_console::ui::{CameraLook, DeskState, DeskView, SheetKind, TapeState, VoiceState};
+use roomwright_console::ui::{
+    CameraLook, DeskState, DeskView, EventsForm, SheetKind, StorageForm, StoreState, TapeState,
+    VoiceState,
+};
 use show::{Show, click_in};
 use slint::{Model, language::ColorScheme, platform::Key};
 
@@ -22,7 +25,7 @@ type Scene = (&'static str, fn(&Show) -> Done);
 /// The alarm goes off when the class starts, so this comes first.
 const ALARM: &str = "equipment";
 
-const CLASS: [Scene; 33] = [
+const CLASS: [Scene; 35] = [
     (ALARM, equipment),
     ("room", room),
     ("chosen", chosen),
@@ -50,6 +53,8 @@ const CLASS: [Scene; 33] = [
     ("record", record),
     ("recordings", recordings),
     ("how-to-record", how_to_record),
+    ("storage", storage),
+    ("events", events),
     ("reports", reports),
     ("pc-report", pc_report),
     ("power", power),
@@ -57,6 +62,9 @@ const CLASS: [Scene; 33] = [
     ("settings", settings),
     ("teachers", teachers),
 ];
+
+/// For so long, a short message covers a part of the window.
+const TOAST: Duration = Duration::from_millis(5_200);
 
 /// A moment for something to be seen by the students.
 const A_MOMENT: Duration = Duration::from_millis(1_400);
@@ -623,6 +631,86 @@ fn recordings(show: &Show) -> Done {
     show.click("Keep");
     show.click("Stop recording");
     show.escape();
+    show.escape();
+    Ok(())
+}
+
+fn storage(show: &Show) -> Done {
+    let kind = "Send recordings to";
+    let fill = |label: &str, text: &str| {
+        show.click(label);
+        show.type_text(text);
+    };
+    show.dialog(SheetKind::Storage);
+    show.save("storage-off")?;
+    show.pick(kind, 1);
+    fill("Address", "s3.eu-west-2.amazonaws.com");
+    fill("Bucket", "hill-school-recordings");
+    fill("Folder in the bucket", "Room 4");
+    fill("Access key ID", "HILLSCHOOLROOM4");
+    fill("Secret access key", "not a real secret, only dots");
+    show.save("storage")?;
+    show.colours(ColorScheme::Dark);
+    show.save("storage-dark")?;
+    show.colours(ColorScheme::Light);
+    show.pick(kind, 5);
+    let window = show.window();
+    window.set_storage_form(StorageForm {
+        address: "files.hillschool.example".into(),
+        user: "room4".into(),
+        folder: "Recordings".into(),
+        way_in: 1,
+        key_file: r"C:\Users\Ms Okonkwo\.ssh\room4".into(),
+        server_key: "SHA256:q3Zf0nWbqV1kXo7uRr5cYd2TgLs8Hh4JmPp6AaEeIiU".into(),
+        ..window.get_storage_form()
+    });
+    show.save("storage-sftp")?;
+    show.click("Cancel");
+    show.click("Cancel");
+
+    // The storage itself is a made-up one on this PC.
+    let server = show.storage(Some(60))?;
+    server.refuse(403);
+    show.dialog(SheetKind::Recordings);
+    for row in 0..4 {
+        window.invoke_choose_recording(row);
+    }
+    show.click("Send to storage");
+    show.until("there is a problem", || window.get_storage_warns());
+    show.wait(TOAST);
+    show.save("recordings-storage-problem")?;
+    server.accept();
+    show.click("Try again now");
+    let count = |state: StoreState| {
+        window.get_recordings().iter().filter(|row| row.stored == state).count()
+    };
+    show.until("one is there and one on its way", || {
+        count(StoreState::There) > 0 && count(StoreState::Going) > 0
+    });
+    show.wait(Duration::from_millis(1_200));
+    show.save("recordings-storage")?;
+    show.no_storage()?;
+    show.escape();
+    Ok(())
+}
+
+fn events(show: &Show) -> Done {
+    let server = show.events()?;
+    show.menu("Events for other systems…");
+    let window = show.window();
+    show.until("something has been told", || {
+        window.get_events_now().starts_with("The last event was told")
+    });
+    window.set_events_form(EventsForm {
+        address: "https://events.hillschool.example/room-4".into(),
+        ..window.get_events_form()
+    });
+    show.save("events")?;
+    show.colours(ColorScheme::Dark);
+    show.save("events-dark")?;
+    show.colours(ColorScheme::Light);
+    server.refuse(503);
+    show.no_events()?;
     show.escape();
     Ok(())
 }
