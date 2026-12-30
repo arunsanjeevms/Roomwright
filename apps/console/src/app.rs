@@ -51,6 +51,7 @@ use crate::{
         DeskView, FoundPc as FoundView, LogRow, LookWindow, MainWindow, NeedView, SettingsView,
         SheetKind, Theme,
     },
+    voice::VoiceWork,
 };
 
 /// Scrolling and zooming settle for this long before pictures are asked for.
@@ -232,6 +233,7 @@ pub struct App {
     pub(crate) opened: Cell<Option<MessageId>>,
     pub(crate) last_message: Cell<u64>,
     pub(crate) on_show: OnShow,
+    pub(crate) voice: VoiceWork,
     /// What runs on the PCs that the dialog about programs is about.
     pub(crate) programs: RefCell<ProgramList>,
     pub(crate) files: FileWork,
@@ -294,6 +296,7 @@ impl App {
             opened: Cell::default(),
             last_message: Cell::default(),
             on_show: OnShow::default(),
+            voice: VoiceWork::default(),
             programs: RefCell::default(),
             files: FileWork::default(),
             rules: RulesWork::default(),
@@ -343,6 +346,7 @@ impl App {
         self.connect_callbacks();
         self.connect_lesson();
         self.connect_share();
+        self.connect_voice();
         self.connect_run();
         self.connect_files();
         self.connect_rules();
@@ -515,6 +519,7 @@ impl App {
         show(&self.needs, room.needs(now, zone));
         self.show_audience(&room, now);
         self.show_share(&room);
+        self.show_voice(&room);
         self.show_leaving(&room, now);
         self.show_recording(&room);
 
@@ -709,6 +714,8 @@ impl App {
                 self.change_room(|room| room.apply(event, Timestamp::now()));
             }
             ConsoleEvent::ShareChanged => self.share_changed(),
+            ConsoleEvent::VoiceChanged => self.voice_changed(),
+            ConsoleEvent::CallEnded { pc, why } => self.call_ended(pc, why),
             ConsoleEvent::RecordingChanged => self.recording_changed(),
             ConsoleEvent::UsageChanged => return self.usage_changed(),
             ConsoleEvent::Equipment { pc, lost } => self.equipment_changed(*pc, lost),
@@ -801,6 +808,7 @@ impl App {
         }
         self.with_look(Look::tick);
         self.recordings_tick();
+        self.voice_tick();
         self.keep_share_in_place();
     }
 
