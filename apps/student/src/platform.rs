@@ -9,7 +9,9 @@ use std::{
 
 use jiff::Timestamp;
 use rw_media::{
-    CaptureError, DesktopSource, ScreenSource, TestPattern, monitors,
+    CaptureError, DesktopSource, Frame, ScreenSource, TestPattern,
+    camera::{Camera, CameraError, DefaultCamera, has_camera},
+    monitors,
     voice::{DefaultMicrophone, DefaultSpeaker, Microphone, SoundError, Speaker},
 };
 use rw_policy::apps::TrustedDirs;
@@ -18,8 +20,8 @@ use rw_proto::{
     ScreenState, Shell, StudentStatus, TerminalSize,
 };
 use rw_student::{
-    AskAgain, CommandLine, Disk, InFront, InUse, News, OpenPage, OpenProgram, Platform, Player,
-    Scene, SimulatedPc, Sounds,
+    AskAgain, Cameras, CommandLine, Disk, InFront, InUse, News, OpenPage, OpenProgram, Platform,
+    Player, Scene, SimulatedPc, Sounds,
 };
 use rw_win::{
     WinError, accounts,
@@ -252,6 +254,24 @@ impl Sounds for RealPc {
             Some(stand_in) => stand_in.open_microphone(),
             None => Ok(Box::new(DefaultMicrophone::open()?)),
         }
+    }
+}
+
+impl Cameras for RealPc {
+    fn has_camera(&self) -> bool {
+        self.stand_in.as_ref().map_or_else(has_camera, Cameras::has_camera)
+    }
+
+    fn open_camera(&self) -> Result<Box<dyn Camera>, CameraError> {
+        tracing::info!(practice = self.stand_in.is_some(), "the camera goes on");
+        match &self.stand_in {
+            Some(stand_in) => stand_in.open_camera(),
+            None => Ok(Box::new(DefaultCamera::open()?)),
+        }
+    }
+
+    fn show_camera(&self, picture: &Frame) {
+        self.windows.put_own(picture);
     }
 }
 
