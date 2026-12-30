@@ -9,7 +9,9 @@ use std::{
 
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use rw_proto::{Answer, LetterKind, MessageId, PowerAction, StreamId};
-use rw_student::{Deed, News, Password, Received, Refused, Scene, StudentAction, TimeLeft};
+use rw_student::{
+    Deed, News, Password, Received, Refused, Scene, StudentAction, TimeLeft, VoiceHere, VoiceStage,
+};
 use slint::{
     CloseRequestResponse, ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer,
     SharedString, VecModel,
@@ -18,8 +20,8 @@ use slint::{
 use crate::{
     shared::{SharedView, View},
     ui::{
-        BannerWindow, EyesUpWindow, LatelyRow, LetterWindow, MoreTimeWindow, NoteRow, NotesWindow,
-        PanelWindow, ShareWindow,
+        BannerWindow, CallWindow, EyesUpWindow, LatelyRow, LetterWindow, MoreTimeWindow, NoteRow,
+        NotesWindow, PanelWindow, ShareWindow,
     },
     words,
 };
@@ -90,6 +92,8 @@ pub trait Surroundings {
     fn monitors(&self) -> usize;
     /// The banner belongs at the top of the main monitor, in the middle.
     fn banner(&self, window: &BannerWindow);
+    /// A call belongs right below the banner.
+    fn call(&self, window: &CallWindow);
     /// The notes belong in its lower right corner, above the taskbar.
     fn notes(&self, window: &NotesWindow);
     /// Makes a window cover one monitor.
@@ -121,6 +125,7 @@ impl Surroundings for OnlyDrawn {
         1
     }
     fn banner(&self, _window: &BannerWindow) {}
+    fn call(&self, _window: &CallWindow) {}
     fn notes(&self, _window: &NotesWindow) {}
     fn cover(&self, _window: &EyesUpWindow, _monitor: usize) {}
     fn place_shared(&self, _window: &ShareWindow) {}
@@ -150,6 +155,7 @@ pub struct StudentWindows {
     on_drawn: RefCell<Option<OnDrawn>>,
 
     banner: BannerWindow,
+    call: CallWindow,
     notes: NotesWindow,
     panel: PanelWindow,
     letter: LetterWindow,
@@ -228,6 +234,7 @@ impl StudentWindows {
             scene: RefCell::default(),
             on_drawn: RefCell::default(),
             banner: BannerWindow::new()?,
+            call: CallWindow::new()?,
             notes: NotesWindow::new()?,
             panel: PanelWindow::new()?,
             letter: LetterWindow::new()?,
@@ -313,7 +320,9 @@ impl StudentWindows {
             move |action| act(action),
             with(|windows| windows.shared.save(&*windows.around)),
         );
-        // Neither has a button for it, but Alt+F4 could reach them.
+        self.call.on_accept(with(|windows| (windows.act)(StudentAction::TakeCall)));
+        self.call.on_hang_up(with(|windows| (windows.act)(StudentAction::EndCall)));
+        // None of them has a button for it, but Alt+F4 could reach them.
         self.banner.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
         self.notes.window().on_close_requested(|| CloseRequestResponse::KeepWindowShown);
     }
@@ -436,6 +445,10 @@ impl StudentWindows {
         &self.banner
     }
 
+    pub fn call(&self) -> &CallWindow {
+        &self.call
+    }
+
     pub fn notes(&self) -> &NotesWindow {
         &self.notes
     }
@@ -463,7 +476,7 @@ impl StudentWindows {
     }
 
     fn try_draw(&self, scene: &Scene) -> Result<(), slint::PlatformError> {
-        self.panel.set_viewers(list(words::viewers(&scene.watching)));
+        self.panel.set_viewers(list(words::viewers(&scene.watching, scene.voice.as_ref())));
         self.panel.set_hand_up(scene.hand_up);
         // From back to front.
         self.shared.draw(scene.shared.as_ref(), &*self.around)?;
