@@ -271,8 +271,9 @@ mod tests {
     };
 
     use rw_console::{
-        CallEnd, CallStage, CollectedNote, Console, ConsoleConfig, ConsoleEvent, Delivery, Hears,
-        RulesOrder, Seat, ShareLook, ShareSource, Sound,
+        CallEnd, CallStage, CameraEnd, CameraStage, CameraState, CollectedNote, Console,
+        ConsoleConfig, ConsoleEvent, Delivery, Hears, RulesOrder, Seat, ShareLook, ShareSource,
+        Sound,
     };
     use rw_media::{
         Frame, TestPattern,
@@ -506,6 +507,43 @@ mod tests {
         .await;
         until("they are heard", &|| loudest.load(Ordering::Relaxed) > 30).await;
         handle.stop_speaking();
+        lesson.class.stop().await;
+        drop(handle);
+        lesson.console.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn most_switch_their_camera_on_when_asked() {
+        let mut lesson = lesson(20).await;
+        let handle = lesson.console.handle();
+        let settings = handle.settings();
+        let key = |seat: usize| {
+            settings.pcs.iter().find(|pc| pc.label() == CLASS[seat].0).map(|pc| pc.key).unwrap()
+        };
+        // One of them goes home soon.
+        let class: Vec<_> = (0..CLASS.len()).filter(|seat| *seat != UNPLUGGED).map(key).collect();
+        while !class.iter().all(|pc| handle.is_online(pc)) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        handle.ask_for_cameras(&class);
+        let mut ended = HashMap::new();
+        let (player, busy) = (7, 9);
+        let is_undecided = |(pc, camera): (PublicKey, CameraState)| {
+            (camera.stage == CameraStage::Asked && pc != key(IDLE))
+                || (camera.trouble.is_none() && pc == key(busy))
+        };
+        while ended.len() < 2 || handle.cameras().into_iter().any(is_undecided) {
+            let event = timeout(PATIENCE, lesson.events.recv()).await.expect("they answer");
+            if let Some(ConsoleEvent::CameraEnded { pc, why }) = event {
+                ended.insert(pc, why);
+            }
+        }
+        let refused = CameraEnd::Refused("this PC has no camera".into());
+        let expected = [(key(player), CameraEnd::Declined), (key(SILENT), refused)];
+        assert_eq!(ended, HashMap::from(expected));
+        assert_eq!(handle.cameras().len(), class.len() - 2);
+        assert_eq!(handle.cameras()[&key(IDLE)].stage, CameraStage::Asked);
+        assert_eq!(handle.cameras().values().filter(|camera| camera.trouble.is_some()).count(), 1);
         lesson.class.stop().await;
         drop(handle);
         lesson.console.stop().await;
