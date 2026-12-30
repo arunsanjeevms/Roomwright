@@ -16,9 +16,14 @@ use slint::{
 
 use crate::{
     Surroundings,
-    ui::{BannerWindow, EyesUpWindow, LetterWindow, MoreTimeWindow, NotesWindow, ShareWindow},
+    ui::{
+        BannerWindow, CallWindow, EyesUpWindow, LetterWindow, MoreTimeWindow, NotesWindow,
+        ShareWindow,
+    },
 };
 
+/// Where a call begins, below the banner, in logical pixels.
+const BELOW_BANNER: f32 = 48.0;
 /// How large a shared screen opens beside the student's work, in logical pixels.
 const SHARED_SIZE: (f32, f32) = (960.0, 640.0);
 const PICTURE_QUALITY: u8 = 92;
@@ -34,15 +39,11 @@ impl Surroundings for RealScreen {
     }
 
     fn banner(&self, window: &BannerWindow) {
-        let Some(main) = main_monitor() else { return };
-        let size = window.window().size();
-        let area = Area {
-            left: main.left + (main.width as i32 - size.width as i32) / 2,
-            top: main.top,
-            width: size.width as i32,
-            height: size.height as i32,
-        };
-        place(window.window(), area);
+        place_at_top(window.window(), 0.0);
+    }
+
+    fn call(&self, window: &CallWindow) {
+        place_at_top(window.window(), BELOW_BANNER);
     }
 
     fn notes(&self, window: &NotesWindow) {
@@ -133,6 +134,19 @@ fn whole(monitor: &MonitorInfo) -> Area {
         width: monitor.width as i32,
         height: monitor.height as i32,
     }
+}
+
+/// In the middle of the main monitor, so many logical pixels below its upper edge.
+fn place_at_top(window: &Window, below: f32) {
+    let Some(main) = main_monitor() else { return };
+    let size = window.size();
+    let area = Area {
+        left: main.left + (main.width as i32 - size.width as i32) / 2,
+        top: main.top + (below * window.scale_factor()) as i32,
+        width: size.width as i32,
+        height: size.height as i32,
+    };
+    place(window, area);
 }
 
 /// A window that has only just been opened is placed the next time.
