@@ -301,6 +301,8 @@ struct Known {
     speech: Option<CallId>,
     /// A call that is only about whoever is signed in now.
     call: Option<CallId>,
+    /// The same for the camera.
+    camera: Option<CameraId>,
     /// Command lines that are open in the current agent. They end with it.
     terminals: HashSet<TerminalId>,
 }
@@ -473,6 +475,7 @@ impl Board {
                     loudest: None,
                     speech: None,
                     call: None,
+                    camera: None,
                     terminals: HashSet::new(),
                 };
                 self.sessions.insert(session, known);
@@ -551,6 +554,7 @@ impl Board {
                     known.terminals.remove(&id);
                 }
                 Command::Voice(VoiceCommand::Call(call)) => known.call = Some(call),
+                Command::Camera(CameraCommand::Ask(options)) => known.camera = Some(options.id),
                 _ => {}
             }
         }
@@ -600,6 +604,9 @@ impl Board {
             Command::Voice(VoiceCommand::End(call)) => {
                 known.speech.take_if(|speech| speech == call);
                 known.call.take_if(|known| known == call);
+            }
+            Command::Camera(CameraCommand::End(camera)) => {
+                known.camera.take_if(|known| known == camera);
             }
             _ => return false,
         }
@@ -718,6 +725,10 @@ impl Board {
                     let ended = VoiceEvent::Ended { call, why: HungUp::SignedOut };
                     known.port.send_event(StudentEvent::Voice(ended));
                 }
+                if let Some(camera) = known.camera.take() {
+                    let ended = CameraEvent::Ended { camera, why: CameraOff::SignedOut };
+                    known.port.send_event(StudentEvent::Camera(ended));
+                }
             }
             self.status.send_replace(nobody());
         }
@@ -758,6 +769,9 @@ impl Board {
                         }
                         StudentEvent::Voice(VoiceEvent::Ended { call, .. }) => {
                             known.call.take_if(|known| known == call);
+                        }
+                        StudentEvent::Camera(CameraEvent::Ended { camera, .. }) => {
+                            known.camera.take_if(|known| known == camera);
                         }
                         _ => {}
                     }
