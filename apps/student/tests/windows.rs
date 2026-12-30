@@ -11,7 +11,7 @@ use jiff::{SignedDuration, Timestamp};
 use roomwright_student::{
     SceneInbox, StudentWindows, Surroundings, View,
     ui::{
-        BannerKind, BannerWindow, EyesUpWindow, LetterWindow, MoreTimeWindow, NoteKind,
+        BannerKind, BannerWindow, CallWindow, EyesUpWindow, LetterWindow, MoreTimeWindow, NoteKind,
         NotesWindow, ShareWindow,
     },
 };
@@ -21,7 +21,7 @@ use rw_proto::{
 };
 use rw_student::{
     Deed, Ending, EyesUp, Leaving, News, NotesShown, Password, Received, Refused, RulesShown,
-    Scene, SharedScreen, SoundLimit, StudentAction, TimeLeft,
+    Scene, SharedScreen, SoundLimit, StudentAction, TimeLeft, VoiceHere, VoiceStage,
 };
 use rw_ui::offscreen::Stage;
 use slint::{ComponentHandle, Model, Rgba8Pixel, SharedPixelBuffer, platform::Key};
@@ -39,6 +39,10 @@ impl Surroundings for NoScreen {
 
     fn banner(&self, _window: &BannerWindow) {
         self.placed.borrow_mut().push("banner".into());
+    }
+
+    fn call(&self, _window: &CallWindow) {
+        self.placed.borrow_mut().push("call".into());
     }
 
     fn notes(&self, _window: &NotesWindow) {
@@ -123,11 +127,16 @@ impl Pupil {
     }
 
     fn click<W: ComponentHandle>(&self, window: &W, name: &str) {
+        let (x, y) = self.centre(window, name);
+        self.stage.on(window).click(x, y);
+    }
+
+    fn centre<W: ComponentHandle>(&self, window: &W, name: &str) -> (f32, f32) {
         window.window().take_snapshot().unwrap();
         let found = ElementHandle::find_by_accessible_label(window, name).last();
         let element = found.unwrap_or_else(|| panic!("there is no {name:?}"));
         let (at, size) = (element.absolute_position(), element.size());
-        self.stage.on(window).click(at.x + size.width / 2.0, at.y + size.height / 2.0);
+        (at.x + size.width / 2.0, at.y + size.height / 2.0)
     }
 }
 
