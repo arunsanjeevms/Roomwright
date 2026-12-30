@@ -61,7 +61,7 @@ pub use usage::{
     LONGEST_KEPT, NOTES_AT_ONCE, PageSeen, SiteDetail, UsageCommand, UsageNote, UsagePage,
     UsageSettings, UsageState, Used,
 };
-pub use voice::{VoiceCommand, VoiceEvent, VoicePacket};
+pub use voice::{HungUp, VoiceCommand, VoiceEvent, VoicePacket};
 
 use serde::{Serialize, de::DeserializeOwned};
 
