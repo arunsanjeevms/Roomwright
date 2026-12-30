@@ -16,7 +16,7 @@ const order = (["works", "next", "built", "planned"] as const).filter((state) =>
 const meanings: Record<State, string> = {
   works: "tested, with made-up students",
   next: "tested, but not in the download yet",
-  built: "one part is missing or untested",
+  built: "waiting for a real student PC",
   planned: "not in the program yet",
 };
 
