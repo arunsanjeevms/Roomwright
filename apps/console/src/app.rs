@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::{Arc, Mutex, PoisonError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use jiff::{Timestamp, tz::TimeZone};
@@ -18,9 +18,8 @@ use rw_console::{
     CAMERA, Colours, ConsoleEvent, ConsoleHandle, LinkState, LoggedAction, Outcome, Place,
     ViewSettings, WindowPlace,
 };
-use rw_link::discover::{self, FoundPc};
 use rw_proto::{
-    Command, LookCommand, MessageId, MonitorChoice, PublicKey, Reply, Role, StreamId, WallOptions,
+    Command, LookCommand, MessageId, MonitorChoice, PublicKey, Reply, StreamId, WallOptions,
 };
 use rw_store::{file_name, save_new};
 use rw_student::DEFAULT_PORT;
@@ -51,10 +50,7 @@ use crate::{
     talk::Talk,
     teachers::{SignedIn, TeacherWork},
     terminal::CommandLines,
-    ui::{
-        DeskView, FoundPc as FoundView, LogRow, LookWindow, MainWindow, NeedView, SettingsView,
-        SheetKind, Theme,
-    },
+    ui::{DeskView, LogRow, LookWindow, MainWindow, NeedView, SettingsView, SheetKind, Theme},
     voice::VoiceWork,
 };
 
@@ -63,7 +59,6 @@ const VIEW_PAUSE: Duration = Duration::from_millis(200);
 pub(crate) const TOAST_TIME: Duration = Duration::from_secs(5);
 /// Failures come in together when a whole class is asked. They are told as one.
 const FAILURE_PAUSE: Duration = Duration::from_millis(300);
-const SEARCH_TIME: Duration = Duration::from_secs(2);
 pub(crate) const LOG_ROWS: usize = 500;
 /// How large the main window opens, in logical pixels.
 const USUAL_SIZE: (f32, f32) = (1280.0, 800.0);
@@ -235,6 +230,8 @@ pub struct App {
     desks: Rc<VecModel<DeskView>>,
     needs: Rc<VecModel<NeedView>>,
     was_minimized: Cell<bool>,
+    /// When the dialog for new PCs last looked for them by itself.
+    pub(crate) looked_for_pcs: Cell<Option<Instant>>,
     fitted: Cell<Option<Fitted>>,
 
     pub(crate) talk: RefCell<Talk>,
@@ -304,6 +301,7 @@ impl App {
             desks: Rc::default(),
             needs: Rc::default(),
             was_minimized: Cell::new(false),
+            looked_for_pcs: Cell::default(),
             fitted: Cell::default(),
             talk: RefCell::default(),
             opened: Cell::default(),
@@ -364,6 +362,7 @@ impl App {
         self.connect_lesson();
         self.connect_share();
         self.connect_voice();
+        self.connect_joining();
         self.connect_cameras();
         self.connect_run();
         self.connect_files();
@@ -448,14 +447,6 @@ impl App {
             app.save_places(&places);
         });
         on!(self, on_save_settings(settings) => |app| app.save_settings(&settings));
-        on!(self, on_create_file(role, hours, pages, cameras) => |app| {
-            app.create_file(role, hours, pages, cameras);
-        });
-        on!(self, on_add_address(address) => |app| app.add_address(&address));
-        on!(self, on_search_network() => |app| {
-            let targets = (app.around.search_targets)();
-            app.search(targets);
-        });
         on!(self, on_open_practice() => |app| {
             if let Some(Err(error)) = app.around.open_practice.as_ref().map(|open| open()) {
                 app.tell("The practice class didn't start", &format!("The reason: {error}."));
@@ -825,7 +816,7 @@ impl App {
     }
 
     /// Once a second.
-    fn tick(&self) {
+    fn tick(self: &Rc<Self>) {
         let now = Timestamp::now();
         let at = now.to_zoned_datetime(self.around.zone.clone());
         let clock: SharedString = at.strftime("%H:%M").to_string().into();
@@ -849,6 +840,7 @@ impl App {
         self.events_tick();
         self.history_tick();
         self.voice_tick();
+        self.joining_tick();
         self.keep_share_in_place();
     }
 
@@ -961,8 +953,7 @@ impl App {
         window.set_problem(SharedString::new());
         match kind {
             SheetKind::AddPcs => {
-                window.set_saved_to(SharedString::new());
-                window.set_found(list(Vec::new()));
+                self.joining_opening();
             }
             SheetKind::Rename | SheetKind::Remove => {
                 let settings = self.console.settings();
@@ -1065,7 +1056,7 @@ impl App {
         self.view_changed();
     }
 
-    fn save_settings(&self, new: &SettingsView) {
+    fn save_settings(self: &Rc<Self>, new: &SettingsView) {
         let window = &self.window;
         let name = new.display_name.trim();
         if name.is_empty() {
@@ -1113,119 +1104,6 @@ impl App {
         self.close_sheet();
         self.tick();
         self.update_walls();
-    }
-
-    fn create_file(self: &Rc<Self>, role: i32, hours: i32, pages: bool, cameras: bool) {
-        self.window.set_problem(SharedString::new());
-        let role = match role {
-            0 => Role::Viewer,
-            2 => Role::Admin,
-            _ => Role::Teacher,
-        };
-        let school = self.console.settings().school;
-        let stem = if school.trim().is_empty() { "Roomwright" } else { school.trim() };
-        let mailbox = self.mailbox.clone();
-        let done = move |path: Option<PathBuf>| {
-            if let Some(path) = path {
-                mailbox.post(move |app| app.write_file(&path, role, hours, pages, cameras));
-            }
-        };
-        let name = format!("{}.rwenrol", file_name(stem));
-        (self.around.ask_where)(NewFile::Enrolment, name, Box::new(done));
-    }
-
-    fn write_file(&self, path: &Path, role: Role, hours: i32, pages: bool, cameras: bool) {
-        let addresses = match self.console.listening() {
-            Some(address) => {
-                let own = (self.around.own_addresses)();
-                own.into_iter().map(|own| format!("{own}:{}", address.port())).collect()
-            }
-            None => Vec::new(),
-        };
-        let written = self
-            .console
-            .create_enrolment(role, hours.max(1) as u32, addresses)
-            .map_err(anyhow::Error::from)
-            .and_then(|mut file| {
-                file.may_note_pages = pages;
-                file.may_ask_for_camera = cameras;
-                Ok(std::fs::write(path, file.to_text()?)?)
-            });
-        match written {
-            Ok(()) => self.window.set_saved_to(path.display().to_string().into()),
-            Err(error) => {
-                self.window.set_problem(format!("The file could not be saved: {error}.").into());
-            }
-        }
-    }
-
-    fn add_address(self: &Rc<Self>, text: &str) {
-        let text = text.trim();
-        if text.is_empty() {
-            return;
-        }
-        self.window.set_problem(SharedString::new());
-        if let Some(range) = discover::parse_range(text) {
-            self.search(range.into_iter().map(|ip| SocketAddr::new(ip, DEFAULT_PORT)).collect());
-            return;
-        }
-        let (address, typed) = (with_port(text), text.to_owned());
-        self.window.set_searching(true);
-        let console = self.console.clone();
-        self.run(async move { console.add_by_address(address).await }, move |app, result| {
-            app.window.set_searching(false);
-            match result {
-                Ok(()) => {
-                    let found = app.window.get_found();
-                    let left = found.iter().filter(|pc| pc.address != typed);
-                    app.window.set_found(list(left.collect()));
-                }
-                Err(error) => {
-                    app.window.set_problem(format!("{typed} could not be added: {error}.").into())
-                }
-            }
-        });
-    }
-
-    fn search(self: &Rc<Self>, targets: Vec<SocketAddr>) {
-        self.window.set_problem(SharedString::new());
-        self.window.set_found(list(Vec::new()));
-        self.window.set_searching(true);
-        let key = self.console.public_key();
-        let work = async move { discover::search(&key, &targets, SEARCH_TIME).await };
-        self.run(work, |app, result| {
-            app.window.set_searching(false);
-            match result {
-                Ok(found) => app.show_found(&found),
-                Err(error) => {
-                    app.window.set_problem(format!("The search failed: {error}.").into());
-                }
-            }
-        });
-    }
-
-    fn show_found(&self, found: &[FoundPc]) {
-        let settings = self.console.settings();
-        let is_new = |pc: &&FoundPc| {
-            let address = pc.address.to_string();
-            !settings.pcs.iter().any(|known| known.address.as_ref() == Some(&address))
-        };
-        let new: Vec<FoundView> = found
-            .iter()
-            .filter(is_new)
-            .map(|pc| FoundView {
-                name: pc.name.as_str().into(),
-                address: pc.address.to_string().into(),
-            })
-            .collect();
-        if new.is_empty() {
-            self.window.set_problem(
-                "No other PCs answered. Only PCs that have your enrolment file do. They must be \
-                 switched on, and on the same network unless you type their address."
-                    .into(),
-            );
-        }
-        self.window.set_found(list(new));
     }
 
     // ---- Helpers
@@ -1371,7 +1249,7 @@ fn wall_options(view: &ViewSettings, tile: f32, scale: f32) -> WallOptions {
 }
 
 /// Adds the usual port unless one was typed.
-fn with_port(address: &str) -> String {
+pub(crate) fn with_port(address: &str) -> String {
     if address.parse::<Ipv6Addr>().is_ok() {
         return format!("[{address}]:{DEFAULT_PORT}");
     }

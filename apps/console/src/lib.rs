@@ -8,6 +8,7 @@ mod events;
 pub mod files;
 mod found;
 mod history;
+mod joining;
 pub mod kept_secrets;
 mod keys;
 mod leaving;
