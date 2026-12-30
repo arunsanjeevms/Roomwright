@@ -137,7 +137,12 @@ export function Room() {
             <Screen work={student[1]} />
             <div className="closeup-foot">
               <span>{student[0]} sees that banner the whole time.</span>
-              <button type="button" className="button small" autoFocus onClick={() => setChosen(null)}>
+              <button
+                type="button"
+                className="button small"
+                autoFocus
+                onClick={() => setChosen(null)}
+              >
                 Back to the room
               </button>
             </div>
