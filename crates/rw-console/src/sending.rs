@@ -45,13 +45,20 @@ fn pause_after(failures: u32) -> Duration {
     PAUSES[(failures.max(1) as usize - 1).min(PAUSES.len() - 1)]
 }
 
-/// Where recordings are sent, and since when.
+/// Where recordings are sent, and which. Nothing is while the storage has no kind.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SendingSettings {
-    /// Whatever has been recorded since then is sent. `None` while it's switched off.
+    /// Whatever has been recorded since then is sent by itself. `None` if only those are
+    /// that somebody chooses.
     pub since: Option<Timestamp>,
     pub storage: StorageSettings,
+}
+
+impl SendingSettings {
+    pub fn is_on(&self) -> bool {
+        self.storage.kind.is_some()
+    }
 }
 
 /// How things stand between a recording and the storage.
@@ -172,7 +179,7 @@ impl SendingDesk {
     /// Whether somebody still waits for this recording to be sent.
     pub(crate) fn needs(&self, id: u64, entry: &RecordingEntry) -> bool {
         let desk = lock(&self.desk);
-        desk.settings.since.is_some() && desk.is_wanted(entry, self.book.marks().get(&id))
+        desk.settings.is_on() && desk.is_wanted(entry, self.book.marks().get(&id))
     }
 
     /// A recording has been deleted here.
@@ -196,7 +203,7 @@ impl SendingDesk {
 
     /// Everything that has to be sent, in the order in which it should go.
     fn waiting(&self, desk: &Desk, running: impl Fn(u64) -> bool) -> Vec<(u64, RecordingEntry)> {
-        if desk.settings.since.is_none() {
+        if !desk.settings.is_on() {
             return Vec::new();
         }
         let all = self.index.all().unwrap_or_else(|error| {
@@ -537,7 +544,7 @@ impl ConsoleHandle {
         let left = desk.pause.map(|pause| pause.saturating_duration_since(Instant::now()));
         let again = left.filter(|left| !left.is_zero());
         Sending {
-            is_on: desk.settings.since.is_some(),
+            is_on: desk.settings.is_on(),
             states,
             problem: desk.problem.clone(),
             again: again.and_then(|left| Timestamp::now().checked_add(left).ok()),
