@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::Result;
 
-/// The first page. Its links to chapters set their order.
+/// The first page. Its list of links to the chapters sets their order.
 const START: &str = "README.md";
 pub const SHOTS: &str = "site/src/shots";
 
@@ -59,7 +59,8 @@ impl Guide {
         let folder = root.join("guide");
         let (title, start) = events(&folder.join(START))?;
         let mut files = Vec::new();
-        for event in &start {
+        let is_list = |event: &Event| matches!(event, Event::Start(Tag::List(_)));
+        for event in start.iter().skip_while(|event| !is_list(event)) {
             if let Event::Start(Tag::Link { dest_url, .. }) = event
                 && dest_url.ends_with(".md")
                 && !dest_url.contains('/')
@@ -198,7 +199,8 @@ fn pictures(root: &Path) -> Result<BTreeMap<String, Picture>> {
         .flatten()
         .map(|entry| {
             let dark = entry["dark"].as_bool().unwrap_or(false);
-            let picture = Picture { title: words(entry, "title")?, alt: words(entry, "alt")?, dark };
+            let picture =
+                Picture { title: words(entry, "title")?, alt: words(entry, "alt")?, dark };
             Ok((words(entry, "file")?, picture))
         })
         .collect()
