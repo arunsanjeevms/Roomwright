@@ -24,6 +24,8 @@ pub fn banner(scene: &Scene) -> Option<(BannerKind, String)> {
         true => "what you say is being recorded",
         false => "your microphone is on",
     });
+    let camera = scene.camera.as_ref().filter(|camera| camera.stage == CameraStage::On);
+    let camera_is_on = camera.map(|_| "your camera is on");
     let class = is_shown.then_some("the class can see your screen");
     let recording = is_recorded.then_some("your screen is being recorded");
     let also = |more: &[Option<&str>]| -> String {
@@ -31,12 +33,12 @@ pub fn banner(scene: &Scene) -> Option<(BannerKind, String)> {
     };
     if let Some(name) = &watching.control {
         let text = format!("{name} is using your mouse and keyboard");
-        let more = also(&[command_line, microphone, class, recording]);
+        let more = also(&[command_line, microphone, camera_is_on, class, recording]);
         return Some((BannerKind::Control, text + &more));
     }
     if let Some(name) = &scene.locked_by {
         let text = format!("{name} has locked your mouse and keyboard");
-        let more = also(&[command_line, microphone, class, recording]);
+        let more = also(&[command_line, microphone, camera_is_on, class, recording]);
         return Some((BannerKind::Locked, text + &more));
     }
     let (kind, names, what) = if has_command_line {
@@ -47,7 +49,7 @@ pub fn banner(scene: &Scene) -> Option<(BannerKind, String)> {
         (BannerKind::Recording, &watching.recording, "recording your screen")
     } else if let Some(voice) = scene.voice.as_ref().filter(|it| it.stage != VoiceStage::Ringing) {
         let VoiceHere { from, stage, is_recorded } = voice;
-        return Some(match (stage, is_recorded) {
+        let (kind, text) = match (stage, is_recorded) {
             (VoiceStage::Talking, true) => {
                 let text = format!("You are talking with {from}, who is recording it");
                 (BannerKind::Talking, text)
@@ -57,7 +59,10 @@ pub fn banner(scene: &Scene) -> Option<(BannerKind, String)> {
                 (BannerKind::Talking, text)
             }
             _ => (BannerKind::Speaking, format!("{from} is speaking to you")),
-        });
+        };
+        return Some((kind, text + &also(&[camera_is_on])));
+    } else if let Some(camera) = camera {
+        return Some((BannerKind::Camera, format!("{} sees you through your camera", camera.from)));
     } else if !watching.close_up.is_empty() {
         (BannerKind::Looking, &watching.close_up, "looking at your screen")
     } else {
@@ -66,7 +71,7 @@ pub fn banner(scene: &Scene) -> Option<(BannerKind, String)> {
     let verb = if names.len() == 1 { "is" } else { "are" };
     let class = class.filter(|_| has_command_line);
     let recording = recording.filter(|_| has_command_line || is_shown);
-    let more = also(&[microphone, class, recording]);
+    let more = also(&[microphone, camera_is_on, class, recording]);
     Some((kind, format!("{} {verb} {what}{more}", all_of(names))))
 }
 
