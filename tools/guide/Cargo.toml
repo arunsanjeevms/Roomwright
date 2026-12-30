@@ -1,0 +1,18 @@
+[package]
+name = "guide"
+description = "Makes the illustrated guide, and checks it against the program."
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[dependencies]
+data-encoding = "2.11"
+pulldown-cmark = { version = "0.13", default-features = false }
+serde_json = "1.0"
+
+[profile.dev]
+opt-level = 1
+
+# Kept apart from the main workspace, because the website is made on Linux.
+[workspace]
