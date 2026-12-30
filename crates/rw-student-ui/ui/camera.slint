@@ -1,0 +1,130 @@
+// A teacher would like to see whoever is using this PC. The camera is off until the
+// student switches it on, and as long as it is on they see the same picture here.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Fine, Glyph, PushButton, Tone } from "@rw/controls.slint";
+
+export component CameraWindow inherits Window {
+    in property <string> from;
+    // The student has switched the camera on.
+    in property <bool> on;
+    in property <image> picture;
+    // Why there is no picture although it is on.
+    in property <string> trouble;
+    out property <length> wanted-height: all.preferred-height;
+    callback switch-on;
+    // Doesn't want to be seen, or no longer does.
+    callback switch-off;
+
+    title: @tr("Roomwright");
+    icon: Icons.mark;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+    width: root.on ? 272px : 400px;
+    height: all.preferred-height;
+
+    all := HorizontalLayout {
+        Rectangle {
+            border-radius: 10px;
+            border-width: 2px;
+            border-color: root.on ? Theme.orange : Theme.blue;
+            background: Theme.panel;
+
+            if !root.on: VerticalLayout {
+                padding: 16px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: start;
+                        Glyph { source: Icons.camera; size: 24px; colorize: Theme.blue; }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 3px;
+                        Words {
+                            text: @tr("{} would like to see you", root.from);
+                            font-weight: 700;
+                            wrap: word-wrap;
+                            accessible-role: AccessibleRole.text;
+                        }
+                        Fine {
+                            text: @tr("Your camera goes on if you agree. You see the same picture and can switch it off whenever you like. Roomwright doesn't record it.");
+                            wrap: word-wrap;
+                            accessible-role: AccessibleRole.text;
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    vertical-stretch: 0;
+                    alignment: end;
+                    spacing: 8px;
+                    PushButton {
+                        text: @tr("Not now");
+                        clicked => { root.switch-off(); }
+                    }
+                    PushButton {
+                        text: @tr("Switch my camera on");
+                        tone: Tone.primary;
+                        clicked => { root.switch-on(); }
+                    }
+                }
+            }
+
+            if root.on: VerticalLayout {
+                padding: 10px;
+                spacing: 10px;
+
+                Rectangle {
+                    height: 189px;
+                    border-radius: Theme.corner;
+                    background: Theme.sunken;
+                    clip: true;
+                    if root.trouble == "": Image {
+                        width: 100%;
+                        height: 100%;
+                        source: root.picture;
+                        image-fit: cover;
+                        accessible-role: AccessibleRole.image;
+                        accessible-label: @tr("What {} sees", root.from);
+                    }
+                    if root.trouble != "": VerticalLayout {
+                        padding: 14px;
+                        spacing: 8px;
+                        alignment: center;
+                        HorizontalLayout {
+                            alignment: center;
+                            Glyph { source: Icons.camera-off; size: 28px; colorize: Theme.soft; }
+                        }
+                        Fine {
+                            text: @tr("Nothing can be seen: {}", root.trouble);
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                            accessible-role: AccessibleRole.text;
+                        }
+                    }
+                }
+
+                Words {
+                    text: root.trouble == "" ? @tr("{} sees you", root.from) : @tr("{} is waiting for your picture", root.from);
+                    font-weight: 700;
+                    wrap: word-wrap;
+                    accessible-role: AccessibleRole.text;
+                }
+
+                PushButton {
+                    icon: Icons.camera-off;
+                    text: @tr("Switch my camera off");
+                    tone: Tone.danger;
+                    clicked => { root.switch-off(); }
+                }
+            }
+        }
+    }
+}
