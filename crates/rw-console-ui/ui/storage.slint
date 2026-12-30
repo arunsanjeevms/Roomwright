@@ -6,6 +6,7 @@ import { Icons } from "@rw/icons.slint";
 import {
     Words, Fine, Glyph, Rule, PushButton, Tone, TextField, CheckRow, Segmented, Select, Field, Notice, Sheet
 } from "@rw/controls.slint";
+import { Entry, Pair, SecretEntry, ServerProof } from "entries.slint";
 
 // The storage, as the dialog has it. Its secret isn't here.
 export struct StorageForm {
@@ -26,77 +27,6 @@ export struct StorageForm {
     confirmed: bool,
     limited: bool,
     speed: string,
-}
-
-// One line of a form: what it is, and where to write it.
-component Entry inherits Field {
-    in-out property <string> text;
-    in property <string> placeholder;
-    in property <bool> secret;
-    horizontal-stretch: 1;
-    preferred-width: 0px;
-    min-width: 0px;
-
-    TextField {
-        label: root.title;
-        placeholder: root.placeholder;
-        secret: root.secret;
-        text <=> root.text;
-    }
-}
-
-component Pair inherits HorizontalLayout {
-    spacing: 14px;
-}
-
-// What proves that recordings may be saved there.
-component SecretEntry inherits Entry {
-    in property <bool> has-one;
-    in property <string> usual;
-    secret: true;
-    placeholder: root.has-one ? @tr("There is one. Type a new one to change it") : root.usual;
-}
-
-// SFTP servers are known by a key. The first time, only a person can tell if it's the right one.
-component ServerCheck inherits Rectangle {
-    in-out property <StorageForm> form;
-    in property <bool> asking;
-    callback ask;
-    border-radius: Theme.corner;
-    background: root.form.confirmed ? Theme.sunken : Theme.orange-wash;
-    vertical-stretch: 0;
-
-    VerticalLayout {
-        padding: 12px;
-        spacing: 8px;
-
-        HorizontalLayout {
-            spacing: 10px;
-            cross-axis-alignment: center;
-            Glyph { source: Icons.protected; colorize: root.form.confirmed ? Theme.soft : Theme.orange; }
-            Words {
-                horizontal-stretch: 1;
-                text: root.form.server-key == "" ? @tr("Ask the server to show its key. It proves later on that nobody has taken its place.")
-                    : root.form.server-key;
-                font-weight: root.form.server-key == "" ? 400 : 600;
-                wrap: root.form.server-key == "" ? TextWrap.word-wrap : TextWrap.char-wrap;
-                accessible-role: AccessibleRole.text;
-            }
-            PushButton {
-                text: root.asking ? @tr("Asking…") : root.form.server-key == "" ? @tr("Ask the server") : @tr("Ask again");
-                enabled: !root.asking && root.form.address != "";
-                clicked => { root.ask(); }
-            }
-        }
-
-        if root.form.server-key != "": CheckRow {
-            // Its note comes too late to be counted by itself.
-            min-height: 46px;
-            text: @tr("This is the right server");
-            note: @tr("Compare the letters with what whoever looks after the server tells you.");
-            checked <=> root.form.confirmed;
-        }
-    }
 }
 
 component PlaceFields inherits VerticalLayout {
@@ -155,10 +85,15 @@ component PlaceFields inherits VerticalLayout {
         Entry { title: @tr("User name"); text <=> root.form.user; }
     }
 
-    if root.kind == 5: ServerCheck {
-        form <=> root.form;
-        asking: root.asking;
-        ask => { root.ask-server(); }
+    if root.kind == 5: ServerProof {
+        proof: root.form.server-key;
+        missing: @tr("Ask the server to show its key. It proves later on that nobody has taken its place.");
+        confirmed <=> root.form.confirmed;
+        PushButton {
+            text: root.asking ? @tr("Asking…") : root.form.server-key == "" ? @tr("Ask the server") : @tr("Ask again");
+            enabled: !root.asking && root.form.address != "";
+            clicked => { root.ask-server(); }
+        }
     }
 
     if root.kind == 1 || root.kind == 2: Pair {
