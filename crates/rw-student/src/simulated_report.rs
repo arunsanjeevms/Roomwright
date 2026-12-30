@@ -23,7 +23,7 @@ const PROGRAMS: [(&str, &str, &str, Day); 14] = [
     ("Map Room", "2026.2", "Plotline Education", (2026, 10, 5)),
     ("Music Sketch", "5.1", "Inkwell Studio", (2026, 11, 16)),
     ("Reading Pen", "2.7.3", "Plainwords", (2026, 9, 2)),
-    ("Roomwright student client", "0.2.0", "Roomwright", (2026, 12, 14)),
+    ("Roomwright student PC", env!("CARGO_PKG_VERSION"), "The Roomwright project", (2026, 12, 14)),
     ("Tables", "16.8", "Fairhand", (2026, 8, 24)),
     ("Typing Coach", "8.0.4", "Plainwords", (2026, 9, 14)),
     ("Writer", "16.8", "Fairhand", (2026, 8, 24)),
