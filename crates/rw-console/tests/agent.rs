@@ -28,7 +28,8 @@ use rw_proto::{
 };
 use rw_store::SettingsFile;
 use rw_student::{
-    Node, NodeConfig, Password, SimulatedPc, StudentAction, StudentSettings, Switchboard, run_agent,
+    Deed, Node, NodeConfig, Password, SimulatedPc, StudentAction, StudentSettings, Switchboard,
+    run_agent,
 };
 use tempfile::TempDir;
 use tokio::{sync::oneshot, task::JoinHandle};
@@ -350,6 +351,12 @@ async fn rules_apply_to_whoever_signs_in() {
     let password = Password("open sesame".into());
     student.desk.student(StudentAction::MoreTime { password, minutes: 10 });
     eventually("there is more time", || minutes(&student) == Some(70)).await;
+    // What is open at the first look counts as open before the rules came.
+    let has_looked = || {
+        let news = student.pc.news();
+        news.iter().any(|news| matches!(news.deed, Deed::StoppingProgram { .. }))
+    };
+    eventually("somebody has looked", has_looked).await;
     student.pc.open_program("Star Hopper", "starhopper.exe");
     let is_hopper = |event: &ConsoleEvent| {
         let hopper = Blocked::Program("Star Hopper".into());
