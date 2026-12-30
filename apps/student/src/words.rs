@@ -428,6 +428,7 @@ fn all_of(names: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use rw_proto::{ShareOptions, StreamId};
+    use rw_student::{CameraHere, Watching};
 
     use super::*;
 
@@ -564,6 +565,38 @@ mod tests {
     }
 
     #[test]
+    fn a_camera_that_is_on_is_never_left_out() {
+        let from = || "Mr Lind".to_owned();
+        let camera = |stage| Some(CameraHere { from: from(), stage, trouble: None });
+        let mut scene = Scene { camera: camera(CameraStage::Asked), ..Scene::default() };
+        scene.watching.connected = names(&["Mr Lind", "Ms Okonkwo"]);
+        assert_eq!(banner(&scene), None, "nobody is seen yet");
+        assert!(viewers(&scene).iter().all(|row| !row.note.contains("camera")));
+
+        scene.camera = camera(CameraStage::On);
+        let text = "Mr Lind sees you through your camera".to_owned();
+        assert_eq!(banner(&scene), Some((BannerKind::Camera, text)));
+        let sees: Vec<bool> =
+            viewers(&scene).iter().map(|row| row.note.contains("through your camera.")).collect();
+        assert_eq!(sees, [true, false]);
+        for change in [
+            |it| {
+                let (stage, is_recorded) = (VoiceStage::Speech, false);
+                it.voice = Some(VoiceHere { from: "Mr Lind".into(), stage, is_recorded });
+            },
+            |it| it.watching.recording = names(&["Mr Lind"]),
+            |it| it.watching.for_class = names(&["Mr Lind"]),
+            |it| it.watching.command_line = names(&["Mr Lind"]),
+            |it| it.watching.control = Some("Mr Lind".into()),
+        ] as [fn(&mut Scene); 5]
+        {
+            change(&mut scene);
+            let (_, text) = banner(&scene).unwrap();
+            assert!(text.contains(", and your camera is on"), "{text}");
+        }
+    }
+
+    #[test]
     fn a_shared_screen_says_whose_it_is() {
         let options = ShareOptions {
             offer: 1,
@@ -659,7 +692,8 @@ mod tests {
             command_line: names(&["E"]),
             recording: names(&["A", "E"]),
         };
-        let rows = viewers(&watching, None);
+        let mut scene = Scene { watching, ..Scene::default() };
+        let rows = viewers(&scene);
         let notes: Vec<_> = rows.iter().map(|row| (row.note.as_str(), row.active)).collect();
         assert_eq!(
             notes,
@@ -671,7 +705,6 @@ mod tests {
                 ("Is using a command line on this PC, and is recording your screen", true),
             ]
         );
-        let mut scene = Scene { watching, ..Scene::default() };
         assert_eq!(summary(&scene), "Roomwright: A, B, C, D and E can see this PC");
         scene.watching = Watching::default();
         assert_eq!(summary(&scene), "Roomwright: nobody can see this PC right now");
