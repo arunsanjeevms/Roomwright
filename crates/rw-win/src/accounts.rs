@@ -1,7 +1,10 @@
 //! The accounts of this PC: their numbers, their rights, and their settings while
 //! nobody is signed in to them.
 
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::{
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    path::PathBuf,
+};
 
 use windows::{
     Win32::{
@@ -165,9 +168,29 @@ impl Drop for AwayAccount {
     }
 }
 
+/// Everybody who has a folder on this PC is listed here under their number.
+pub(crate) const PROFILES: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";
+
+/// The folders of everybody who has ever signed in here.
+pub fn profiles() -> Result<Vec<PathBuf>, WinError> {
+    let Some(list) = Key::open(Root::Machine, PROFILES)? else { return Ok(Vec::new()) };
+    list.keys()?
+        .into_iter()
+        .filter(|number| is_person(number))
+        .filter_map(|number| profile_of(&number).transpose())
+        .map(|folder| folder.map(PathBuf::from))
+        .collect()
+}
+
+/// Whether a number belongs to somebody from this PC, a domain or the cloud, and not to
+/// a service.
+pub(crate) fn is_person(number: &str) -> bool {
+    number.starts_with("S-1-5-21-") || number.starts_with("S-1-12-1-")
+}
+
 /// The folder where an account keeps everything.
 fn profile_of(account: &str) -> Result<Option<String>, WinError> {
-    let path = format!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{account}");
+    let path = format!(r"{PROFILES}\{account}");
     let folder = Key::open(Root::Machine, &path)?
         .map_or(Ok(None), |key| key.get("ProfileImagePath"))?
         .and_then(Value::into_text);
@@ -186,6 +209,7 @@ mod tests {
         let home = std::env::var("USERPROFILE").unwrap();
         assert_eq!(folder.to_lowercase(), home.to_lowercase());
         assert_eq!(profile_of("S-1-5-21-1-2-3-4567").unwrap(), None);
+        assert!(profiles().unwrap().contains(&PathBuf::from(folder)));
         // Its settings are open, so they can be found under its number.
         assert!(Key::open(Root::Users, &account).unwrap().is_some());
     }

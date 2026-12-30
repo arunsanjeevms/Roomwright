@@ -21,12 +21,11 @@ use windows::{
 use super::ms_since_1970;
 use crate::{
     Doing, WinError,
+    accounts::{PROFILES, is_person},
     registry::{Key, Root, Value},
     running::moment,
     wide,
 };
-
-const PROFILES: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";
 
 /// Those that can be used come first.
 pub(super) fn accounts() -> Result<Vec<Account>, WinError> {
@@ -125,11 +124,8 @@ unsafe fn number_of(sid: PSID) -> Option<String> {
 /// taken from that, because asking for it could take minutes without the network.
 fn from_elsewhere(own: &[String]) -> Result<Vec<Account>, WinError> {
     let Some(list) = Key::open(Root::Machine, PROFILES)? else { return Ok(Vec::new()) };
-    let is_person = |number: &String| {
-        (number.starts_with("S-1-5-21-") || number.starts_with("S-1-12-1-"))
-            && !own.contains(number)
-    };
-    let numbers: Vec<_> = list.keys()?.into_iter().filter(is_person).collect();
+    let is_new = |number: &String| is_person(number) && !own.contains(number);
+    let numbers: Vec<_> = list.keys()?.into_iter().filter(is_new).collect();
     let admins = if numbers.is_empty() { Vec::new() } else { administrators() };
     Ok(numbers
         .into_iter()
