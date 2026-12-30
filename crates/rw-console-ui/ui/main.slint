@@ -16,6 +16,7 @@ import {
     AnswerView, AskSheet, BarView, EyesUpSheet, KeysSheet, QuestionView, SentSheet, SentView, WriteSheet
 } from "talk.slint";
 import { ShareBar, ShareLookView, ShareSheet, ShareView } from "share.slint";
+import { VoiceBar, VoiceView } from "voice.slint";
 import {
     LeavingBar, LeavingView, OpenSheet, PowerSheet, ProgramRow, ProgramsSheet, SoundSheet
 } from "run.slint";
@@ -40,6 +41,10 @@ export component MainWindow inherits Window {
     // What keeps students from working right now. Empty if nothing does.
     in property <string> attention;
     in property <ShareView> share;
+    in property <VoiceView> voice;
+    // How loud both sides are, from 0 to 1.
+    in property <float> voice-own;
+    in property <float> voice-theirs;
     in property <LeavingView> leaving;
     // PCs that can be woken: those that are chosen, or all while nobody is.
     in property <int> asleep;
@@ -243,6 +248,14 @@ export component MainWindow inherits Window {
     // The screen of the student who is chosen, or the teacher's own.
     callback share-screen(theirs: bool, monitor: int, look: ShareLookView);
     callback stop-sharing;
+    // To whoever is chosen, or to the whole class.
+    callback speak;
+    // With the student who is chosen.
+    callback talk;
+    // Stops speaking, or hangs up.
+    callback stop-speaking;
+    callback toggle-mute;
+    callback toggle-voice-record;
     // Shows it to whoever is chosen as well.
     callback share-here;
     // Lets the student who is chosen use the teacher's screen, or nobody.
@@ -391,6 +404,22 @@ export component MainWindow inherits Window {
         }
     }
 
+    function speak-or-stop() {
+        if (root.voice.on && !root.voice.call) {
+            root.stop-speaking();
+        } else {
+            root.speak();
+        }
+    }
+
+    function talk-or-stop() {
+        if (root.voice.call) {
+            root.stop-speaking();
+        } else {
+            root.talk();
+        }
+    }
+
     MenuBar {
         Menu {
             title: @tr("Room");
@@ -431,6 +460,10 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Send a message…"); enabled: root.anyone; shortcut: @keys(Control + M); activated => { root.open(SheetKind.write); } }
             MenuItem { title: @tr("Ask a question…"); enabled: root.anyone; shortcut: @keys(Control + Shift + M); activated => { root.open(SheetKind.ask); } }
             MenuItem { title: @tr("Take hands down"); enabled: root.free && root.audience.hands > 0; shortcut: @keys(Control + H); activated => { root.lower-hands(); } }
+            MenuSeparator { }
+            MenuItem { title: root.voice.on && !root.voice.call ? @tr("Stop speaking") : @tr("Speak to them"); enabled: root.free && !root.voice.call && (root.voice.on || root.anyone); shortcut: @keys(Control + J); activated => { root.speak-or-stop(); } }
+            MenuItem { title: root.voice.call ? @tr("Hang up") : @tr("Talk with this student"); enabled: root.free && (root.voice.call || (root.one-chosen && root.reachable)); shortcut: @keys(Control + Shift + J); activated => { root.talk-or-stop(); } }
+            MenuItem { title: @tr("Mute my microphone"); checkable: true; checked: root.voice.muted; enabled: root.voice.on && (root.voice.talking || !root.voice.call); shortcut: @keys(F8); activated => { root.toggle-mute(); } }
             MenuSeparator { }
             MenuItem { title: root.share.on ? @tr("Stop showing the screen") : @tr("Show my screen…"); enabled: root.free && (root.share.on || root.anyone); shortcut: @keys(Control + D); activated => { root.show-or-stop(); } }
             MenuSeparator { }
@@ -755,6 +788,7 @@ export component MainWindow inherits Window {
                 selection: root.selection;
                 audience: root.audience;
                 share: root.share;
+                voice: root.voice;
                 needs: root.needs;
                 sent: root.sent-list;
                 transfers: root.transfers;
@@ -767,6 +801,8 @@ export component MainWindow inherits Window {
                 write => { root.open(SheetKind.write); }
                 ask => { root.open(SheetKind.ask); }
                 show-or-stop => { root.show-or-stop(); }
+                speak-or-stop => { root.speak-or-stop(); }
+                talk-or-stop => { root.talk-or-stop(); }
                 open-things => { root.open(SheetKind.open); }
                 programs => { root.open(SheetKind.programs); }
                 hand-out => { root.open(SheetKind.hand-out); }
