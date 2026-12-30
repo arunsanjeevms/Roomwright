@@ -30,7 +30,7 @@ const TICK: Duration = Duration::from_secs(1);
 const PATIENCE: Duration = Duration::from_secs(60);
 /// How long to wait after something went wrong with the drive.
 const RETRY: Duration = Duration::from_secs(10);
-const ROOM_CHECK: Duration = Duration::from_secs(10);
+pub(crate) const ROOM_CHECK: Duration = Duration::from_secs(10);
 /// Recording stops before the drive is full, so that everything else goes on working.
 pub(crate) const SPARE_ROOM: u64 = 1 << 30;
 /// Larger pictures than this aren't from a screen.
@@ -74,6 +74,72 @@ pub(crate) struct Order {
     pub(crate) index: RecordingIndex,
     pub(crate) under_way: UnderWay,
     pub(crate) room: Room,
+}
+
+impl Order {
+    pub(crate) fn check_room(&self) -> Result<(), String> {
+        match (self.room)(&self.folder) {
+            Some(room) if room < SPARE_ROOM => {
+                Err("the drive for recordings is nearly full".to_owned())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Where the next file or folder goes: a folder for every day, and the name and time.
+    fn path(&self, at: Instant, ending: &str) -> Result<PathBuf, String> {
+        let began = moment(at).to_zoned_datetime(self.zone.clone());
+        let day = self.folder.join(began.strftime("%Y-%m-%d").to_string());
+        fs::create_dir_all(&day).map_err(|error| explain(&error))?;
+        self.check_room()?;
+        if self.must_seal && self.key.is_none() {
+            return Err("there is no password for encrypted recordings yet".to_owned());
+        }
+        let name = file_name(&self.name);
+        Ok(day.join(format!("{name} {}{ending}", began.strftime("%H.%M.%S"))))
+    }
+
+    /// Makes the next file, encrypted if there is a key.
+    pub(crate) fn create(&self, at: Instant, ending: &str) -> Result<(PathBuf, FilmFile), String> {
+        let ending = if self.key.is_some() { SEALED } else { ending };
+        let path = self.path(at, ending)?;
+        let open = || {
+            let path = reserve_name(&path)?;
+            let file = File::options().read(true).write(true).open(&path)?;
+            Ok((path, FilmFile::create(file, self.key.as_ref())?))
+        };
+        open().map_err(|error| explain(&error))
+    }
+
+    /// What players show above it.
+    pub(crate) fn title(&self) -> String {
+        match &self.user {
+            Some(user) if *user != self.name => format!("{} ({user})", self.name),
+            _ => self.name.clone(),
+        }
+    }
+
+    /// Puts a recording that has just begun into the list.
+    pub(crate) fn enter(
+        &self,
+        path: PathBuf,
+        what: RecordedAs,
+        at: Instant,
+    ) -> Result<Mark, String> {
+        let entry = RecordingEntry {
+            pc: self.pc,
+            name: self.name.clone(),
+            user: self.user.clone(),
+            path,
+            what,
+            is_sealed: self.key.is_some(),
+            began: moment(at).as_millisecond(),
+            length: None,
+            bytes: 0,
+        };
+        let id = self.index.add(&entry).map_err(|error| error.to_string())?;
+        Ok(Mark::new(id, &self.under_way))
+    }
 }
 
 /// The numbers of the recordings that somebody is writing right now.
@@ -146,8 +212,8 @@ struct Recording {
 }
 
 /// Says that a recording is under way, for as long as this exists.
-struct Mark {
-    id: u64,
+pub(crate) struct Mark {
+    pub(crate) id: u64,
     under_way: UnderWay,
 }
 
@@ -237,19 +303,10 @@ impl Desk {
             if let Some(film) = &mut self.film {
                 film.checked = now;
             }
-            if let Err(problem) = self.check_room() {
+            if let Err(problem) = self.order.check_room() {
                 let _ = self.finish(now);
                 self.fail(problem);
             }
-        }
-    }
-
-    fn check_room(&self) -> Result<(), String> {
-        match (self.order.room)(&self.order.folder) {
-            Some(room) if room < SPARE_ROOM => {
-                Err("the drive for recordings is nearly full".to_owned())
-            }
-            _ => Ok(()),
         }
     }
 
@@ -370,7 +427,7 @@ impl Desk {
             self.finish(at)?;
         }
         if self.film.is_none() {
-            let wanted = self.path(at, "")?;
+            let wanted = self.order.path(at, "")?;
             let folder = free_folder(&wanted).map_err(|error| explain(&error))?;
             let what = What::Pictures { count: 0, bytes: 0 };
             self.film = Some(self.start(folder, what, at)?);
@@ -393,19 +450,6 @@ impl Desk {
         self.order.split.is_some_and(|most| film.bytes() >= most)
     }
 
-    /// Where the next file or folder goes: a folder for every day, and the name and time.
-    fn path(&self, at: Instant, ending: &str) -> Result<PathBuf, String> {
-        let began = moment(at).to_zoned_datetime(self.order.zone.clone());
-        let day = self.order.folder.join(began.strftime("%Y-%m-%d").to_string());
-        fs::create_dir_all(&day).map_err(|error| explain(&error))?;
-        self.check_room()?;
-        if self.order.must_seal && self.order.key.is_none() {
-            return Err("there is no password for encrypted recordings yet".to_owned());
-        }
-        let name = file_name(&self.order.name);
-        Ok(day.join(format!("{name} {}{ending}", began.strftime("%H.%M.%S"))))
-    }
-
     fn start_film(
         &self,
         size: (u16, u16),
@@ -416,44 +460,25 @@ impl Desk {
             RecordingFormat::Mkv => (Kind::Mkv, ".mkv"),
             RecordingFormat::Mp4 | RecordingFormat::Pictures => (Kind::Mp4, ".mp4"),
         };
-        let ending = if self.order.key.is_some() { SEALED } else { ending };
-        let path = self.path(at, ending)?;
-        let title = match &self.order.user {
-            Some(user) if *user != self.order.name => format!("{} ({user})", self.order.name),
-            _ => self.order.name.clone(),
-        };
+        let (path, file) = self.order.create(at, ending)?;
         let header = Header {
             width: u32::from(size.0).next_multiple_of(2),
             height: u32::from(size.1).next_multiple_of(2),
             parameters: parameters.clone(),
             began: moment(at).as_millisecond(),
-            title,
+            title: self.order.title(),
         };
-        let open = || {
-            let path = reserve_name(&path)?;
-            let file = File::options().read(true).write(true).open(&path)?;
-            let file = FilmFile::create(file, self.order.key.as_ref())?;
-            Ok((path, FilmWriter::new(kind, file, header)?))
-        };
-        let (path, writer) = open().map_err(|error| explain(&error))?;
+        let writer = FilmWriter::new(kind, file, header).map_err(|error| explain(&error))?;
         self.start(path, What::Film { writer, size, parameters }, at)
     }
 
     fn start(&self, path: PathBuf, what: What, at: Instant) -> Result<Recording, String> {
-        let entry = RecordingEntry {
-            pc: self.order.pc,
-            name: self.order.name.clone(),
-            user: self.order.user.clone(),
-            path: path.clone(),
-            is_folder: matches!(what, What::Pictures { .. }),
-            is_sealed: self.order.key.is_some(),
-            began: moment(at).as_millisecond(),
-            length: None,
-            bytes: 0,
+        let recorded = match &what {
+            What::Film { .. } => RecordedAs::Film,
+            What::Pictures { .. } => RecordedAs::Pictures,
         };
-        let id = self.order.index.add(&entry).map_err(|error| error.to_string())?;
+        let mark = self.order.enter(path.clone(), recorded, at)?;
         let before = self.tape.lock().unwrap_or_else(PoisonError::into_inner).bytes;
-        let mark = Mark::new(id, &self.order.under_way);
         Ok(Recording { mark, began: at, path, what, before, checked: at })
     }
 
@@ -490,7 +515,7 @@ impl Desk {
 pub(crate) const SEALED: &str = ".rwrec";
 
 /// The time of day at some point in the past.
-fn moment(at: Instant) -> Timestamp {
+pub(crate) fn moment(at: Instant) -> Timestamp {
     Timestamp::now() - at.elapsed()
 }
 
@@ -510,7 +535,7 @@ fn free_folder(wanted: &Path) -> io::Result<PathBuf> {
 }
 
 /// Says what went wrong with the folder for recordings.
-fn explain(error: &io::Error) -> String {
+pub(crate) fn explain(error: &io::Error) -> String {
     use io::ErrorKind;
     match error.kind() {
         ErrorKind::StorageFull | ErrorKind::QuotaExceeded => {
