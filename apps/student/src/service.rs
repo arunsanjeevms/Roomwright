@@ -14,7 +14,7 @@ use rw_media::h264;
 use rw_proto::Capabilities;
 use rw_store::SettingsFile;
 use rw_student::{
-    Desk, DeskHandle, EnrolledConsole, Machine, Node, NodeConfig, SimulatedPc, StudentSettings,
+    Desk, EnrolledConsole, Kind, Machine, Node, NodeConfig, SimulatedPc, StudentSettings,
     Switchboard,
 };
 use rw_win::{
@@ -22,12 +22,18 @@ use rw_win::{
     secrets::{Scope, SecretFile},
     session, system,
 };
-use tokio::{fs::File, sync::watch, task::spawn_blocking, time::timeout};
+use tokio::{
+    fs::File,
+    sync::watch,
+    task::{JoinHandle, spawn_blocking},
+    time::timeout,
+};
 use zeroize::Zeroizing;
 
 use crate::{
     Practice,
     machine::{RealMachine, Whose},
+    workplaces::{self, Hands, Host, Person},
 };
 
 pub const SERVICE_NAME: &str = "RoomwrightStudent";
@@ -38,10 +44,10 @@ pub(crate) const SETTINGS: &str = "student.toml";
 /// An agent that ran for this long wasn't failing at the start.
 const RAN_WELL: Duration = Duration::from_secs(30);
 /// Windows usually says when someone signs in. This is for when it doesn't.
-const LOOK_AGAIN: Duration = Duration::from_secs(5);
+pub(crate) const LOOK_AGAIN: Duration = Duration::from_secs(5);
 
 /// Longer than an agent is given to end by itself.
-const GOODBYE: Duration = Duration::from_secs(4);
+pub(crate) const GOODBYE: Duration = Duration::from_secs(4);
 
 /// Who sits at this PC.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +84,9 @@ pub struct Service {
     node: Node,
     /// Counts sign-ins, sign-outs and switches.
     changes: watch::Sender<u64>,
-    keeper: Option<tokio::task::JoinHandle<()>>,
+    keeper: Option<JoinHandle<()>>,
+    /// Lets in whoever works here over Remote Desktop.
+    workplaces: Option<JoinHandle<()>>,
 }
 
 impl Service {
@@ -90,44 +98,57 @@ impl Service {
         };
         let identity = identity(&folder)?;
         let changes = watch::Sender::new(0);
-        type Parts = (DeskHandle, Arc<dyn Machine>, Option<tokio::task::JoinHandle<()>>);
-        let (desk, machine, keeper): Parts = match seat {
+        let settings: StudentSettings = SettingsFile::new(folder.join(SETTINGS)).load()?.value;
+        let for_many = settings.workplaces.unwrap_or_else(session::is_for_many);
+        let staff = |practice| {
+            let agent = std::env::current_exe()?.with_file_name(AGENT_PROGRAM);
+            if !agent.is_file() {
+                bail!("{} is missing. Install Roomwright again", agent.display());
+            }
+            Ok(Staff { agent, practice })
+        };
+        let (Hands { desk, machine, keeper }, server) = match seat {
             Seat::MadeUp(seed) => {
                 let pc = Arc::new(SimulatedPc::new(seed));
-                (Desk::start(Arc::clone(&pc) as _), pc, None)
+                let desk = Desk::start(Arc::clone(&pc) as _);
+                (Hands { desk, machine: pc, keeper: None }, None)
             }
-            Seat::SignedInUser(practice) | Seat::ThisUser(practice) => {
-                let agent = std::env::current_exe()?.with_file_name(AGENT_PROGRAM);
-                if !agent.is_file() {
-                    bail!("{} is missing. Install Roomwright again", agent.display());
-                }
-                let board = Switchboard::start();
-                let desk = board.desk();
-                let as_user = matches!(seat, Seat::SignedInUser(_));
-                let whose = if as_user { Whose::SignedInUser } else { Whose::ThisUser };
-                let keeper = keep_agent(board, agent, practice, as_user, changes.subscribe());
-                let machine: Arc<dyn Machine> = match practice.careful {
-                    true => Arc::new(SimulatedPc::new(1)),
-                    false => Arc::new(RealMachine::new(&folder, whose)),
-                };
-                (desk, machine, Some(tokio::spawn(keeper)))
+            Seat::ThisUser(practice) => {
+                let staff = staff(practice)?;
+                (staff.hands(Whose::ThisUser, &folder, changes.subscribe()), None)
+            }
+            Seat::SignedInUser(practice) => {
+                let staff = staff(practice)?;
+                let whose = if for_many { Whose::AtThePc } else { Whose::SignedInUser };
+                let hands = staff.hands(whose, &folder, changes.subscribe());
+                (hands, for_many.then_some(staff))
             }
         };
         let support = spawn_blocking(h264::probe).await.unwrap_or_default();
-        let config = NodeConfig {
-            name,
-            folder,
-            listen,
-            media: Capabilities {
-                h264_encode: support.encode,
-                h264_decode: support.decode,
-                ..Capabilities::default()
-            },
-            dry_run: seat.is_careful(),
+        let media = Capabilities {
+            h264_encode: support.encode,
+            h264_decode: support.decode,
+            ..Capabilities::default()
         };
+        let mut kind = Kind::Pc;
+        let workplaces = server.map(|staff| {
+            tracing::info!("everybody who works here gets a place of their own");
+            let (tell, told) = watch::channel(Vec::new());
+            kind = Kind::Server(told);
+            let server = workplaces::Server {
+                name: name.clone(),
+                folder: folder.clone(),
+                consoles: settings.consoles,
+                media,
+                dry_run: seat.is_careful(),
+            };
+            tokio::spawn(workplaces::keep(server, staff, tell, changes.subscribe()))
+        });
+        let dry_run = seat.is_careful();
+        let config = NodeConfig { name, folder, listen, media, dry_run, kind };
         let node = Node::start(config, identity, desk, machine).await?;
         tracing::info!(address = %node.address(), "waiting for consoles");
-        Ok(Self { node, changes, keeper })
+        Ok(Self { node, changes, keeper, workplaces })
     }
 
     pub fn node(&self) -> &Node {
@@ -140,25 +161,73 @@ impl Service {
     }
 
     pub async fn stop(self) {
-        // The keeper takes this as its sign to stop, and says goodbye to the agent.
+        // The keepers take this as their sign to stop, and say goodbye to the agents.
         drop(self.changes);
-        if let Some(keeper) = self.keeper
-            && timeout(GOODBYE, keeper).await.is_err()
-        {
-            tracing::warn!("the agent took too long to end");
-        }
+        let (keeper, workplaces) = (self.keeper, self.workplaces);
+        let agent = async {
+            if let Some(keeper) = keeper
+                && timeout(GOODBYE, keeper).await.is_err()
+            {
+                tracing::warn!("the agent took too long to end");
+            }
+        };
+        let others = async {
+            if let Some(workplaces) = workplaces {
+                let _ = workplaces.await;
+            }
+        };
+        tokio::join!(agent, others);
         self.node.stop().await;
     }
 }
 
-/// Keeps one agent running for whoever uses this PC.
+/// Starts agents for people who are signed in.
+struct Staff {
+    agent: PathBuf,
+    practice: Practice,
+}
+
+impl Staff {
+    /// An agent for this person, and the PC as far as it is theirs. What is changed about
+    /// it is written down in this folder.
+    fn hands(&self, whose: Whose, folder: &Path, changes: watch::Receiver<u64>) -> Hands {
+        let board = Switchboard::start();
+        let desk = board.desk();
+        let keeper = keep_agent(board, self.agent.clone(), self.practice, whose, changes);
+        let machine: Arc<dyn Machine> = match self.practice.careful {
+            true => Arc::new(SimulatedPc::new(1)),
+            false => Arc::new(RealMachine::new(folder, whose)),
+        };
+        Hands { desk, machine, keeper: Some(tokio::spawn(keeper)) }
+    }
+}
+
+impl Host for Staff {
+    fn people(&self) -> Vec<Person> {
+        let account = |session| session::user_of(session)?.account().ok();
+        // Whoever is at the PC itself already has its desk.
+        let here = session::at_the_pc().and_then(account);
+        let person = |session| {
+            let (account, name) = (account(session)?, session::user_name(session)?);
+            (Some(&account) != here.as_ref()).then_some(Person { session, account, name })
+        };
+        session::from_elsewhere().into_iter().filter_map(person).collect()
+    }
+
+    fn hands(&self, person: &Person, folder: &Path, ending: watch::Receiver<u64>) -> Hands {
+        self.hands(Whose::Session(person.session), folder, ending)
+    }
+}
+
+/// Keeps one agent running for whoever that is.
 async fn keep_agent(
     board: Switchboard,
     program: PathBuf,
     practice: Practice,
-    as_user: bool,
+    whose: Whose,
     mut changes: watch::Receiver<u64>,
 ) {
+    let as_user = whose != Whose::ThisUser;
     let mut arguments = Vec::new();
     if practice.careful {
         arguments.push("--practice");
@@ -169,7 +238,7 @@ async fn keep_agent(
     let mut backoff = Backoff::default();
     loop {
         changes.mark_unchanged();
-        let session = if as_user { session::in_use() } else { None };
+        let session = whose.session();
         let user = session.and_then(session::user_of);
         if as_user && user.is_none() {
             if let Ok(Err(_)) = timeout(LOOK_AGAIN, changes.changed()).await {
@@ -186,7 +255,7 @@ async fn keep_agent(
                 };
                 let end = tokio::select! {
                     () = board.serve(File::from_std(from), File::from_std(to)) => End::ByItself,
-                    end = no_longer_wanted(&mut changes, session) => end,
+                    end = no_longer_wanted(&mut changes, whose, session) => end,
                 };
                 tracing::info!(?session, ?end, "the agent is ending");
                 // Waits for that on another thread. This one may be needed to tell
@@ -219,10 +288,14 @@ enum End {
 
 /// Returns once another session is in use than this one, or the service stops.
 /// Without a session, only the latter counts.
-async fn no_longer_wanted(changes: &mut watch::Receiver<u64>, session: Option<u32>) -> End {
+async fn no_longer_wanted(
+    changes: &mut watch::Receiver<u64>,
+    whose: Whose,
+    session: Option<u32>,
+) -> End {
     while changes.changed().await.is_ok() {
         // Between two sessions there is a moment without any.
-        if session.is_some() && session::in_use().is_some_and(|now| Some(now) != session) {
+        if session.is_some() && whose.session().is_some_and(|now| Some(now) != session) {
             return End::SomeoneElse;
         }
     }
@@ -231,7 +304,7 @@ async fn no_longer_wanted(changes: &mut watch::Receiver<u64>, session: Option<u3
 
 /// This PC's key. One that can't be read is never replaced, because every console
 /// would then take this for a different PC.
-fn identity(folder: &Path) -> anyhow::Result<Identity> {
+pub(crate) fn identity(folder: &Path) -> anyhow::Result<Identity> {
     let file = SecretFile::new(folder.join("student.rwkey"), "student identity", Scope::Machine);
     if let Some(stored) = file.load()? {
         let private = <[u8; 32]>::try_from(stored.as_slice())

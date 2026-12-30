@@ -14,6 +14,7 @@ pub mod setup;
 mod shared;
 mod windows;
 mod words;
+mod workplaces;
 
 pub use platform::{Practice, RealPc};
 pub use rw_student_ui as ui;
