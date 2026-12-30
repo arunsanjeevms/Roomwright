@@ -155,7 +155,9 @@ export component DeskTile inherits Rectangle {
 
             // Beside the name they would leave too little room for that.
             HorizontalLayout {
-                x: parent.width - self.width - 4px;
+                width: self.preferred-width;
+                height: self.preferred-height;
+                x: parent.width - self.width - (root.has-inset ? root.inset-width + 8px : 4px);
                 y: parent.height - self.height - 4px;
                 spacing: 4px;
 
