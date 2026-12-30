@@ -42,16 +42,29 @@ pub enum OpenError {
 /// are filled in.
 pub fn open(what: &str, arguments: &str) -> Result<(), OpenError> {
     let filled = if is_address(what) { what.to_owned() } else { filled_in(what) };
-    launch(what, &filled, arguments)
+    launch(what, &filled, arguments, Rights::Own)
 }
 
 /// Opens a file or folder that is known to be there, as a double click does.
 pub fn open_file(file: &Path) -> Result<(), OpenError> {
     let name = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy();
-    launch(&name, &file.to_string_lossy(), "")
+    launch(&name, &file.to_string_lossy(), "", Rights::Own)
 }
 
-fn launch(named: &str, what: &str, arguments: &str) -> Result<(), OpenError> {
+/// Starts a program with the rights of an administrator. Windows asks for one first,
+/// and this waits for the answer.
+pub fn open_as_administrator(program: &Path, arguments: &str) -> Result<(), OpenError> {
+    let name = program.file_name().unwrap_or(program.as_os_str()).to_string_lossy();
+    launch(&name, &program.to_string_lossy(), arguments, Rights::Administrator)
+}
+
+#[derive(Clone, Copy)]
+enum Rights {
+    Own,
+    Administrator,
+}
+
+fn launch(named: &str, what: &str, arguments: &str, rights: Rights) -> Result<(), OpenError> {
     let _com = Com::start()?;
     let named = named.to_owned();
     // Windows would ask the person at this PC to find a program for it.
@@ -65,6 +78,10 @@ fn launch(named: &str, what: &str, arguments: &str) -> Result<(), OpenError> {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         // Nobody is there to see an error message, and this thread ends soon.
         fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC,
+        lpVerb: match rights {
+            Rights::Own => PCWSTR::null(),
+            Rights::Administrator => w!("runas"),
+        },
         lpFile: PCWSTR(file.as_ptr()),
         lpParameters: PCWSTR(parameters.as_ptr()),
         lpDirectory: PCWSTR(home.as_ptr()),
