@@ -280,6 +280,10 @@ pub fn news(News { from, deed }: &News) -> (NoteKind, String) {
             let what = some_files(name, *count);
             (NoteKind::Deleted, format!("{from} put {what} from {folder} into the Recycle Bin"))
         }
+        Deed::WantedToTalk => {
+            let text = format!("{from} wanted to talk with you. You can put your hand up.");
+            (NoteKind::Talk, text)
+        }
         Deed::OpenedCommandLine => {
             (NoteKind::CommandLine, format!("{from} opened a command line on this PC"))
         }
@@ -341,6 +345,7 @@ pub fn takes_longer(deed: &Deed) -> bool {
         Deed::StoppingProgram { .. }
             | Deed::TimeIsShort { .. }
             | Deed::KeepsNotes(_)
+            | Deed::WantedToTalk
             | Deed::LeftPage { text: Some(_), .. }
     )
 }
