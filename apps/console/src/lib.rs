@@ -1,6 +1,7 @@
 //! The teacher console: its windows, and what connects them to the console core.
 
 pub mod app;
+mod camera;
 mod equipment;
 mod equipment_words;
 pub mod files;
