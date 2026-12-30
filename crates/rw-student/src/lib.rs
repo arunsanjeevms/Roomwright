@@ -21,6 +21,7 @@ mod node;
 mod notekeeper;
 mod observer;
 mod player;
+mod practice_folder;
 mod remote;
 mod rulebook;
 mod scene;
@@ -47,6 +48,7 @@ pub use guard::{InFront, InUse, OpenPage, OpenProgram};
 pub use node::{Node, NodeConfig, NodeError};
 pub use notekeeper::leave_notes;
 pub use player::{AskAgain, Player, Showing};
+pub use practice_folder::PracticeFolder;
 pub use remote::{Switchboard, run_agent};
 pub use scene::{
     CameraHere, CameraStage, Deed, Ending, EyesUp, Leaving, News, NotesShown, Password, Received,
