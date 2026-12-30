@@ -38,5 +38,6 @@ mod terminal;
 mod text_file;
 mod times;
 mod transfers;
+mod voice;
 
 pub use rw_console_ui as ui;
