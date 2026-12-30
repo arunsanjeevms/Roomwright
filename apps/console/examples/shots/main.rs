@@ -11,11 +11,11 @@ mod slide;
 use std::{error::Error, path::PathBuf, process::Command, time::Duration};
 
 use roomwright_console::ui::{
-    CameraLook, DeskState, DeskView, EventsForm, HistoryForm, SheetKind, StorageForm, StoreState,
-    TapeState, VoiceState,
+    CameraLook, DeskState, DeskView, EventsForm, FoundPc, HistoryForm, SheetKind, StorageForm,
+    StoreState, TapeState, VoiceState,
 };
 use show::{Show, click_in};
-use slint::{Model, language::ColorScheme, platform::Key};
+use slint::{Model, ModelRc, language::ColorScheme, platform::Key};
 
 type Done = Result<(), Box<dyn Error>>;
 
@@ -25,7 +25,7 @@ type Scene = (&'static str, fn(&Show) -> Done);
 /// The alarm goes off when the class starts, so this comes first.
 const ALARM: &str = "equipment";
 
-const CLASS: [Scene; 36] = [
+const CLASS: [Scene; 38] = [
     (ALARM, equipment),
     ("room", room),
     ("chosen", chosen),
@@ -43,6 +43,7 @@ const CLASS: [Scene; 36] = [
     ("keys", keys),
     ("open", open),
     ("programs", programs),
+    ("desktops", desktops),
     ("command-line", command_line),
     ("hand-out", hand_out),
     ("collect", collect),
@@ -61,6 +62,7 @@ const CLASS: [Scene; 36] = [
     ("power", power),
     ("places", places),
     ("settings", settings),
+    ("add-pcs", add_pcs),
     ("teachers", teachers),
 ];
 
@@ -416,6 +418,20 @@ fn programs(show: &Show) -> Done {
     show.click("Done");
     show.look_at("Amira Khan", |look| look.save("programs-student"))?;
     show.escape();
+    Ok(())
+}
+
+/// All windows are put aside. Then everyone gets a break.
+fn desktops(show: &Show) -> Done {
+    show.window().invoke_show_desktop();
+    show.wait(A_MOMENT);
+    show.save("desktops")?;
+    show.wait(TOAST);
+    show.window().invoke_screensaver(true);
+    show.wait(A_MOMENT);
+    show.save("screensaver")?;
+    show.window().invoke_screensaver(false);
+    show.wait(TOAST);
     Ok(())
 }
 
@@ -1039,17 +1055,35 @@ fn teachers(show: &Show) -> Done {
 }
 
 fn settings(show: &Show) -> Done {
-    for (menu, name) in [
-        ("Add student PCs…", "add-pcs"),
-        ("Settings…", "settings"),
-        ("Action log…", "action-log"),
-        ("About Roomwright", "about"),
-    ] {
+    for (menu, name) in
+        [("Settings…", "settings"), ("Action log…", "action-log"), ("About Roomwright", "about")]
+    {
         show.menu(menu);
         show.wait(Duration::from_millis(300));
         show.save(name)?;
         show.escape();
     }
     assert!(show.desks().iter().any(|desk| desk.state == DeskState::Live));
+    Ok(())
+}
+
+/// The enrolment file is on a stick, and the first PCs have been set up with it.
+fn add_pcs(show: &Show) -> Done {
+    show.menu("Add student PCs…");
+    show.wait(Duration::from_millis(300));
+    show.save("add-pcs")?;
+    let window = show.window();
+    window.set_saved_to("E:\\Hill Road School.rwenrol".into());
+    let new = [("LAB-25", 31), ("LAB-26", 32), ("LAB-27", 35), ("LAB-28", 36)];
+    let found = new.map(|(name, last)| FoundPc {
+        name: name.into(),
+        address: format!("10.0.4.{last}:47800").as_str().into(),
+    });
+    window.set_found(ModelRc::from(found));
+    show.wait(Duration::from_millis(300));
+    show.save("add-pcs-found")?;
+    window.set_found(ModelRc::default());
+    window.set_saved_to("".into());
+    show.escape();
     Ok(())
 }
