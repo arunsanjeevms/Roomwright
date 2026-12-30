@@ -550,6 +550,7 @@ impl Board {
                 Command::Terminal(TerminalCommand::Close(id)) => {
                     known.terminals.remove(&id);
                 }
+                Command::Voice(VoiceCommand::Call(call)) => known.call = Some(call),
                 _ => {}
             }
         }
@@ -712,6 +713,10 @@ impl Board {
                 for id in known.terminals.drain() {
                     let ended = StudentEvent::Terminal(TerminalEvent::Ended(id));
                     known.port.send_event(ended);
+                }
+                if let Some(call) = known.call.take() {
+                    let ended = VoiceEvent::Ended { call, why: HungUp::SignedOut };
+                    known.port.send_event(StudentEvent::Voice(ended));
                 }
             }
             self.status.send_replace(nobody());
