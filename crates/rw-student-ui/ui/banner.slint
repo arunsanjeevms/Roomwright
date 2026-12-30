@@ -5,7 +5,7 @@ import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
 import { Words, Glyph } from "@rw/controls.slint";
 
-export enum BannerKind { looking, recording, sharing, command-line, control, locked }
+export enum BannerKind { looking, speaking, talking, recording, sharing, command-line, control, locked }
 
 export component BannerWindow inherits Window {
     in property <string> text;
@@ -22,7 +22,7 @@ export component BannerWindow inherits Window {
     width: strip.preferred-width;
     height: 38px;
 
-    property <color> marker: root.kind == BannerKind.looking ? Theme.blue
+    property <color> marker: root.kind == BannerKind.looking || root.kind == BannerKind.speaking ? Theme.blue
         : root.kind == BannerKind.locked ? Theme.red : Theme.orange;
 
     strip := HorizontalLayout {
@@ -38,6 +38,8 @@ export component BannerWindow inherits Window {
                 cross-axis-alignment: center;
                 Glyph {
                     source: root.kind == BannerKind.looking ? Icons.look
+                        : root.kind == BannerKind.speaking ? Icons.megaphone
+                        : root.kind == BannerKind.talking ? Icons.microphone
                         : root.kind == BannerKind.recording ? Icons.record
                         : root.kind == BannerKind.sharing ? Icons.share
                         : root.kind == BannerKind.command-line ? Icons.terminal
