@@ -52,9 +52,9 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | TLK-03 | Reusable messages and history | 3 | Tested | The list of what was sent lasts for the lesson. The words stay in the action log. [interface tests](apps/console/tests/interface.rs) |
 | TLK-04 | Keep a message open, lock input meanwhile, withdraw it | 3 | Tested | [interface tests](apps/console/tests/interface.rs), [help tests](crates/rw-console/tests/help.rs), [student window tests](apps/student/tests/windows.rs) |
 | TLK-05 | Hand-up button for students | 3 | Tested | [student window tests](apps/student/tests/windows.rs), [room tests](apps/console/src/room_tests.rs) |
-| TLK-06 | Teacher's voice to the class | 8 | Planned | |
-| TLK-07 | Voice with one student | 8 | Planned | Differs: The student must accept, and a banner stays up while it is live |
-| TLK-08 | Record a voice conversation | 8 | Planned | Differs: Only while a call the student accepted is live |
+| TLK-06 | Teacher's voice to the class | 8 | Next | The console shows who hears it and whose sound is off. [voice tests](crates/rw-console/tests/voice.rs), [interface tests](apps/console/tests/interface/voice.rs). Only made-up voices so far, no real microphone |
+| TLK-07 | Voice with one student | 8 | Next | Differs: The student must accept, and a banner stays up while it is live. [voice tests](crates/rw-console/tests/voice.rs), [interface tests](apps/console/tests/interface/voice.rs), [student window tests](apps/student/tests/windows.rs). Only made-up voices so far |
+| TLK-08 | Record a voice conversation | 8 | Next | Differs: Only while a call the student accepted is live. A WAV file with the teacher left and the student right, or encrypted. [voice tests](crates/rw-console/tests/voice.rs), [interface tests](apps/console/tests/interface/voice.rs), [sound file tests](crates/rw-record/src/sound.rs) |
 
 ## Share
 
