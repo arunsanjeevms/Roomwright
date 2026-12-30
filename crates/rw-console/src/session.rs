@@ -24,7 +24,7 @@ use tokio::{
     time::timeout,
 };
 
-use crate::{ConsoleEvent, LinkState, RequestError, console::Shared};
+use crate::{CAMERA, ConsoleEvent, LinkState, RequestError, console::Shared};
 
 const HELLO_LIMIT: Duration = Duration::from_secs(5);
 const REPLY_LIMIT: Duration = Duration::from_secs(15);
@@ -361,6 +361,9 @@ pub(crate) async fn serve(
                     let _ = waiting.send(result);
                 }
             }
+            // One that was on its way when the student switched the camera off.
+            Ok(ToConsole::Media(packet))
+                if packet.stream == CAMERA && !shared.may_see(&key, connection) => {}
             Ok(ToConsole::Media(packet)) => {
                 let packet = shared.pass_on(&key, packet);
                 if let Some(packet) = packet.and_then(|packet| shared.record(&key, packet)) {
