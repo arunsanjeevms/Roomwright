@@ -7,7 +7,7 @@ use rw_store::{file_name, save_new};
 use rw_ui::handle_of;
 use rw_win::{
     folders,
-    place::{Area, corner, in_front, on_top, opening},
+    place::{Area, Side, corner, in_front, leave_out_of_pictures, on_top, opening},
 };
 use slint::{
     ComponentHandle, PhysicalPosition, PhysicalSize, Rgba8Pixel, SharedPixelBuffer, Window,
@@ -17,8 +17,8 @@ use slint::{
 use crate::{
     Surroundings,
     ui::{
-        BannerWindow, CallWindow, EyesUpWindow, LetterWindow, MoreTimeWindow, NotesWindow,
-        ShareWindow,
+        BannerWindow, CallWindow, CameraWindow, EyesUpWindow, LetterWindow, MoreTimeWindow,
+        NotesWindow, ShareWindow,
     },
 };
 
@@ -47,10 +47,22 @@ impl Surroundings for RealScreen {
     }
 
     fn notes(&self, window: &NotesWindow) {
-        let size = window.window().size();
-        match corner((size.width as i32, size.height as i32)) {
-            Ok(area) => place(window.window(), area),
-            Err(error) => tracing::warn!(%error, "no place was found for a note"),
+        place_in_corner(window.window(), Side::Right);
+    }
+
+    fn camera(&self, window: &CameraWindow, below: f32) {
+        let is_on = window.get_on();
+        // Whoever watches, records or shares this screen shouldn't get the student's
+        // face with it.
+        if let Some(handle) = handle_of(window.window())
+            && let Err(error) = leave_out_of_pictures(handle, is_on)
+        {
+            tracing::warn!(%error, "the student's own picture can be seen on their screen");
+        }
+        if is_on {
+            place_in_corner(window.window(), Side::Left);
+        } else {
+            place_at_top(window.window(), BELOW_BANNER + below);
         }
     }
 
@@ -133,6 +145,14 @@ fn whole(monitor: &MonitorInfo) -> Area {
         top: monitor.top,
         width: monitor.width as i32,
         height: monitor.height as i32,
+    }
+}
+
+fn place_in_corner(window: &Window, side: Side) {
+    let size = window.size();
+    match corner((size.width as i32, size.height as i32), side) {
+        Ok(area) => place(window, area),
+        Err(error) => tracing::warn!(%error, "no place was found in the corner"),
     }
 }
 
