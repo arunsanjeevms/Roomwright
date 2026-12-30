@@ -3,6 +3,7 @@
 
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     net::SocketAddr,
     path::{Path, PathBuf},
     rc::Rc,
@@ -20,11 +21,13 @@ use roomwright_console::{
     files::Wanted,
     pictures::{CLOSE_UP, Pictures},
     profiles::{FIRST, Profiles},
+    storage::SecretFor,
     teachers::SignedIn,
     ui::{DeskState, DeskView, LookWindow, MainWindow, SheetKind},
 };
 use rw_console::{
-    Console, ConsoleConfig, ConsoleHandle, ConsoleSettings, KnownPc, MediaHandler, Sound,
+    Console, ConsoleConfig, ConsoleHandle, ConsoleSettings, KeptSecret, KnownPc, MediaHandler,
+    Sound,
 };
 use rw_link::{EnrolmentFile, Identity};
 use rw_media::voice::{Listener, Tone, pitch};
@@ -120,6 +123,8 @@ pub struct Teacher {
     pub screen: Seen,
     /// How often a password for recordings was kept.
     pub kept_keys: Rc<Cell<u32>>,
+    /// Passwords for the storage and for events, as they were kept last.
+    pub kept_secrets: KeptSecrets,
     /// How often the alarm has sounded.
     pub alarms: Rc<Cell<u32>>,
     /// How high the voice is that comes out of the teacher's loudspeakers.
@@ -128,6 +133,7 @@ pub struct Teacher {
     pub free_space: Arc<AtomicU64>,
 }
 
+pub type KeptSecrets = Rc<RefCell<HashMap<SecretFor, KeptSecret>>>;
 pub type LastPicture = Arc<Mutex<Option<(PublicKey, u64, MediaPacket)>>>;
 
 impl Teacher {
@@ -196,6 +202,7 @@ impl Teacher {
         let raised = Rc::<Cell<u32>>::default();
         let screen = Seen::default();
         let kept_keys = Rc::<Cell<u32>>::default();
+        let kept_secrets = KeptSecrets::default();
         let alarms = Rc::<Cell<u32>>::default();
         let around = Surroundings {
             place_window: Box::new(|_, _, _| ()),
@@ -250,6 +257,13 @@ impl Teacher {
                     Ok(())
                 }
             }),
+            keep_secret: Box::new({
+                let kept = Rc::clone(&kept_secrets);
+                move |what, secret| {
+                    kept.borrow_mut().insert(what, secret.clone());
+                    Ok(())
+                }
+            }),
             plays_video: Box::new(|| true),
             sound_alarm: Box::new({
                 let alarms = Rc::clone(&alarms);
@@ -287,6 +301,7 @@ impl Teacher {
             last_close_up,
             screen,
             kept_keys,
+            kept_secrets,
             alarms,
             heard,
             free_space,
