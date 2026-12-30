@@ -7,12 +7,12 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use common::{Teacher, eventually};
 use rw_console::{
-    Collection, ConsoleEvent, HandOut, LinkState, OpenScreen, Pickup, RecordingFormat,
-    RecordingSettings, RequestError, RulesOrder, Seat, ShareLook, ShareSource, Sorting,
-    TransferState,
+    CallEnd, Collection, ConsoleEvent, HandOut, Hears, LinkState, OpenScreen, Pickup,
+    RecordingFormat, RecordingSettings, RequestError, RulesOrder, Seat, ShareLook, ShareSource,
+    Sorting, Sound, TransferState,
 };
 use rw_link::Identity;
-use rw_media::TestPattern;
+use rw_media::{TestPattern, voice::Tone};
 use rw_policy::{
     apps::{AppPattern, AppPolicy, ListMode},
     limits::{DailyLimit, LimitAction},
@@ -76,7 +76,9 @@ async fn start() -> (Teacher, Service, PublicKey) {
 }
 
 async fn start_as(role: Role) -> (Teacher, Service, PublicKey) {
-    let mut teacher = Teacher::start(None).await;
+    // This teacher has an even voice and no loudspeakers.
+    let sound = Sound { microphone: Arc::new(|| Ok(Box::new(Tone::new(700)))), ..Sound::none() };
+    let mut teacher = Teacher::start_with("Ms Okonkwo", None, sound).await;
     let folder = TempDir::new().unwrap();
     let settings = StudentSettings {
         consoles: vec![teacher.enrolment(role).into()],
@@ -170,6 +172,50 @@ async fn a_shared_screen_stays_when_users_switch_unless_one_closed_it() {
     let is_connected = || !last.pc.scene().watching.connected.is_empty();
     eventually("the last one is connected", is_connected).await;
     assert_eq!(last.pc.scene().shared, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_teacher_speaks_on_when_users_switch() {
+    let (teacher, service, key) = start().await;
+    teacher.handle.speak_to(&[key]).unwrap();
+    let is_heard = |student: &Desk| student.pc.heard().is_some_and(|it| it.abs_diff(700) < 50);
+    let hears = || teacher.handle.voice().unwrap().listeners[&key].clone();
+    let (student, _served) = sign_in(&service.board, 1).await;
+    eventually("the first one hears it", || is_heard(&student)).await;
+    eventually("the teacher knows", || hears() == Hears::At(40)).await;
+    let old = Arc::clone(&student.pc);
+    drop(student);
+    let (next, _served) = sign_in(&service.board, 2).await;
+    next.pc.set_volume(70);
+    eventually("so does the next", || is_heard(&next)).await;
+    eventually("the teacher knows", || hears() == Hears::At(70)).await;
+    eventually("the first one doesn't any more", || old.heard().is_none()).await;
+    teacher.handle.stop_speaking();
+    eventually("it is over", || next.pc.scene().voice.is_none() && next.pc.heard().is_none()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_call_belongs_to_whoever_took_it() {
+    let (mut teacher, service, key) = start().await;
+    let is_end = |event: &ConsoleEvent| matches!(event, ConsoleEvent::CallEnded { .. });
+    teacher.handle.call(&key);
+    let ended = teacher.wait_for("nobody to be there", is_end).await;
+    assert!(matches!(ended, ConsoleEvent::CallEnded { why: CallEnd::Refused(_), .. }));
+
+    let (student, _served) = sign_in(&service.board, 1).await;
+    teacher.handle.call(&key);
+    eventually("it rings", || student.pc.scene().voice.is_some()).await;
+    student.desk.student(StudentAction::TakeCall);
+    eventually("they talk", || student.pc.is_listened_to()).await;
+    let old = Arc::clone(&student.pc);
+    drop(student);
+    let (next, _served) = sign_in(&service.board, 2).await;
+    let ended = teacher.wait_for("the end", is_end).await;
+    assert!(matches!(ended, ConsoleEvent::CallEnded { why: CallEnd::SignedOut, .. }));
+    eventually("the microphone is off", || !old.is_listened_to()).await;
+    let is_connected = || !next.pc.scene().watching.connected.is_empty();
+    eventually("the next one is connected", is_connected).await;
+    assert!(next.pc.scene().voice.is_none() && !next.pc.is_listened_to());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
