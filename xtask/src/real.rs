@@ -37,7 +37,11 @@ use rw_win::accounts;
 use tempfile::TempDir;
 
 use crate::e2e::{Teacher, moved};
+
+mod server;
+
 use roomwright_console::pictures::WALL;
+use server::Guest;
 
 /// Installs, repairs and removes everything without a console.
 const SCRIPT: &str = include_str!("../../tools/check-student.ps1");
@@ -106,8 +110,9 @@ struct Lesson<'a> {
     pc: PublicKey,
     /// What Windows was told before there were any rules.
     usual: String,
-    pictures: &'a Path,
+    pictures: PathBuf,
     folder: &'a Path,
+    guest: Option<Guest>,
 }
 
 async fn check(options: &Options) -> anyhow::Result<()> {
@@ -150,8 +155,9 @@ async fn check(options: &Options) -> anyhow::Result<()> {
         teacher,
         pc: PublicKey([0; 32]),
         usual: settled().await,
-        pictures: &options.pictures,
+        pictures: options.pictures.clone(),
         folder: place.path(),
+        guest: None,
     };
     let joined = lesson.join(address).await;
     let is_there = joined.is_ok();
@@ -171,7 +177,10 @@ async fn check(options: &Options) -> anyhow::Result<()> {
     notes.say("Windows is as it was before", same(&before, &policies()));
     notes.say("the internet can be reached", internet().map(|time| format!("{time:.0?}")));
 
-    let Lesson { teacher, .. } = lesson;
+    let Lesson { teacher, guest, .. } = lesson;
+    if let Some(guest) = guest {
+        notes.say("so it is for who worked here from elsewhere", guest.say_goodbye());
+    }
     let Teacher { console, handle, .. } = teacher;
     drop(handle);
     console.stop().await;
@@ -209,6 +218,7 @@ impl Lesson<'_> {
         notes.say("the equipment", self.equipment());
         notes.say("the sound", self.sound().await);
         notes.say("a countdown that is called off", self.countdown().await);
+        self.others(notes).await;
         let browsers = Browsers::find();
         notes.say("every browser opens pages", browsers.and_then(|all| all.open_pages(true)));
         notes.say("rules hold", self.rules().await);
@@ -863,7 +873,7 @@ impl Browsers {
 
     /// Whether the browser asks for the page.
     fn open(&self, program: &Path, site: &str) -> anyhow::Result<bool> {
-        self.asked.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.forget();
         let profile = TempDir::new()?;
         let page = format!("http://{site}:{}/", self.address.port());
         let mut browser = Process::new(program);
@@ -883,7 +893,15 @@ impl Browsers {
         }
         let _ = output("taskkill", &["/f", "/t", "/pid", &browser.id().to_string()]);
         let _ = browser.wait();
+        Ok(self.was_asked_for(site))
+    }
+
+    fn forget(&self) {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
+    fn was_asked_for(&self, site: &str) -> bool {
         let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
-        Ok(asked.iter().any(|host| host.starts_with(site)))
+        asked.iter().any(|host| host.starts_with(site))
     }
 }
