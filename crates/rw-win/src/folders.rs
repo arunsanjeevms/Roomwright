@@ -161,6 +161,36 @@ pub fn keep_private(path: &Path) -> Result<(), PrivateFolderError> {
     Ok(())
 }
 
+/// Lets only administrators and Windows itself change the programs in a folder, and
+/// everybody run them. Otherwise whoever installed them could still replace them after
+/// they have stopped being an administrator. Needs an administrator.
+pub fn keep_programs(folder: &Path) -> Result<(), PrivateFolderError> {
+    let what = "protecting the programs";
+    let for_folder =
+        Descriptor::parse(w!("O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"))?;
+    let for_file = Descriptor::parse(w!("O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)"))?;
+    protect(folder, &for_folder).doing(what)?;
+    let failed = |source| PrivateFolderError::File { path: folder.into(), source };
+    for entry in fs::read_dir(folder).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        if entry.file_type().map_err(failed)?.is_file() {
+            protect(&entry.path(), &for_file).doing(what)?;
+        }
+    }
+    Ok(())
+}
+
+/// Gives a file or folder another owner and other rules, and takes nothing from the
+/// folder above it.
+fn protect(path: &Path, rules: &Descriptor) -> windows::core::Result<()> {
+    let name = wide(path);
+    let what = OWNER_SECURITY_INFORMATION
+        | DACL_SECURITY_INFORMATION
+        | PROTECTED_DACL_SECURITY_INFORMATION;
+    // SAFETY: the name ends in a zero, and `rules` outlives the call.
+    unsafe { SetFileSecurityW(PCWSTR(name.as_ptr()), what, rules.0) }.ok()
+}
+
 fn is_owned_by_administrators(name: PCWSTR) -> Result<bool, WinError> {
     let (mut owner, mut descriptor) = (PSID::default(), PSECURITY_DESCRIPTOR::default());
     // SAFETY: `owner` points into `descriptor`, which is freed only after it has
@@ -256,6 +286,26 @@ mod tests {
         }
         let refused = keep_private(folder.path());
         assert!(matches!(refused, Err(PrivateFolderError::NotOurs { .. })), "{refused:?}");
+    }
+
+    #[test]
+    fn programs_belong_to_administrators_afterwards() {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("program.exe");
+        fs::write(&program, "MZ").unwrap();
+        let is_theirs = |path: &Path| {
+            let name = wide(path);
+            is_owned_by_administrators(PCWSTR(name.as_ptr())).unwrap()
+        };
+        let was_theirs = is_theirs(&program);
+        match keep_programs(folder.path()) {
+            Ok(()) => {
+                assert!(is_theirs(folder.path()) && is_theirs(&program));
+                assert_eq!(fs::read(&program).unwrap(), b"MZ");
+            }
+            // Only administrators may give something to them.
+            Err(error) => assert!(!was_theirs, "{error}"),
+        }
     }
 
     #[test]
