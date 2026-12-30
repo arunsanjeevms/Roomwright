@@ -13,7 +13,7 @@ const facts: [title: string, text: string][] = [
   ],
   [
     "Your network, not ours",
-    "The console talks straight to the student PCs, over the lab’s network or a VPN. There is no account, no cloud service and nothing that reports back to us.",
+    "The console talks straight to the student PCs, over the lab’s network or a VPN. You need no account with us, and nothing reports back to us. Recordings only leave the school if you connect a storage of its own.",
   ],
   [
     "Written down on both sides",
