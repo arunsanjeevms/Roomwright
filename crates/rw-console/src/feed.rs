@@ -392,6 +392,9 @@ impl Desk {
         let (kind, pc, details) = match news {
             News::Event(event) => self.event_in_words(event)?,
             News::Action(ActionRecord { actor, target, action, detail, outcome }) => {
+                // What a teacher writes to students is between them.
+                let is_letter = action.starts_with("talk.") || action == "help.eyes-up";
+                let detail = if is_letter { String::new() } else { detail };
                 let (outcome, reason) = match outcome {
                     Outcome::Done => ("done", None),
                     Outcome::Refused(reason) => ("refused", Some(reason)),
