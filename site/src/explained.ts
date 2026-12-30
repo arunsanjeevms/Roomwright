@@ -62,7 +62,8 @@ export const explained: Record<string, string> = {
   "SEE-11": "Pixel for pixel, for small print.",
   "SEE-12": "You find a student by name, and see at once who has dropped off the network.",
   "SEE-13": "When the next student signs in, their desk carries on by itself.",
-  "SEE-14": "You ask, and the student switches the camera on. You can’t start it for them.",
+  "SEE-14":
+    "You ask, and the student decides. Whoever switches their camera on appears beside their screen, sees the same picture and can switch it off at any time.",
 
   "HLP-01": "One screen, large and moving, in a window of its own.",
   "HLP-02": "Show how it’s done on their PC. A banner tells the student that it is you.",
