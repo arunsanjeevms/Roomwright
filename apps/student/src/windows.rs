@@ -114,6 +114,8 @@ pub trait Surroundings {
     fn notes(&self, window: &NotesWindow);
     /// Makes a window cover one monitor.
     fn cover(&self, window: &EyesUpWindow, monitor: usize);
+    /// Closes the Start menu and the like, which would lie above such a window.
+    fn close_panels(&self);
     /// A shared screen covers the main monitor, or opens beside the student's work.
     fn place_shared(&self, window: &ShareWindow);
     /// Brings it to the front, where it stays if the student can't close it. False
@@ -145,6 +147,7 @@ impl Surroundings for OnlyDrawn {
     fn camera(&self, _window: &CameraWindow, _below: f32) {}
     fn notes(&self, _window: &NotesWindow) {}
     fn cover(&self, _window: &EyesUpWindow, _monitor: usize) {}
+    fn close_panels(&self) {}
     fn place_shared(&self, _window: &ShareWindow) {}
     fn raise_shared(&self, _window: &ShareWindow) -> bool {
         true
@@ -430,6 +433,9 @@ impl StudentWindows {
     /// monitors come and go, and other programs also want to be on top.
     pub fn keep_in_place(&self) {
         let scene = self.scene.borrow();
+        if scene.eyes_up.is_some() || self.shared.covers_everything() {
+            self.around.close_panels();
+        }
         // From back to front, as when they are drawn.
         self.shared.keep_in_place(&*self.around);
         if self.shared.covers_everything() && !scene.letters.is_empty() {

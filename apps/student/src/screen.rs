@@ -6,7 +6,7 @@ use rw_proto::MonitorInfo;
 use rw_store::{file_name, save_new};
 use rw_ui::handle_of;
 use rw_win::{
-    folders,
+    folders, panels,
     place::{Area, Side, corner, in_front, leave_out_of_pictures, on_top, opening},
 };
 use slint::{
@@ -71,6 +71,14 @@ impl Surroundings for RealScreen {
         let Some(area) = monitors.get(monitor).map(whole) else { return };
         let small = Area { left: area.left + 60, top: area.top + 120, width: 640, height: 360 };
         place(window.window(), if self.careful { small } else { area });
+    }
+
+    fn close_panels(&self) {
+        if !self.careful
+            && let Err(error) = panels::close()
+        {
+            tracing::warn!(%error, "a panel of Windows may lie above a covered screen");
+        }
     }
 
     fn place_shared(&self, window: &ShareWindow) {

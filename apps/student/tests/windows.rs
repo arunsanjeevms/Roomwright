@@ -60,6 +60,10 @@ impl Surroundings for NoScreen {
         self.placed.borrow_mut().push(format!("cover {monitor}"));
     }
 
+    fn close_panels(&self) {
+        self.placed.borrow_mut().push("no panels".into());
+    }
+
     fn place_shared(&self, window: &ShareWindow) {
         let place = if window.get_covering() { "covers" } else { "beside" };
         self.placed.borrow_mut().push(format!("shared {place}"));
@@ -648,7 +652,7 @@ fn the_banner_stays_above_the_covers() {
     });
     assert_eq!(pupil.placed(), ["cover 0", "cover 1", "banner"]);
     pupil.windows.keep_in_place();
-    assert_eq!(pupil.placed(), ["cover 0", "cover 1", "banner"]);
+    assert_eq!(pupil.placed(), ["no panels", "cover 0", "cover 1", "banner"]);
     pupil.sees(|_| ());
     pupil.placed();
     pupil.windows.keep_in_place();
@@ -921,13 +925,15 @@ fn a_shared_screen_stays_behind_messages_and_covers() {
     // Once before it opens, so that it does so in the right place.
     assert_eq!(pupil.placed(), [&["shared covers"], &order[..]].concat());
     pupil.windows.keep_in_place();
-    assert_eq!(pupil.placed(), order);
+    assert_eq!(pupil.placed(), [&["no panels"], &order[..]].concat());
 
     // One that can be closed may be covered by whatever the student clicks on.
     pupil.sees(|scene| interrupted(scene, true));
     pupil.placed();
     pupil.windows.keep_in_place();
-    assert_eq!(pupil.placed(), ["cover 0", "banner"]);
+    assert_eq!(pupil.placed(), ["no panels", "cover 0", "banner"]);
     pupil.sees(|scene| scene.shared = Some(shared()));
     assert_eq!(pupil.placed(), ["shared beside", "shared raised"]);
+    pupil.windows.keep_in_place();
+    assert!(pupil.placed().is_empty(), "the Start menu is the student's");
 }
