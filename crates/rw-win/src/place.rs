@@ -246,12 +246,15 @@ mod tests {
 
     #[test]
     fn a_small_window_goes_to_the_corner_above_the_taskbar() {
-        let place = in_corner(ROOM, (380, 100), 12);
+        let place = in_corner(ROOM, (380, 100), 12, Side::Right);
         assert_eq!(place, Area { left: 1528, top: 1028, width: 380, height: 100 });
         // What is too large for a tiny monitor at least begins on it.
         let tiny = Area { left: 100, top: 50, width: 300, height: 80 };
-        assert_eq!(in_corner(tiny, (380, 100), 12), Area { left: 100, top: 50, ..place });
-        let real = corner((380, 100)).unwrap();
+        let squeezed = in_corner(tiny, (380, 100), 12, Side::Right);
+        assert_eq!(squeezed, Area { left: 100, top: 50, ..place });
+        let other = in_corner(ROOM, (380, 100), 12, Side::Left);
+        assert_eq!(other, Area { left: ROOM.left + 12, ..place });
+        let real = corner((380, 100), Side::Right).unwrap();
         assert_eq!((real.width, real.height), (380, 100));
     }
 
