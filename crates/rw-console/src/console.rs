@@ -14,9 +14,9 @@ use jiff::{Timestamp, ToSpan, tz::TimeZone};
 use rw_link::{Backoff, EnrolmentFile, Identity, LinkError};
 use rw_policy::password::PasswordError;
 use rw_proto::{
-    Answer, Blocked, Capabilities, Command, HardwareAddress, HelpCommand, Hold, InputEvent, Letter,
-    LookCommand, Loss, MediaPacket, MessageId, Part, PowerState, PublicKey, Refusal, Reply, Role,
-    RulesState, RunCommand, ShareCommand, ShareEvent, StreamId, StudentStatus, TalkCommand,
+    Answer, Blocked, CallId, Capabilities, Command, HardwareAddress, HelpCommand, Hold, InputEvent,
+    Letter, LookCommand, Loss, MediaPacket, MessageId, Part, PowerState, PublicKey, Refusal, Reply,
+    Role, RulesState, RunCommand, ShareCommand, ShareEvent, StreamId, StudentStatus, TalkCommand,
     TerminalEvent, WallOptions,
 };
 use rw_store::{ActionRecord, ActionWriter, LoggedAction, Outcome, SettingsFile, StoreError};
@@ -29,7 +29,7 @@ use tokio::{
 };
 
 use crate::{
-    ConsoleSettings, Enrolment, KnownPc, Seat, ShareLook, ShareSource, Sharing,
+    CallEnd, ConsoleSettings, Enrolment, KnownPc, Seat, ShareLook, ShareSource, Sharing, Sound,
     equipment::Stockroom,
     files::Moves,
     recording::{Recordings, Room},
@@ -202,6 +202,8 @@ pub struct ConsoleConfig {
     pub recordings: PathBuf,
     /// Recording stops before a drive is full.
     pub room: Room,
+    /// What the teacher speaks into and hears students from.
+    pub sound: Sound,
     /// Files are named after the time here.
     pub zone: TimeZone,
 }
@@ -214,6 +216,7 @@ impl ConsoleConfig {
             folder,
             listen: None,
             room: Arc::new(|_| None),
+            sound: Sound::none(),
             zone: TimeZone::system(),
         }
     }
