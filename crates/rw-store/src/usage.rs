@@ -5,7 +5,7 @@ use std::{ops::Range, path::Path, sync::Arc};
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use rw_proto::{NOTES_AT_ONCE, PublicKey, UsageNote, UsagePage};
 
-use crate::StoreError;
+use crate::{StoreError, Waiting, waiting};
 
 /// Notes in the order they were made. Numbers are never used again.
 const NOTES: TableDefinition<u64, &[u8]> = TableDefinition::new("notes-1");
@@ -149,6 +149,7 @@ impl UsageHistory {
         let write = db.begin_write().map_err(failed)?;
         write.open_table(COLLECTED).map_err(failed)?;
         write.open_table(READ).map_err(failed)?;
+        waiting::prepare(&write)?;
         write.commit().map_err(failed)?;
         Ok(Self { db: Arc::new(db) })
     }
@@ -166,6 +167,7 @@ impl UsageHistory {
     /// asked for again.
     pub fn add(&self, pc: &PublicKey, page: &UsagePage) -> Result<(), StoreError> {
         let write = self.db.begin_write().map_err(failed)?;
+        let mut new = Vec::new();
         {
             let mut table = write.open_table(COLLECTED).map_err(failed)?;
             let first = page.last.saturating_sub(page.notes.len() as u64);
@@ -174,11 +176,14 @@ impl UsageHistory {
                 // Two logs of the same PC may use the same number at the same time only
                 // if its clock was set back.
                 let place = (note.began, pc.0, first + index as u64);
-                table.insert(place, bytes.as_slice()).map_err(failed)?;
+                if table.insert(place, bytes.as_slice()).map_err(failed)?.is_none() {
+                    new.push(place);
+                }
             }
             let mut read = write.open_table(READ).map_err(failed)?;
             read.insert(pc.0, (page.log, page.last)).map_err(failed)?;
         }
+        waiting::put(&write, new)?;
         write.commit().map_err(failed)
     }
 
@@ -202,6 +207,40 @@ impl UsageHistory {
             }
         }
         Ok(())
+    }
+
+    /// Whether notes have to wait here until they have gone to the history that several
+    /// consoles share. When it is switched on, all that are here do.
+    pub fn share(&self, is_on: bool) -> Result<(), StoreError> {
+        waiting::switch(&self.db, is_on, |write| {
+            let table = write.open_table(COLLECTED).map_err(failed)?;
+            let places = table.iter().map_err(failed)?;
+            places.map(|entry| Ok(entry.map_err(failed)?.0.value())).collect()
+        })
+    }
+
+    /// The first few notes that wait, each with its number on its PC.
+    pub fn to_share(
+        &self,
+        most: usize,
+    ) -> Result<Option<Waiting<(u64, CollectedNote)>>, StoreError> {
+        let read = self.db.begin_read().map_err(failed)?;
+        let table = read.open_table(COLLECTED).map_err(failed)?;
+        waiting::first(&read, most, |place: Place| {
+            let Some(note) = table.get(place).map_err(failed)? else { return Ok(None) };
+            // One that can't be read would keep all others from going.
+            let note = postcard::from_bytes(note.value()).ok();
+            Ok(note.map(|note| (place.2, CollectedNote { pc: PublicKey(place.1), note })))
+        })
+    }
+
+    pub fn shared(&self, until: u64) -> Result<(), StoreError> {
+        waiting::done(&self.db, until)
+    }
+
+    /// How many notes wait.
+    pub fn count_to_share(&self) -> Result<u64, StoreError> {
+        waiting::count(&self.db)
     }
 
     /// When the oldest note began, in milliseconds since 1970.
@@ -334,5 +373,42 @@ mod tests {
         assert_eq!((history.delete_all().unwrap(), history.oldest().unwrap()), (1, None));
         // What was deleted here isn't fetched again.
         assert_eq!(history.read_until(&one).unwrap(), (7, 2));
+    }
+
+    #[test]
+    fn notes_wait_until_they_are_shared() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("history.redb");
+        let pc = PublicKey([1; 32]);
+        let page = |last, notes: Vec<UsageNote>| UsagePage { log: 7, last, notes, has_more: false };
+        let waiting = |history: &UsageHistory, most: usize| {
+            let waiting = history.to_share(most).unwrap()?;
+            let names = waiting.entries.into_iter().map(|(number, it)| (number, it.note.user));
+            Some((waiting.until, names.collect::<Vec<_>>()))
+        };
+        let named = |number: u64, name: &str| (number, name.to_owned());
+        {
+            let history = UsageHistory::open(&path).unwrap();
+            history.add(&pc, &page(2, vec![note("amira", 0), note("ben", HOUR)])).unwrap();
+            assert_eq!(waiting(&history, 9), None);
+            history.share(true).unwrap();
+            history.share(true).unwrap();
+            // One of them comes a second time.
+            history.add(&pc, &page(3, vec![note("ben", HOUR), note("chloe", HOUR)])).unwrap();
+            assert_eq!(waiting(&history, 2), Some((1, vec![named(0, "amira"), named(1, "ben")])));
+        }
+        let history = UsageHistory::open(&path).unwrap();
+        history.shared(1).unwrap();
+        assert_eq!(waiting(&history, 9), Some((2, vec![named(2, "chloe")])));
+        // What was deleted needn't go anywhere, but its place still has to be cleared.
+        history.delete_all().unwrap();
+        assert_eq!(waiting(&history, 9), Some((2, vec![])));
+        assert_eq!(history.count_to_share().unwrap(), 1);
+        history.share(false).unwrap();
+        history.add(&pc, &page(4, vec![note("dev", HOUR)])).unwrap();
+        assert_eq!(waiting(&history, 9), None);
+        // Numbers go on, so that a late answer can't be about these.
+        history.share(true).unwrap();
+        assert_eq!(waiting(&history, 9), Some((3, vec![named(3, "dev")])));
     }
 }
