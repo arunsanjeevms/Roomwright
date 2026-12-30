@@ -871,6 +871,45 @@
       "focus": "window"
     }
   ],
+  "Connect": [
+    {
+      "file": "storage",
+      "title": "Recordings in the school’s own storage",
+      "alt": "The dialog for the storage: Amazon S3 and compatible ones, Google, Azure, WebDAV, SFTP or FTP with encryption. New recordings go there by themselves, or only those that the teacher chooses.",
+      "shows": ["CON-03", "CON-04", "CON-06"],
+      "dark": true,
+      "focus": "window"
+    },
+    {
+      "file": "storage-sftp",
+      "title": "Is it really that server?",
+      "alt": "The first time, an SFTP server shows its key as a row of letters. Somebody compares them and confirms the server. After that, no other one can take its place.",
+      "shows": ["CON-04"],
+      "focus": "window"
+    },
+    {
+      "file": "recordings-storage",
+      "title": "What has arrived, and what is on its way",
+      "alt": "Four recordings. Three of them are also in the storage, which a green cloud shows. Of the fourth, 26% has been sent.",
+      "shows": ["CON-03"],
+      "focus": "window"
+    },
+    {
+      "file": "recordings-storage-problem",
+      "title": "Nothing gets lost when it fails",
+      "alt": "The server doesn’t accept the key. The list says why, which recordings are waiting and when it tries again. They stay on the PC until they have arrived.",
+      "shows": ["CON-03"],
+      "focus": "window"
+    },
+    {
+      "file": "events",
+      "title": "Let other systems know",
+      "alt": "The dialog for events: a web address, a secret for the signature, and what is told. PCs, missing equipment and what teachers do are chosen. Raised hands, rules and recordings aren’t.",
+      "shows": ["CON-05"],
+      "dark": true,
+      "focus": "window"
+    }
+  ],
   "Install": [
     {
       "file": "empty",
