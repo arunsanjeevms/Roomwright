@@ -16,12 +16,14 @@ use jiff::{Timestamp, tz::TimeZone};
 use roomwright_console::{
     app::{App, Mailbox, NewFile, OpenPractice, Surroundings},
     files::Wanted,
+    kept_secrets::SecretFiles,
     own_screen::{self, RealScreen},
     pictures::Pictures,
     practice::PracticeClass,
     profiles::{FIRST, Hold, Profile, Profiles},
     recording_keys::{Kept, KeyChain},
     sign_in::SignIn,
+    storage::SecretFor,
     teachers::{SignedIn, needs_sign_in},
 };
 use rw_console::{Console, ConsoleConfig, Sound, WindowPlace};
@@ -72,6 +74,10 @@ struct Options {
 }
 
 fn main() {
+    // OpenSSH starts this program again to ask it for the password of a server.
+    if rw_cloud::answer_if_asked() {
+        return;
+    }
     if let Err(error) = run() {
         tracing::error!(error = format!("{error:#}"), "stopped");
         dialogs::tell("Roomwright can't start", &capital(&format!("{error:#}.")));
@@ -237,6 +243,7 @@ fn open(
     });
     let pictures = Pictures::start(mailbox.signals()).context("starting the picture threads")?;
     let keys = KeyChain::new(&config.folder);
+    let secrets = SecretFiles::new(&config.folder);
     let config = ConsoleConfig {
         room: Arc::new(|folder| rw_win::files::room(folder).ok()),
         zone: TimeZone::system(),
@@ -260,11 +267,13 @@ fn open(
     });
     let has_lost_password = kept.current.is_none() && kept.is_damaged;
     handle.set_recording_keys(kept.current, kept.older);
+    handle.set_sending_secret(secrets.load(SecretFor::Storage));
+    handle.set_feed_secret(secrets.load(SecretFor::Events));
     let class = match teacher {
         None => Some(runtime.block_on(PracticeClass::start(&handle))?),
         Some(_) => None,
     };
-    let around = surroundings(teacher, keys)?;
+    let around = surroundings(teacher, keys, secrets)?;
     let app = App::start(handle, events, pictures, mailbox, around, runtime.handle().clone())?;
     CURRENT.set(Rc::downgrade(&app));
     app.pump();
@@ -322,7 +331,11 @@ fn start_log(folder: &Path) {
     }
 }
 
-fn surroundings(teacher: Option<SignedIn>, keys: KeyChain) -> anyhow::Result<Surroundings> {
+fn surroundings(
+    teacher: Option<SignedIn>,
+    keys: KeyChain,
+    secrets: SecretFiles,
+) -> anyhow::Result<Surroundings> {
     let practice = teacher.is_none();
     Ok(Surroundings {
         place_window: Box::new(place_window),
@@ -369,6 +382,7 @@ fn surroundings(teacher: Option<SignedIn>, keys: KeyChain) -> anyhow::Result<Sur
                 Wanted::Recording => (Pick::Open, "A recording to watch"),
                 Wanted::RecordingFolder => (Pick::Folder, "Where to save recordings"),
                 Wanted::Copies => (Pick::Folder, "Where to save the copies"),
+                Wanted::KeyFile => (Pick::Open, "The private key for the server"),
             };
             let kind = |label: &str, endings: &[&str]| {
                 Some((label.to_owned(), endings.iter().map(|&ending| ending.into()).collect()))
@@ -412,6 +426,9 @@ fn surroundings(teacher: Option<SignedIn>, keys: KeyChain) -> anyhow::Result<Sur
         paste: Box::new(|| clipboard::text().map_err(|error| error.to_string())),
         screen: Box::new(RealScreen::new(practice)),
         keep_key: Box::new(move |key| keys.keep(key).map_err(|error| error.to_string())),
+        keep_secret: Box::new(move |what, kept| {
+            secrets.keep(what, kept).map_err(|error| error.to_string())
+        }),
         plays_video: Box::new(|| h264::probe().decode),
         sound_alarm: Box::new(rw_win::sound::alarm),
         teacher,
