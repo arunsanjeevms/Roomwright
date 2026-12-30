@@ -11,8 +11,8 @@ mod slide;
 use std::{error::Error, path::PathBuf, process::Command, time::Duration};
 
 use roomwright_console::ui::{
-    CameraLook, DeskState, DeskView, EventsForm, SheetKind, StorageForm, StoreState, TapeState,
-    VoiceState,
+    CameraLook, DeskState, DeskView, EventsForm, HistoryForm, SheetKind, StorageForm, StoreState,
+    TapeState, VoiceState,
 };
 use show::{Show, click_in};
 use slint::{Model, language::ColorScheme, platform::Key};
@@ -25,7 +25,7 @@ type Scene = (&'static str, fn(&Show) -> Done);
 /// The alarm goes off when the class starts, so this comes first.
 const ALARM: &str = "equipment";
 
-const CLASS: [Scene; 35] = [
+const CLASS: [Scene; 36] = [
     (ALARM, equipment),
     ("room", room),
     ("chosen", chosen),
@@ -55,6 +55,7 @@ const CLASS: [Scene; 35] = [
     ("how-to-record", how_to_record),
     ("storage", storage),
     ("events", events),
+    ("history", history),
     ("reports", reports),
     ("pc-report", pc_report),
     ("power", power),
@@ -713,6 +714,52 @@ fn events(show: &Show) -> Done {
     show.no_events()?;
     show.escape();
     Ok(())
+}
+
+/// Two consoles that share what happened, as if the database were the school's.
+fn history(show: &Show) -> Done {
+    let window = show.window();
+    // Only a person can tell whether this is the right server.
+    show.unknown_server("db.hillschool.example")?;
+    show.menu("Shared history…");
+    show.click("Share the history with other consoles");
+    show.click("This is the right server");
+    window.set_problem(
+        "Is this the right server? Here is its fingerprint, because this PC doesn't know who \
+         made the server's certificate."
+            .into(),
+    );
+    show.save("history-certificate")?;
+    show.escape();
+
+    let _database = show.history()?;
+    show.menu("Shared history…");
+    let ours = HistoryForm { address: "db.hillschool.example".into(), ..window.get_history_form() };
+    window.set_history_form(ours);
+    window.set_history_password(true);
+    show.until("everything is there", || {
+        window.get_history_now().starts_with("Everything is there")
+    });
+    show.save("history")?;
+    show.colours(ColorScheme::Dark);
+    show.save("history-dark")?;
+    show.colours(ColorScheme::Light);
+    show.escape();
+
+    show.menu("Action log…");
+    window.set_action_log_from(1);
+    window.invoke_action_log_other_from();
+    show.until("they have been read", || !window.get_action_log_busy());
+    show.save("action-log-everyone")?;
+    show.escape();
+    show.reports(|reports| {
+        reports.everywhere(true);
+        reports.ask("Programs", "By PC", "Last 30 days", "art room");
+        reports.save("reports-everyone")?;
+        reports.everywhere(false);
+        Ok(())
+    })?;
+    show.no_history()
 }
 
 fn reports(show: &Show) -> Done {
