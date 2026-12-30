@@ -433,8 +433,8 @@ impl App {
             app.save_places(&places);
         });
         on!(self, on_save_settings(settings) => |app| app.save_settings(&settings));
-        on!(self, on_create_file(role, hours, pages) => |app| {
-            app.create_file(role, hours, pages);
+        on!(self, on_create_file(role, hours, pages, cameras) => |app| {
+            app.create_file(role, hours, pages, cameras);
         });
         on!(self, on_add_address(address) => |app| app.add_address(&address));
         on!(self, on_search_network() => |app| {
@@ -1107,7 +1107,7 @@ impl App {
         self.update_walls();
     }
 
-    fn create_file(self: &Rc<Self>, role: i32, hours: i32, pages: bool) {
+    fn create_file(self: &Rc<Self>, role: i32, hours: i32, pages: bool, cameras: bool) {
         self.window.set_problem(SharedString::new());
         let role = match role {
             0 => Role::Viewer,
@@ -1119,14 +1119,14 @@ impl App {
         let mailbox = self.mailbox.clone();
         let done = move |path: Option<PathBuf>| {
             if let Some(path) = path {
-                mailbox.post(move |app| app.write_file(&path, role, hours, pages));
+                mailbox.post(move |app| app.write_file(&path, role, hours, pages, cameras));
             }
         };
         let name = format!("{}.rwenrol", file_name(stem));
         (self.around.ask_where)(NewFile::Enrolment, name, Box::new(done));
     }
 
-    fn write_file(&self, path: &Path, role: Role, hours: i32, pages: bool) {
+    fn write_file(&self, path: &Path, role: Role, hours: i32, pages: bool, cameras: bool) {
         let addresses = match self.console.listening() {
             Some(address) => {
                 let own = (self.around.own_addresses)();
@@ -1140,6 +1140,7 @@ impl App {
             .map_err(anyhow::Error::from)
             .and_then(|mut file| {
                 file.may_note_pages = pages;
+                file.may_ask_for_camera = cameras;
                 Ok(std::fs::write(path, file.to_text()?)?)
             });
         match written {
