@@ -56,7 +56,8 @@ const CLOSE_BUTTON: f32 = 46.0;
 const NOTES_WIDTH: f32 = 380.0;
 /// Between the notes and the edge of the screen.
 const NOTES_MARGIN: f32 = 12.0;
-const CALL_WIDTH: f32 = 400.0;
+/// A call, or a wish to see the student.
+const ASKING_WIDTH: f32 = 400.0;
 /// How far below the banner a call begins.
 const CALL_TOP: f32 = 48.0;
 /// Who has the sound switched off.
@@ -1113,19 +1114,10 @@ impl Student {
             self.ringing = None;
             return;
         }
-        let due = match self.ringing {
-            Some(due) => due,
-            None => {
-                let due = now + self.takes(2_000, 4_500);
-                *self.ringing.insert(due)
-            }
-        };
-        if now < due || !self.is_free() {
-            return;
-        }
-        // Asked again in case it got lost.
-        self.ringing = Some(now + Duration::from_secs(2));
+        let (due, answers) = self.hesitate(self.ringing, now);
+        self.ringing = Some(due);
         match self.screen.get_program() {
+            _ if !answers => {}
             Program::Game => self.windows.call().invoke_hang_up(),
             _ => self.windows.call().invoke_accept(),
         }
