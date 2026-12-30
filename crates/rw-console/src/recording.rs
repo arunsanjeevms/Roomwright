@@ -16,8 +16,8 @@ use rw_policy::schedule::{MinuteOfDay, Weekday, WeeklySchedule};
 use rw_proto::{
     Codec, Command, LookCommand, MediaPacket, MonitorChoice, PublicKey, RecordOptions, StreamId,
 };
-use rw_record::{Film, FilmError, FilmFile, RecordingKey};
-use rw_store::{ActionRecord, Outcome, RecordingEntry, RecordingIndex, StoreError};
+use rw_record::{Film, FilmError, FilmFile, RecordingKey, Sound};
+use rw_store::{ActionRecord, Outcome, RecordedAs, RecordingEntry, RecordingIndex, StoreError};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -323,14 +323,18 @@ impl Recordings {
             let is_gone = self.is_reachable(&entry.path);
             return if is_gone { self.index.remove(id).map_err(forget) } else { Ok(()) };
         }
-        let (length, bytes) = if entry.is_folder {
-            let pictures = rw_record::PictureFolder::open(&entry.path)?;
-            let length = pictures.times().last().map_or(1, |last| last + 1000);
-            (length, folder_size(&entry.path))
-        } else {
+        let open = || {
             let file = fs::File::options().read(true).write(true).open(&entry.path)?;
-            let keys = lock(&self.keys).all();
-            Film::open(FilmFile::open(file, &keys)?)?.finish()?
+            FilmFile::open(file, &lock(&self.keys).all())
+        };
+        let (length, bytes) = match entry.what {
+            RecordedAs::Pictures => {
+                let pictures = rw_record::PictureFolder::open(&entry.path)?;
+                let length = pictures.times().last().map_or(1, |last| last + 1000);
+                (length, folder_size(&entry.path))
+            }
+            RecordedAs::Film => Film::open(open()?)?.finish()?,
+            RecordedAs::Voices => Sound::open(open()?)?.finish()?,
         };
         self.index.finish(id, length, bytes).map_err(forget)
     }
@@ -342,10 +346,9 @@ impl Recordings {
 
     /// Deletes one recording for good.
     fn delete(&self, id: u64, entry: &RecordingEntry) -> io::Result<()> {
-        let gone = if entry.is_folder {
-            delete_pictures(&entry.path)
-        } else {
-            fs::remove_file(&entry.path)
+        let gone = match entry.what {
+            RecordedAs::Pictures => delete_pictures(&entry.path),
+            RecordedAs::Film | RecordedAs::Voices => fs::remove_file(&entry.path),
         };
         match gone {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -662,8 +665,12 @@ impl ConsoleHandle {
         deleted
     }
 
-    /// Writes a recording as an ordinary MP4 file, like [`save_as_mp4`]. This can take a
-    /// while. One that is still being written has to end first.
+    /// Writes a recording as an ordinary file, which is MP4 for a screen and WAV for a
+    /// conversation. This can take a while. One that is still being written has to end
+    /// first.
+    ///
+    /// `progress` hears how much is done, from 0 to 1, and says whether to go on. The
+    /// result is whether it was allowed to.
     pub fn copy_recording(
         &self,
         id: u64,
@@ -677,7 +684,10 @@ impl ConsoleHandle {
         let entry = recordings.index.get(id).map_err(io::Error::other)?;
         let entry = entry.ok_or(io::Error::from(io::ErrorKind::NotFound))?;
         let keys = self.recording_keys();
-        let copied = save_as_mp4(&entry.path, &keys, to, progress);
+        let copied = match entry.what {
+            RecordedAs::Voices => save_as_wav(&entry.path, &keys, to, progress),
+            _ => save_as_mp4(&entry.path, &keys, to, progress),
+        };
         if !matches!(copied, Ok(false)) {
             self.note_recording("look.record.copy", &entry, &copied);
         }
@@ -781,7 +791,7 @@ mod tests {
             name: "Amira".into(),
             user: None,
             path: pictures.clone(),
-            is_folder: true,
+            what: RecordedAs::Pictures,
             is_sealed: false,
             began: 0,
             length: Some(1),
@@ -805,7 +815,7 @@ mod tests {
             name: "Amira".into(),
             user: None,
             path,
-            is_folder: false,
+            what: RecordedAs::Film,
             is_sealed: false,
             began: 0,
             length,
