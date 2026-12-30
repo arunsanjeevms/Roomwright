@@ -277,6 +277,8 @@ pub(crate) enum Ended {
     Refused,
     /// The PC took too long to introduce itself.
     TimedOut,
+    /// The PC ended the connection without a word, as a very busy one does.
+    HungUp,
     /// The PC belongs here, but that couldn't be saved.
     NotSaved(StoreError),
 }
@@ -296,10 +298,13 @@ pub(crate) async fn serve(
         sender.close();
         return Ended::TimedOut;
     };
-    // A PC that doesn't know this console hangs up without a word.
-    let Some(ToConsole::Hello(hello)) = first.and_then(|(_, bytes)| decode(&bytes).ok()) else {
-        sender.close();
-        return Ended::Refused;
+    let hello = match first.and_then(|(_, bytes)| decode(&bytes).ok()) {
+        Some(ToConsole::Hello(hello)) => hello,
+        other => {
+            sender.close();
+            let is_stranger = matches!(other, Some(ToConsole::Stranger));
+            return if is_stranger { Ended::Refused } else { Ended::HungUp };
+        }
     };
     let known = shared.settings().pc(&key).is_some();
     let admitted = known
@@ -429,7 +434,7 @@ pub(crate) async fn serve(
             Ok(ToConsole::Event(StudentEvent::Blocked(what))) => {
                 shared.emit(ConsoleEvent::Blocked { pc: key, what });
             }
-            Ok(ToConsole::Hello(_) | ToConsole::Pong(_)) => {}
+            Ok(ToConsole::Hello(_) | ToConsole::Stranger | ToConsole::Pong(_)) => {}
             Err(error) => tracing::warn!(%error, "ignored a message that could not be read"),
         }
     }

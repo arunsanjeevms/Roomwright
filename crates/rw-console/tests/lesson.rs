@@ -16,7 +16,10 @@ use rw_proto::{
 use rw_store::{ActionLog, Outcome, SettingsFile};
 use rw_student::{EnrolledConsole, StudentSettings};
 use tempfile::TempDir;
-use tokio::{net::TcpStream, time::timeout};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    time::timeout,
+};
 
 const WALL: WallOptions = WallOptions {
     stream: StreamId(1),
@@ -131,7 +134,7 @@ async fn a_console_that_is_not_enrolled_gets_nothing() {
     let student = Student::start(1, vec![teacher.enrolment(Role::Teacher).into()]).await;
 
     let answer = stranger.handle.add_by_address(student.address()).await;
-    assert!(answer.is_err());
+    assert!(matches!(answer, Err(AddError::NotEnrolled)), "{answer:?}");
     assert!(stranger.handle.settings().pcs.is_empty());
     assert!(!stranger.handle.is_online(&student.node.public_key()));
     assert!(stranger.events.try_recv().is_err(), "it isn't even told the PC's name");
@@ -139,6 +142,21 @@ async fn a_console_that_is_not_enrolled_gets_nothing() {
     let look = Command::Look(LookCommand::StopWall);
     let answer = stranger.handle.request(&student.node.public_key(), look).await;
     assert_eq!(answer, Err(RequestError::Offline));
+}
+
+/// A slow PC may give up just when this side has finished greeting it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pc_that_hangs_up_is_not_called_a_stranger() {
+    let teacher = Teacher::start(None).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let busy = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        drop(rw_link::accept(stream, &Identity::generate().unwrap()).await.unwrap());
+    });
+    let answer = teacher.handle.add_by_address(address).await;
+    assert!(matches!(answer, Err(AddError::HungUp)), "{answer:?}");
+    busy.await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

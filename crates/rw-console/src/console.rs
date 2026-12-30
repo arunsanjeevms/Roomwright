@@ -92,6 +92,8 @@ pub enum AddError {
     Unreachable(#[from] LinkError),
     #[error("that PC is not enrolled with this console")]
     NotEnrolled,
+    #[error("that PC answered, but hung up again. It may be very busy or just starting")]
+    HungUp,
     #[error("the PC could not be saved: {0}")]
     NotSaved(#[from] StoreError),
 }
@@ -1029,6 +1031,7 @@ impl ConsoleHandle {
             let _ = report.send(Err(match ended {
                 Ok(Ended::Served | Ended::Refused) => AddError::NotEnrolled,
                 Ok(Ended::TimedOut) => AddError::Unreachable(LinkError::TimedOut),
+                Ok(Ended::HungUp) => AddError::HungUp,
                 Ok(Ended::NotSaved(error)) => AddError::NotSaved(error),
                 Err(error) => AddError::Unreachable(error),
             }));
