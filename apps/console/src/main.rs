@@ -24,7 +24,7 @@ use roomwright_console::{
     sign_in::SignIn,
     teachers::{SignedIn, needs_sign_in},
 };
-use rw_console::{Console, ConsoleConfig, WindowPlace};
+use rw_console::{Console, ConsoleConfig, Sound, WindowPlace};
 use rw_link::Identity;
 use rw_media::h264;
 use rw_student::DEFAULT_PORT;
@@ -240,6 +240,7 @@ fn open(
     let config = ConsoleConfig {
         room: Arc::new(|folder| rw_win::files::room(folder).ok()),
         zone: TimeZone::system(),
+        sound: Sound::of_this_pc(),
         ..config
     };
     let started = runtime.block_on(Console::start(config, identity, pictures.handler()));
