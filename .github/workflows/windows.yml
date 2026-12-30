@@ -97,6 +97,18 @@ jobs:
         with:
           name: installer
           path: built
+      # Windows 11 asks a new user about privacy, over everything else on the screen. A
+      # student has answered that long ago.
+      - name: Close the questions for new users
+        if: ${{ matrix.windows == 'windows-11-arm' }}
+        shell: powershell
+        run: |
+          $here = { Get-Process | Where-Object { $_.SessionId -ne 0 } }
+          & $here | Format-Table Name, Id, MainWindowTitle
+          & $here | Where-Object { $_.Name -match 'WWAHost|OOBE|CloudExperience|WebExperience|FirstLogon' } |
+            Stop-Process -Force -PassThru | ForEach-Object { "closed $($_.Name)" }
+          Start-Sleep 3
+          & $here | Format-Table Name, Id, MainWindowTitle
       - name: A student's PC
         run: >
           built/target/release/xtask.exe real built/dist/RoomwrightSetup.exe
