@@ -80,21 +80,20 @@ Everything works as with a PC: pictures, help, messages, files, programs, report
 rules. They hold for that one person, and nobody else on the server notices. A few things
 belong to the server itself:
 
-- **Shutting down, restarting and sleeping** only work from the server's own desk, because
+- Shutting down, restarting and sleeping only work from the server's own desk, because
   others may be working there. If somebody is, Windows refuses unless you insist.
-- **Printing and the internet** can only be switched off for everybody. Give that rule to
-  the server's own desk.
-- **Rules for the server's own desk** count for everybody who works on it, also for
+- Printing and the internet can only be switched off for everybody. Give that rule to the
+  server's own desk.
+- Rules for the server's own desk count for everybody who works on it, also for
   administrators. Leave it out if you mean the students only.
-- **Missing equipment and the PC report** are about the server, so you find them at its
-  desk.
+- Missing equipment and the PC report are about the server, so you find them at its desk.
 
 A server that is set up for Remote Desktop is recognised by itself. If yours isn't, write
 `workplaces = true` into `C:\ProgramData\Roomwright\Student\student.toml`, above the first
 line in square brackets, and restart the service **Roomwright**. Citrix and similar
 products haven't been tried.
 
-![Seven people work on the server of a library. Each has a desk, and the server has one of its own.](../site/src/shots/library.webp)
+![Seven people work on the server of a library over Remote Desktop. Each has a desk with their own screen, and the server has one of its own.](../site/src/shots/library.webp)
 
 ## Notice missing equipment
 
