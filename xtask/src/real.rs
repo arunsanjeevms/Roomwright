@@ -8,9 +8,11 @@
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    net::{SocketAddr, TcpStream},
+    io::{BufRead, BufReader, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
-    process::Command as Process,
+    process::{Command as Process, Stdio},
+    sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -49,6 +51,9 @@ const POLICIES: [&str; 5] = [
     r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies",
     r"HKLM\SYSTEM\CurrentControlSet\Services\Spooler",
 ];
+/// Every browser looks for such names on this PC, without asking a name server.
+const BLOCKED: &str = "games.localhost";
+const ALLOWED: &str = "rivers.localhost";
 const TERMINAL: TerminalId = TerminalId(1);
 /// What a teacher types for the student. Every keyboard layout lacks some of it.
 const TYPED: &str = "Grüße, 10 € für Zoë!";
@@ -99,6 +104,8 @@ impl Notes {
 struct Lesson<'a> {
     teacher: Teacher,
     pc: PublicKey,
+    /// What Windows was told before there were any rules.
+    usual: String,
     pictures: &'a Path,
     folder: &'a Path,
 }
@@ -142,6 +149,7 @@ async fn check(options: &Options) -> anyhow::Result<()> {
     let mut lesson = Lesson {
         teacher,
         pc: PublicKey([0; 32]),
+        usual: settled().await,
         pictures: &options.pictures,
         folder: place.path(),
     };
@@ -149,7 +157,7 @@ async fn check(options: &Options) -> anyhow::Result<()> {
     let is_there = joined.is_ok();
     notes.say("the console finds the PC", joined);
     if is_there {
-        lesson.teach(&mut notes, &before).await;
+        lesson.teach(&mut notes).await;
     }
 
     println!("\n=== Removing it while rules apply");
@@ -181,7 +189,7 @@ impl Lesson<'_> {
         Ok(known.first().map(|pc| pc.name.clone()).unwrap_or_default())
     }
 
-    async fn teach(&mut self, notes: &mut Notes, before: &str) {
+    async fn teach(&mut self, notes: &mut Notes) {
         notes.say("somebody is signed in, and the screen is live", self.see_who_is_there().await);
         notes.say("a picture of the screen", self.desktop().await);
         notes.say("the small picture on the desk", self.wall().await);
@@ -197,9 +205,15 @@ impl Lesson<'_> {
         notes.say("the equipment", self.equipment());
         notes.say("the sound", self.sound().await);
         notes.say("a countdown that is called off", self.countdown().await);
-        notes.say("rules hold", self.rules(before).await);
-        notes.say("rules end", self.no_rules(before).await);
-        notes.say("rules outlive the service", self.rules_after_a_crash(before).await);
+        let browsers = Browsers::find();
+        notes.say("every browser opens pages", browsers.and_then(|all| all.open_pages(true)));
+        notes.say("rules hold", self.rules().await);
+        let browsers = Browsers::find();
+        notes.say("browsers keep to them", browsers.and_then(|all| all.open_pages(false)));
+        notes.say("rules end", self.no_rules().await);
+        let browsers = Browsers::find();
+        notes.say("browsers know that", browsers.and_then(|all| all.open_pages(true)));
+        notes.say("rules outlive the service", self.rules_after_a_crash().await);
     }
 
     fn status(&self) -> StudentStatus {
@@ -333,7 +347,9 @@ impl Lesson<'_> {
         let launch = Launch { what: file.into(), arguments: String::new() };
         self.ask(Command::Run(RunCommand::Open(launch))).await?;
         self.runs(file, true).await?;
-        Ok(format!("{} programs are open", self.programs().await?.len()))
+        let programs = self.programs().await?;
+        let shown = programs.iter().filter(|program| !program.windows.is_empty());
+        Ok(format!("these are there: {:?}", shown.map(|program| &program.file).collect::<Vec<_>>()))
     }
 
     async fn close(&self, file: &str) -> anyhow::Result<String> {
@@ -381,7 +397,8 @@ impl Lesson<'_> {
         let (handle, pc, mut seen) = (self.teacher.handle.clone(), self.pc, Vec::new());
         let has = |seen: &[u8]| {
             let text = String::from_utf8_lossy(seen);
-            text.lines().map(str::trim).find(|line| line.ends_with("_works")).map(str::to_owned)
+            let mut lines = text.lines().map(str::trim);
+            lines.rfind(|line| line.ends_with("_works") && !line.contains('%')).map(str::to_owned)
         };
         let said = self.teacher.until("the command line answers", |_, event| {
             if let Some(ConsoleEvent::Terminal {
@@ -518,10 +535,10 @@ impl Lesson<'_> {
         Ok(())
     }
 
-    async fn rules(&mut self, before: &str) -> anyhow::Result<String> {
+    async fn rules(&mut self) -> anyhow::Result<String> {
         let reached = internet()?;
         self.use_rules(strict("Exam", true)?).await?;
-        let changed = differences(before, &policies());
+        let changed = differences(&self.usual, &settled().await);
         println!("      {}", changed.join("\n      "));
         ensure!(changed.len() >= 5, "Windows knows nothing about them");
         if let Ok(time) = internet() {
@@ -537,17 +554,16 @@ impl Lesson<'_> {
             .await
             .with_context(|| format!("opening it: {opened:?}"))?;
         self.picture("7-rules").await?;
-        // Its window may stay for a minute, so that work can be saved.
-        self.close("notepad.exe").await?;
+        self.runs("notepad.exe", false).await?;
         Ok(format!("{} policies, the program was noticed after {told:.0?}", changed.len()))
     }
 
-    async fn no_rules(&mut self, before: &str) -> anyhow::Result<String> {
+    async fn no_rules(&mut self) -> anyhow::Result<String> {
         self.teacher.handle.order_rules(&self.pc, RulesOrder::TakeAway).await?;
         let (handle, pc) = (self.teacher.handle.clone(), self.pc);
-        let gone = || handle.rules(&pc).rules.is_none() && policies() == before;
+        let gone = || handle.rules(&pc).rules.is_none() && policies() == self.usual;
         if !eventually(20, gone).await {
-            same(before, &policies())?;
+            same(&self.usual, &policies())?;
             bail!("the PC still has rules: {:?}", handle.rules(&pc));
         }
         let time = internet()?;
@@ -557,10 +573,10 @@ impl Lesson<'_> {
     }
 
     /// Ends the service without warning while rules apply. They stay for the uninstaller.
-    async fn rules_after_a_crash(&mut self, before: &str) -> anyhow::Result<String> {
+    async fn rules_after_a_crash(&mut self) -> anyhow::Result<String> {
         self.use_rules(strict("Quiet", false)?).await?;
-        let while_on = policies();
-        ensure!(while_on != before, "Windows knows nothing about them");
+        let while_on = settled().await;
+        ensure!(while_on != self.usual, "Windows knows nothing about them");
         output("taskkill", &["/f", "/im", "roomwright-student.exe"])?;
         let since = Instant::now();
         self.teacher.until("the PC is missed", |t, _| t.online().is_empty()).await?;
@@ -585,7 +601,7 @@ fn strict(name: &str, block_internet: bool) -> anyhow::Result<RuleSet> {
         },
         sites: SitePolicy {
             mode: ListMode::BlockListed,
-            patterns: vec![SitePattern::parse("games.example")?],
+            patterns: vec![SitePattern::parse(BLOCKED)?],
             ..SitePolicy::default()
         },
         devices: DeviceRules {
@@ -640,6 +656,19 @@ fn policies() -> String {
     all + "Spooler" + state
 }
 
+/// The same once nothing changes any more. The PC changes Windows on the side.
+async fn settled() -> String {
+    let mut last = policies();
+    loop {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let now = policies();
+        if now == last {
+            return now;
+        }
+        last = now;
+    }
+}
+
 /// The lines that only one of them has, below the place they belong to.
 fn differences(before: &str, after: &str) -> Vec<String> {
     let lines = |text: &str| -> Vec<String> {
@@ -684,4 +713,89 @@ async fn eventually(seconds: u64, check: impl Fn() -> bool) -> bool {
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     true
+}
+
+/// The browsers of this PC, and a website on it that says who asked for what.
+struct Browsers {
+    programs: Vec<PathBuf>,
+    address: SocketAddr,
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+impl Browsers {
+    fn find() -> anyhow::Result<Self> {
+        let folders: Vec<_> =
+            ["ProgramFiles", "ProgramFiles(x86)"].iter().filter_map(std::env::var_os).collect();
+        let mut programs = Vec::new();
+        for place in [
+            r"Microsoft\Edge\Application\msedge.exe",
+            r"Google\Chrome\Application\chrome.exe",
+            r"Mozilla Firefox\firefox.exe",
+        ] {
+            let mut paths = folders.iter().map(|folder| Path::new(folder).join(place));
+            programs.extend(paths.find(|path| path.is_file()));
+        }
+        ensure!(!programs.is_empty(), "there are none here");
+        let website = TcpListener::bind(("127.0.0.1", 0))?;
+        let address = website.local_addr()?;
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let list = Arc::clone(&asked);
+        std::thread::spawn(move || {
+            for visitor in website.incoming().flatten() {
+                let list = Arc::clone(&list);
+                // Browsers keep some connections open without asking for anything.
+                std::thread::spawn(move || {
+                    let mut lines = BufReader::new(&visitor).lines().map_while(Result::ok);
+                    let host = lines.find_map(|line| Some(line.strip_prefix("Host: ")?.to_owned()));
+                    lines.find(String::is_empty);
+                    list.lock().unwrap_or_else(PoisonError::into_inner).extend(host);
+                    let page = "<title>A page</title><p>Hello";
+                    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close";
+                    let _ =
+                        write!(&visitor, "{head}\r\nContent-Length: {}\r\n\r\n{page}", page.len());
+                });
+            }
+        });
+        Ok(Self { programs, address, asked })
+    }
+
+    /// Opens a page of both websites in each browser, and looks who gets there.
+    fn open_pages(&self, both: bool) -> anyhow::Result<String> {
+        let mut names = Vec::new();
+        for program in &self.programs {
+            let name = program.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            for (site, wanted) in [(ALLOWED, true), (BLOCKED, both)] {
+                let came = self.open(program, site)?;
+                ensure!(came == wanted, "{name} reached {site}: {came}");
+            }
+            names.push(name);
+        }
+        Ok(names.join(", "))
+    }
+
+    /// Whether the browser asks for the page.
+    fn open(&self, program: &Path, site: &str) -> anyhow::Result<bool> {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        let profile = TempDir::new()?;
+        let page = format!("http://{site}:{}/", self.address.port());
+        let mut browser = Process::new(program);
+        if program.ends_with("firefox.exe") {
+            let picture = profile.path().join("page.png");
+            browser.arg("-headless").arg("-profile").arg(profile.path());
+            browser.arg("-screenshot").arg(picture).arg(&page);
+        } else {
+            let folder = format!("--user-data-dir={}", profile.path().display());
+            browser.args(["--headless=new", "--no-first-run", "--disable-gpu", "--dump-dom"]);
+            browser.arg(folder).arg(&page);
+        }
+        let mut browser = browser.stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+        let end = Instant::now() + Duration::from_secs(20);
+        while browser.try_wait()?.is_none() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = output("taskkill", &["/f", "/t", "/pid", &browser.id().to_string()]);
+        let _ = browser.wait();
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(asked.iter().any(|host| host.starts_with(site)))
+    }
 }
