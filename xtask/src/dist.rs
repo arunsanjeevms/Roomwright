@@ -1,14 +1,15 @@
 //! Builds `dist/RoomwrightSetup.exe`: the release programs, each with an icon
-//! and a version, packed into one installer.
+//! and a version, and the illustrated guide, packed into one installer.
 
 use std::{
     fs,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 use anyhow::{Context, ensure};
 use roomwright_setup::{
-    AGENT, ALL_FILES, CONSOLE, LICENCE, STUDENT, UNINSTALLER, VERSION, archive,
+    AGENT, ALL_FILES, CONSOLE, GUIDE, LICENCE, STUDENT, UNINSTALLER, VERSION, archive,
 };
 use rw_win::resources::{About, stamp};
 use sha2::{Digest, Sha256};
@@ -23,6 +24,8 @@ pub fn run() -> anyhow::Result<()> {
     let payload = dist.join("payload");
     fs::create_dir_all(&payload)?;
 
+    // It takes the least time, and it fails if the guide doesn't fit the program.
+    guide(root, &payload.join(GUIDE))?;
     let programs = [
         (CONSOLE, "Roomwright teacher console"),
         (STUDENT, "Roomwright on a student PC"),
@@ -54,6 +57,20 @@ pub fn run() -> anyhow::Result<()> {
     let sum: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
     fs::write(dist.join(format!("{SETUP}.sha256")), format!("{sum}  {SETUP}\n"))?;
     println!("{} ({:.1} MB)\nSHA-256 {sum}", setup.display(), bytes.len() as f64 / 1e6);
+    Ok(())
+}
+
+/// Writes the illustrated guide as one file. Its generator has a workspace of its own.
+fn guide(root: &Path, to: &Path) -> anyhow::Result<()> {
+    let manifest = root.join("tools/guide/Cargo.toml");
+    let status = Command::new(env!("CARGO"))
+        .args(["run", "--locked", "--quiet", "--manifest-path"])
+        .arg(manifest)
+        .args(["--", "page"])
+        .arg(to)
+        .env("CARGO_TARGET_DIR", root.join("target/guide"))
+        .status()?;
+    ensure!(status.success(), "the guide has mistakes");
     Ok(())
 }
 
