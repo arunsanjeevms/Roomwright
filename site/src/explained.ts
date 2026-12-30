@@ -57,7 +57,8 @@ export const explained: Record<string, string> = {
   "SEE-07": "F11 gives your whole screen to the room.",
   "SEE-08": "A desk without a picture says why, in words. It is never just a black box.",
   "SEE-09": "Keep a picture of one screen, or of everyone you chose, on your own PC.",
-  "SEE-10": "Raised hands and whatever the rules stopped are listed at the side, longest wait first.",
+  "SEE-10":
+    "Raised hands and whatever the rules stopped are listed at the side, longest wait first.",
   "SEE-11": "Pixel for pixel, for small print.",
   "SEE-12": "You find a student by name, and see at once who has dropped off the network.",
   "SEE-13": "When the next student signs in, their desk carries on by itself.",
@@ -65,7 +66,8 @@ export const explained: Record<string, string> = {
 
   "HLP-01": "One screen, large and moving, in a window of its own.",
   "HLP-02": "Show how it’s done on their PC. A banner tells the student that it is you.",
-  "HLP-03": "For one desk or the whole class. If your PC drops off the network, everything unlocks.",
+  "HLP-03":
+    "For one desk or the whole class. If your PC drops off the network, everything unlocks.",
   "HLP-04": "One click, and every screen asks for attention. The work underneath stays as it was.",
   "HLP-05": "Copy on one side, paste on the other. Off until you turn it on for that session.",
   "HLP-06": "Press Alt+F4, or a whole sequence that you saved, on every chosen PC at once.",
@@ -75,9 +77,11 @@ export const explained: Record<string, string> = {
   "TLK-03": "Keep the sentences you say every day, and see what you sent this lesson.",
   "TLK-04": "For instructions that everyone has to read before they go on.",
   "TLK-05": "A quiet way to ask for help. You see whose hand went up first.",
-  "TLK-06": "Speak to every headset or loudspeaker in the lab.",
-  "TLK-07": "The student accepts first, and a banner stays up while the line is open.",
-  "TLK-08": "Only during a call that the student accepted, and both of you see that it is recorded.",
+  "TLK-06": "Speak to every headset or loudspeaker in the lab, and see whose sound is off.",
+  "TLK-07":
+    "The student accepts first. A banner stays up while the line is open, and either of you can hang up.",
+  "TLK-08":
+    "Only during a call that the student accepted, and both of you see that it is recorded. Listen again, or save it as a WAV file.",
 
   "SHR-01": "They follow live what you do. Roomwright’s own windows are left out of the picture.",
   "SHR-02": "Let everyone see a good solution. The student is told for as long as it lasts.",
@@ -130,12 +134,16 @@ export const explained: Record<string, string> = {
   "MAN-04": "Rooms, classes and rows inside each other, and names from a list you already have.",
   "MAN-05": "Colleagues can look after the same room. Only one has the mouse at a time.",
   "MAN-06": "The student PC checks them, so a changed console can’t do more than it may.",
-  "MAN-07": "Teachers who share a PC sign in by name and find their own seating plan, rules, reports and settings. A password keeps others out.",
-  "MAN-08": "Which drive is nearly full, and which PC lacks a program. Side by side for the whole class, and never with a password.",
-  "MAN-09": "Command Prompt or PowerShell on a student’s PC, for administrators only. It is logged, and the student sees it.",
+  "MAN-07":
+    "Teachers who share a PC sign in by name and find their own seating plan, rules, reports and settings. A password keeps others out.",
+  "MAN-08":
+    "Which drive is nearly full, and which PC lacks a program. Side by side for the whole class, and never with a password.",
+  "MAN-09":
+    "Command Prompt or PowerShell on a student’s PC, for administrators only. It is logged, and the student sees it.",
   "MAN-10": "Who did what, when, and whether it worked.",
   "MAN-11": "Every student on the server gets a desk of their own.",
-  "MAN-12": "An alarm says what is gone, from which PC, since when, and who was signed in. If the part turns up in another PC, its serial number gives it away.",
+  "MAN-12":
+    "An alarm says what is gone, from which PC, since when, and who was signed in. If the part turns up in another PC, its serial number gives it away.",
 
   "CON-01": "Several consoles write to one database that you run.",
   "CON-02": "Straight to the school’s file server.",
