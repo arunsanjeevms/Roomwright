@@ -1,6 +1,8 @@
 //! Uses the real console the way a teacher does: real windows, drawn off-screen,
 //! and real connections to made-up student PCs on this computer.
 
+#[path = "interface/camera.rs"]
+mod camera;
 #[path = "interface/colleague.rs"]
 mod colleague;
 #[path = "interface/equipment.rs"]
