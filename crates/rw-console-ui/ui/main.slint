@@ -408,6 +408,7 @@ export component MainWindow inherits Window {
     callback search-network;
     callback tidy-plan;
     callback open-practice;
+    callback open-guide;
     callback open-reports;
     callback quit;
     callback sign-out;
@@ -586,6 +587,7 @@ export component MainWindow inherits Window {
 
         Menu {
             title: @tr("Help");
+            MenuItem { title: @tr("Guide"); shortcut: @keys(F1); activated => { root.open-guide(); } }
             MenuItem { title: @tr("Open a practice class"); enabled: root.free && !root.practice; activated => { root.open-practice(); } }
             MenuSeparator { }
             MenuItem { title: @tr("About Roomwright"); enabled: root.free; activated => { root.open(SheetKind.about); } }
