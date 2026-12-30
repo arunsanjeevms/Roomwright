@@ -114,6 +114,10 @@ export component MainWindow inherits Window {
     in property <string> chosen-name;
     in property <SettingsView> settings;
     in property <[LogRow]> action-log;
+    // Whether other consoles share their history with this one, and whose log it is.
+    in property <bool> action-log-has-others;
+    in-out property <int> action-log-from;
+    in property <bool> action-log-busy;
     in property <string> version;
     in property <string> fingerprint;
     in property <string> message-title;
@@ -1102,6 +1106,11 @@ export component MainWindow inherits Window {
 
     if root.sheet == SheetKind.action-log: ActionLogSheet {
         rows: root.action-log;
+        has-others: root.action-log-has-others;
+        from <=> root.action-log-from;
+        busy: root.action-log-busy;
+        problem: root.problem;
+        other-from => { root.action-log-other-from(); }
         closed => { root.close-sheet(); }
         init => { self.focus(); }
     }
