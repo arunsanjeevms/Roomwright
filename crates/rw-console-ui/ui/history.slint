@@ -1,0 +1,150 @@
+// A history that several consoles share, in a database of the school's own.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Glyph, PushButton, Tone, CheckRow, Select, Field, Notice, Sheet
+} from "@rw/controls.slint";
+import { Entry, Pair, SecretEntry, ServerProof } from "entries.slint";
+
+// The database, as the dialog has it. Its password isn't here.
+export struct HistoryForm {
+    is-on: bool,
+    address: string,
+    database: string,
+    user: string,
+    // By which the server is known. Empty if this PC trusts it anyway, or hasn't met it yet.
+    certificate: string,
+    confirmed: bool,
+    // Which of the terms.
+    keep: int,
+}
+
+export component HistorySheet inherits Sheet {
+    in-out property <HistoryForm> form;
+    in property <[string]> terms;
+    in property <bool> has-password;
+    in property <bool> practice;
+    // How things stand, in a sentence. Empty while nothing is shared.
+    in property <string> now;
+    in property <bool> warns;
+    in property <bool> trying;
+    in property <string> note;
+    in property <string> problem;
+    callback form-changed;
+    callback again;
+    callback try-out(password: string);
+    callback save(password: string);
+    title: @tr("Shared history");
+    sheet-width: 660px;
+
+    property <string> password;
+    changed form => { root.form-changed(); }
+
+    on := CheckRow {
+        text: @tr("Share the history with other consoles");
+        note: @tr("What the PCs note and what teachers do goes to a PostgreSQL database that your school runs, as well as staying here.");
+        checked <=> root.form.is-on;
+    }
+
+    if root.now != "": Rectangle {
+        vertical-stretch: 0;
+        border-radius: Theme.corner;
+        background: root.warns ? Theme.orange-wash : Theme.sunken;
+
+        HorizontalLayout {
+            padding: 10px;
+            spacing: 10px;
+            cross-axis-alignment: center;
+            Glyph { source: root.warns ? Icons.warning : Icons.report; colorize: root.warns ? Theme.orange : Theme.soft; }
+            Words { horizontal-stretch: 1; text: root.now; wrap: word-wrap; accessible-role: AccessibleRole.text; }
+            if root.warns: PushButton { text: @tr("Try again now"); clicked => { root.again(); } }
+        }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        preferred-height: root.form.certificate == "" ? 262px : 388px;
+        min-height: 140px;
+        border-radius: Theme.corner;
+        border-width: 1px;
+        border-color: Theme.frame;
+        clip: true;
+
+        ScrollView {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 14px;
+                alignment: start;
+
+                Pair {
+                    Entry {
+                        title: @tr("Server");
+                        placeholder: "db.school.example";
+                        text <=> root.form.address;
+                    }
+                    Entry {
+                        title: @tr("Database");
+                        placeholder: "roomwright";
+                        text <=> root.form.database;
+                    }
+                }
+
+                if root.form.certificate != "": ServerProof {
+                    proof: root.form.certificate;
+                    confirmed <=> root.form.confirmed;
+                }
+
+                Pair {
+                    Entry { title: @tr("User name"); placeholder: "roomwright"; text <=> root.form.user; }
+                    SecretEntry { title: @tr("Password"); has-one: root.has-password; text <=> root.password; }
+                }
+
+                Field {
+                    title: @tr("Keep them there for");
+                    note: @tr("Older entries of this console and its PCs are deleted there, if the account may do that.");
+                    HorizontalLayout {
+                        alignment: start;
+                        Select {
+                            width: 260px;
+                            label: @tr("Keep them there for");
+                            options: root.terms;
+                            current <=> root.form.keep;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+    if root.problem == "": Notice {
+        text: root.note != "" ? root.note
+            : root.practice ? @tr("The practice class writes its made-up students there, too. It forgets these settings when it closes.")
+            : @tr("Whoever has this account can read what every console noted, with the names of students. Give it only to people who may know that.");
+        icon: root.note != "" ? Icons.report : Icons.look;
+        marker: Theme.blue;
+        wash: Theme.blue-wash;
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+        PushButton {
+            text: root.trying ? @tr("Trying…") : @tr("Try it");
+            enabled: !root.trying && root.form.address != "";
+            clicked => { root.try-out(root.password); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton { text: @tr("Save"); tone: Tone.primary; enabled: !root.trying; clicked => { root.save(root.password); } }
+    }
+
+    init => { on.focus(); }
+}
