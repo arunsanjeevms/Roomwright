@@ -13,11 +13,11 @@ use std::{
 };
 
 use rw_link::{Backoff, Identity, LinkSender, discover};
-use rw_proto::{Capabilities, PublicKey};
+use rw_proto::{Capabilities, PublicKey, Workplace};
 use rw_store::{SettingsFile, StoreError};
 use tokio::{
     net::{TcpListener, TcpStream, UdpSocket},
-    sync::Semaphore,
+    sync::{Semaphore, watch},
     task::JoinSet,
     time::timeout,
 };
@@ -46,6 +46,17 @@ pub enum NodeError {
     Listen { port: u16, source: io::Error },
 }
 
+/// What a node speaks for.
+#[derive(Clone, Debug, Default)]
+pub enum Kind {
+    #[default]
+    Pc,
+    /// A server that tells who works on it over Remote Desktop.
+    Server(watch::Receiver<Vec<Workplace>>),
+    /// The place of one of them. Only the server knows it.
+    Workplace,
+}
+
 pub struct NodeConfig {
     /// How this PC introduces itself, normally the Windows computer name.
     pub name: String,
@@ -56,6 +67,7 @@ pub struct NodeConfig {
     pub listen: Option<SocketAddr>,
     pub media: Capabilities,
     pub dry_run: bool,
+    pub kind: Kind,
 }
 
 pub(crate) struct Shared {
@@ -66,6 +78,7 @@ pub(crate) struct Shared {
     pub(crate) warden: WardenHandle,
     pub(crate) notekeeper: NotekeeperHandle,
     pub(crate) stocktaker: StocktakerHandle,
+    pub(crate) kind: Kind,
     pub(crate) log: Arc<Logbook>,
     pub(crate) media: Capabilities,
     pub(crate) dry_run: bool,
@@ -168,6 +181,7 @@ impl Node {
             warden: Warden::start(config.folder.join("rules.toml"), helpers),
             notekeeper,
             stocktaker,
+            kind: config.kind,
             desk,
             log,
             media: config.media,
@@ -181,6 +195,7 @@ impl Node {
         tasks.spawn(listen(Arc::clone(&shared), listener));
         // The console then has to know this PC's address, but nothing else changes.
         match UdpSocket::bind(address).await {
+            _ if matches!(shared.kind, Kind::Workplace) => {}
             Ok(socket) => {
                 let shared = Arc::clone(&shared);
                 let name = shared.name.clone();

@@ -49,12 +49,16 @@ impl From<EnrolmentFile> for EnrolledConsole {
 #[serde(default)]
 pub struct StudentSettings {
     pub port: u16,
+    /// Whether everybody who works here over Remote Desktop is on the network like a PC
+    /// of their own. Unless this says so, Windows knows whether it is there for many.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workplaces: Option<bool>,
     pub consoles: Vec<EnrolledConsole>,
 }
 
 impl Default for StudentSettings {
     fn default() -> Self {
-        Self { port: DEFAULT_PORT, consoles: Vec::new() }
+        Self { port: DEFAULT_PORT, workplaces: None, consoles: Vec::new() }
     }
 }
 

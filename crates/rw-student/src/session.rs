@@ -12,9 +12,11 @@ use rw_proto::{
     decode, encode, frame::Channel,
 };
 use rw_store::Outcome;
-use tokio::{net::TcpStream, time::timeout};
+use tokio::{net::TcpStream, sync::watch, time::timeout};
 
-use crate::{ConsolePort, Deed, EnrolledConsole, News, Running, SessionId, Viewer, node::Shared};
+use crate::{
+    ConsolePort, Deed, EnrolledConsole, Kind, News, Running, SessionId, Viewer, node::Shared,
+};
 
 /// How long the console may take to introduce itself.
 const HELLO_LIMIT: Duration = Duration::from_secs(5);
@@ -113,6 +115,13 @@ pub(crate) async fn serve(
     usage.mark_changed();
     let mut equipment = shared.stocktaker.state();
     equipment.mark_changed();
+    let mut workplaces = match &shared.kind {
+        Kind::Server(workplaces) => workplaces.clone(),
+        Kind::Pc | Kind::Workplace => watch::channel(Vec::new()).1,
+    };
+    if !workplaces.borrow().is_empty() {
+        workplaces.mark_changed();
+    }
     loop {
         tokio::select! {
             message = receiver.recv() => match message {
@@ -136,6 +145,10 @@ pub(crate) async fn serve(
             }
             Ok(()) = usage.changed() => {
                 let event = StudentEvent::Usage(usage.borrow_and_update().clone());
+                let _ = send(&sender, Channel::Control, &ToConsole::Event(event)).await;
+            }
+            Ok(()) = workplaces.changed() => {
+                let event = StudentEvent::Workplaces(workplaces.borrow_and_update().clone());
                 let _ = send(&sender, Channel::Control, &ToConsole::Event(event)).await;
             }
             Ok(()) = equipment.changed() => {
