@@ -222,6 +222,7 @@ impl Look {
         self.window.set_eyes_up(hold.eyes_up.is_some());
         self.window.set_on_show(app.student_on_show() == Some(pc));
         self.window.set_recorded(room.tape(&pc) != TapeState::None);
+        self.window.set_on_call(app.student_on_call() == Some(pc));
         if !self.has_picture.get() {
             // "Live" is about the small picture on the board.
             self.window.set_state(match room.state(&pc, Timestamp::now()) {
@@ -467,6 +468,14 @@ fn connect(window: &LookWindow, app: &Rc<App>) {
     on!(on_toggle_record() => |look, app| {
         app.toggle_record_of(look.pc());
         look.describe(&app);
+    });
+    on!(on_toggle_talk() => |look, app| {
+        if look.control.get() != Control::None && app.student_on_call() != Some(look.pc()) {
+            // Only the student may accept the call.
+            look.toast("Give the mouse and keyboard back first, so that the student can answer");
+            return;
+        }
+        app.toggle_call_with(&look.pc());
     });
     on!(on_toggle_help() => |look, app| match look.control.get() {
         Control::None => look.take(&app),
