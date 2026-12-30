@@ -18,6 +18,7 @@ pub mod internet;
 pub mod launch;
 pub mod network;
 pub mod packing;
+pub mod panels;
 pub mod place;
 pub mod policies;
 pub mod power;
