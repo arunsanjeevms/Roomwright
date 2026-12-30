@@ -26,6 +26,8 @@ use rw_win::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::workplaces;
+
 /// Holds what is different about Windows, beside the rules.
 const FILE: &str = "windows.toml";
 
@@ -66,15 +68,29 @@ struct Changed {
 pub enum Whose {
     /// Those of whoever is signed in. Only a service can find out.
     SignedInUser,
+    /// The same for a server, where others work over Remote Desktop.
+    AtThePc,
+    /// Those of one of these others, and nobody else's.
+    Session(u32),
     /// Those of the person who started this program.
     ThisUser,
 }
 
 impl Whose {
+    /// Where that person is right now.
+    pub(crate) fn session(self) -> Option<u32> {
+        match self {
+            Self::SignedInUser => session::in_use(),
+            Self::AtThePc => session::at_the_pc(),
+            Self::Session(session) => session::is_active(session).then_some(session),
+            Self::ThisUser => None,
+        }
+    }
+
     fn account(self) -> Option<String> {
         let account = match self {
-            Self::SignedInUser => session::in_use().and_then(session::user_of)?.account(),
             Self::ThisUser => accounts::own_account(),
+            _ => self.session().and_then(session::user_of)?.account(),
         };
         account.inspect_err(|error| tracing::warn!(%error, "nobody's own settings change")).ok()
     }
@@ -105,6 +121,11 @@ impl RealMachine {
     pub fn new(folder: &Path, whose: Whose) -> Self {
         let file = SettingsFile::new(folder.join(FILE));
         Self { whose, file, state: Mutex::default(), costs: Mutex::default() }
+    }
+
+    /// Whether this is only one of several places on a server.
+    fn is_shared(&self) -> bool {
+        matches!(self.whose, Whose::Session(_))
     }
 }
 
@@ -178,6 +199,11 @@ impl Changed {
 
 impl Machine for RealMachine {
     fn can(&self, action: PowerAction) -> Result<(), String> {
+        if self.is_shared() && !matches!(action, PowerAction::SignOut | PowerAction::Lock) {
+            return Err("others may be working on the same server. Use the server's own desk \
+                        for that"
+                .into());
+        }
         let abilities = || power::abilities().map_err(in_words);
         let missing = match action {
             PowerAction::Sleep if !abilities()?.sleep => power::PowerError::CantSleep,
@@ -188,6 +214,7 @@ impl Machine for RealMachine {
     }
 
     fn power(&self, action: PowerAction, force: bool) -> Result<(), String> {
+        self.can(action)?;
         tracing::info!(?action, force, "leaving");
         match action {
             PowerAction::ShutDown => power::shut_down(false, force),
@@ -202,6 +229,9 @@ impl Machine for RealMachine {
     }
 
     fn cards(&self) -> Vec<HardwareAddress> {
+        if self.is_shared() {
+            return Vec::new();
+        }
         let mut cards: Vec<_> = match network::local_addresses() {
             Ok(found) => found.into_iter().filter_map(|card| card.hardware).collect(),
             Err(error) => {
@@ -217,15 +247,27 @@ impl Machine for RealMachine {
     fn enforce(&self, rules: &MachineRules) -> Vec<String> {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let mut problems = Vec::new();
+        let account = self.whose.account();
+        let wanted = match (self.is_shared(), account.as_deref()) {
+            (true, Some(account)) => settings_for_one(rules, account),
+            (true, None) => Vec::new(),
+            (false, account) => settings(rules, account),
+        };
         match state.changed(&self.file) {
             Ok(changed) => {
-                let wanted = settings(rules, self.whose.account().as_deref());
                 problems.extend(changed.bring_in_line(&wanted, &self.file));
-                problems.extend(changed.printing(rules.devices.block_printing, &self.file).err());
+                if !self.is_shared() {
+                    let block = rules.devices.block_printing;
+                    problems.extend(changed.printing(block, &self.file).err());
+                }
             }
             Err(problem) => problems.push(problem),
         }
-        problems.extend(state.internet(rules.block_internet).err());
+        if self.is_shared() {
+            problems.extend(only_for_everybody(rules));
+        } else {
+            problems.extend(state.internet(rules.block_internet).err());
+        }
         problems
     }
 
@@ -239,10 +281,17 @@ impl Machine for RealMachine {
             processor: cost.usage.processor,
             memory: cost.usage.memory,
         };
-        costs.look().map_err(in_words).unwrap_or_default().into_iter().map(describe).collect()
+        let mut all = costs.look().map_err(in_words).unwrap_or_default();
+        if let Whose::Session(own) = self.whose {
+            all.retain(|cost| session::of_process(cost.process) == Some(own));
+        }
+        all.into_iter().map(describe).collect()
     }
 
     fn equipment(&self) -> Inventory {
+        if self.is_shared() {
+            return Inventory::default();
+        }
         let (parts, unread) = hardware::list();
         Inventory { parts, unread }
     }
@@ -255,16 +304,33 @@ impl Machine for RealMachine {
 /// How these rules look in the registry. Without an account, nobody's own settings
 /// are among them.
 fn settings(rules: &MachineRules, account: Option<&str>) -> Vec<Wanted> {
-    let MachineRules { devices, screen, browsers, .. } = rules;
-    let on = |place: &Place, name: &str| Wanted::number(place, name, 1);
+    let mut wanted = policies(rules, &|path| Place::new(Root::Machine, path));
+    if rules.screen.no_switch_user {
+        let system = Place::new(Root::Machine, SYSTEM);
+        wanted.push(Wanted::number(&system, "HideFastUserSwitching", 1));
+    }
+    wanted.extend(account.into_iter().flat_map(|account| own_settings(rules, account)));
+    wanted
+}
+
+/// The same where others mustn't notice. Windows and browsers also look for their
+/// policies among the settings of an account, and its owner can't change those.
+fn settings_for_one(rules: &MachineRules, account: &str) -> Vec<Wanted> {
+    let own = |path: String| Place::new(Root::Users, format!(r"{account}\{path}"));
+    let mut wanted = policies(rules, &own);
+    wanted.extend(own_settings(rules, account));
+    wanted
+}
+
+/// What browsers and drives have to know, for the whole PC or for one account.
+fn policies(rules: &MachineRules, place: &dyn Fn(String) -> Place) -> Vec<Wanted> {
+    let MachineRules { devices, browsers, .. } = rules;
     // Browsers only notice changes in keys that were there when they started.
-    let mut wanted: Vec<_> = CHROMIUM_BROWSERS
-        .iter()
-        .map(|browser| Wanted::Key(Place::new(Root::Machine, *browser)))
-        .collect();
+    let mut wanted: Vec<_> =
+        CHROMIUM_BROWSERS.iter().map(|browser| Wanted::Key(place((*browser).to_owned()))).collect();
     if let Some(lists) = browsers {
         let list = |path: String, entries: &Vec<String>| {
-            let place = Place::new(Root::Machine, path);
+            let place = place(path);
             (!entries.is_empty()).then(|| Wanted::List { place, entries: entries.clone() })
         };
         for browser in CHROMIUM_BROWSERS {
@@ -279,32 +345,47 @@ fn settings(rules: &MachineRules, account: Option<&str>) -> Vec<Wanted> {
     let usb = USB.iter().filter(|_| devices.block_usb_storage);
     let optical = OPTICAL.iter().filter(|_| devices.block_optical);
     for kind in usb.chain(optical) {
-        let place = Place::new(Root::Machine, format!(r"{REMOVABLE}\{kind}"));
-        wanted.extend(["Deny_Read", "Deny_Write", "Deny_Execute"].map(|deny| on(&place, deny)));
-    }
-    if screen.no_switch_user {
-        wanted.push(on(&Place::new(Root::Machine, SYSTEM), "HideFastUserSwitching"));
-    }
-    if let Some(account) = account {
-        let system = Place::new(Root::Users, format!(r"{account}\{SYSTEM}"));
-        let explorer = Place::new(Root::Users, format!(r"{account}\{EXPLORER}"));
-        for (is_wanted, place, name) in [
-            (devices.block_task_manager, &system, "DisableTaskMgr"),
-            (screen.no_lock, &system, "DisableLockWorkstation"),
-            (screen.no_password_change, &system, "DisableChangePassword"),
-            (screen.no_sign_out, &explorer, "NoLogoff"),
-        ] {
-            if is_wanted {
-                wanted.push(on(place, name));
-            }
-        }
+        let place = place(format!(r"{REMOVABLE}\{kind}"));
+        let denied = ["Deny_Read", "Deny_Write", "Deny_Execute"];
+        wanted.extend(denied.map(|deny| Wanted::number(&place, deny, 1)));
     }
     wanted
+}
+
+/// What can't be done for one person alone.
+fn only_for_everybody(rules: &MachineRules) -> Vec<String> {
+    let all = [(rules.devices.block_printing, "printing"), (rules.block_internet, "the internet")];
+    let asked = all.into_iter().filter(|(is_asked, _)| *is_asked);
+    asked
+        .map(|(_, what)| format!("On a server, {what} can only be switched off for everybody"))
+        .collect()
+}
+
+fn own_settings(rules: &MachineRules, account: &str) -> Vec<Wanted> {
+    let MachineRules { devices, screen, .. } = rules;
+    let system = Place::new(Root::Users, format!(r"{account}\{SYSTEM}"));
+    let explorer = Place::new(Root::Users, format!(r"{account}\{EXPLORER}"));
+    let all = [
+        (devices.block_task_manager, &system, "DisableTaskMgr"),
+        (screen.no_lock, &system, "DisableLockWorkstation"),
+        (screen.no_password_change, &system, "DisableChangePassword"),
+        (screen.no_sign_out, &explorer, "NoLogoff"),
+    ];
+    let wanted = all.into_iter().filter(|(is_wanted, ..)| *is_wanted);
+    wanted.map(|(_, place, name)| Wanted::number(place, name, 1)).collect()
 }
 
 /// Leaves Windows as it was before any rules, for all who have an account here. The
 /// service must not be running. Returns what didn't work.
 pub fn undo(folder: &Path) -> Vec<String> {
+    let mut problems = undo_one(folder);
+    for workplace in workplaces::folders(folder) {
+        problems.extend(undo_one(&workplace));
+    }
+    problems
+}
+
+fn undo_one(folder: &Path) -> Vec<String> {
     let file = SettingsFile::new(folder.join(FILE));
     let mut state = State::default();
     let changed = match state.changed(&file) {
@@ -425,6 +506,45 @@ mod tests {
     }
 
     #[test]
+    fn rules_for_one_person_on_a_server_touch_nobody_else() {
+        let (block, allow) = (vec!["*".to_owned()], vec!["rivers.example".to_owned()]);
+        let rules = MachineRules {
+            browsers: Some(BrowserLists { block, allow, dropped: 0 }),
+            block_internet: true,
+            devices: DeviceRules {
+                block_usb_storage: true,
+                block_optical: true,
+                block_printing: true,
+                block_task_manager: true,
+            },
+            screen: ScreenRules { no_switch_user: true, ..Default::default() },
+        };
+        let wanted = in_short(&settings_for_one(&rules, "S-1-5-21-1"));
+        assert!(wanted.iter().all(|entry| entry.starts_with(r"Users\S-1-5-21-1\")), "{wanted:#?}");
+        let edge = r"Users\S-1-5-21-1\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist: *";
+        assert!(wanted.iter().any(|entry| entry == edge), "{wanted:#?}");
+        // The same as for a whole PC, but for the choice to switch users.
+        let for_all = in_short(&settings(&rules, Some("S-1-5-21-1")));
+        assert_eq!(wanted.len() + 1, for_all.len());
+        assert_eq!(only_for_everybody(&rules).len(), 2);
+        assert!(only_for_everybody(&MachineRules::default()).is_empty());
+    }
+
+    #[test]
+    fn nobody_switches_a_server_off_from_their_own_place() {
+        let folder = tempfile::tempdir().unwrap();
+        // Nobody has this session.
+        let place = RealMachine::new(folder.path(), Whose::Session(u32::MAX - 1));
+        for action in [PowerAction::ShutDown, PowerAction::Restart, PowerAction::Sleep] {
+            assert!(place.can(action).unwrap_err().contains("server"));
+            assert!(place.power(action, true).unwrap_err().contains("server"));
+        }
+        place.can(PowerAction::SignOut).unwrap();
+        assert!(place.cards().is_empty() && place.processes().is_empty());
+        assert_eq!(place.equipment(), Inventory::default());
+    }
+
+    #[test]
     fn what_was_changed_is_read_again_later() {
         let folder = tempfile::tempdir().unwrap();
         let file = SettingsFile::new(folder.path().join(FILE));
@@ -443,6 +563,16 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         assert_eq!(undo(folder.path()), Vec::<String>::new());
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn whoever_worked_on_a_server_is_not_forgotten() {
+        let folder = tempfile::tempdir().unwrap();
+        let place = folder.path().join("workplaces").join("S-1-5-21-1");
+        // Something is in the way, so it isn't known what has been changed.
+        std::fs::create_dir_all(place.join(FILE)).unwrap();
+        let problems = undo(folder.path());
+        assert!(matches!(&problems[..], [one] if one.contains("can't be read")), "{problems:?}");
     }
 
     /// This only looks, except for what must not work anyway.
