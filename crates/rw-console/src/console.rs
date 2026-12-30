@@ -665,9 +665,13 @@ impl Shared {
 
     /// Puts something into the log, and tells other systems if they want to know.
     pub(crate) fn write_down(&self, record: ActionRecord) {
-        let now = Timestamp::now();
-        self.feed.hear_action(now, &record);
-        self.log.write(now, record);
+        self.write_down_at(Timestamp::now(), record);
+    }
+
+    /// The same for something that was done a moment ago.
+    pub(crate) fn write_down_at(&self, at: Timestamp, record: ActionRecord) {
+        self.feed.hear_action(at, &record);
+        self.log.write(at, record);
     }
 
     /// To be held by whatever has to end before the console is closed.

@@ -67,6 +67,7 @@ pub(crate) struct Session {
 
 /// A command that is on its way, in the order it was submitted.
 pub(crate) struct Submitted {
+    at: Timestamp,
     action: &'static str,
     detail: String,
     logged: Logged,
@@ -158,7 +159,8 @@ impl Session {
         let id = RequestId(self.next_request.fetch_add(1, Ordering::Relaxed));
         let answer = self.dispatch(id, command);
         let (action, detail) = (command.audit_name(), command.audit_detail());
-        Submitted { action, detail, logged, id, limit: limit(command), answer }
+        let at = Timestamp::now();
+        Submitted { at, action, detail, logged, id, limit: limit(command), answer }
     }
 
     /// Sends a command whose effect somebody else puts into the log.
@@ -201,7 +203,7 @@ impl Session {
         shared: &Shared,
         submitted: Submitted,
     ) -> Result<Reply, RequestError> {
-        let Submitted { action, detail, logged, id, limit, answer } = submitted;
+        let Submitted { at, action, detail, logged, id, limit, answer } = submitted;
         let result = match answer {
             Ok(answer) => self.wait(id, limit, answer).await,
             Err(error) => Err(error),
@@ -212,7 +214,7 @@ impl Session {
             Err(_) => None,
         };
         if logged.after(answered) {
-            self.record(shared, action, detail, &result);
+            self.record(shared, at, action, detail, &result);
         }
         result
     }
@@ -239,9 +241,12 @@ impl Session {
         self.pending.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// What came of it may have been heard before the answer, so the log has the moment
+    /// when it was asked for.
     fn record(
         &self,
         shared: &Shared,
+        at: Timestamp,
         action: &str,
         detail: String,
         result: &Result<Reply, RequestError>,
@@ -256,7 +261,7 @@ impl Session {
                 Err(error) => Outcome::Refused(error.to_string()),
             },
         };
-        shared.write_down(record);
+        shared.write_down_at(at, record);
     }
 }
 
