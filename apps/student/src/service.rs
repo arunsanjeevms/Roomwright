@@ -119,7 +119,7 @@ impl Service {
             media: Capabilities {
                 h264_encode: support.encode,
                 h264_decode: support.decode,
-                dry_run: seat.is_careful(),
+                ..Capabilities::default()
             },
             dry_run: seat.is_careful(),
         };
