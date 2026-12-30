@@ -8,8 +8,8 @@ use std::{
 use rw_link::{CloseReason, LinkOptions, LinkSender, Secured};
 use rw_proto::{
     Capabilities, Command, Hello, LogFilter, Logged, MediaPacket, PowerState, Refusal, Reply, Role,
-    RunCommand, SealedCommand, StudentEvent, ToConsole, ToStudent, agree_version, decode, encode,
-    frame::Channel,
+    RunCommand, SealedCommand, StudentEvent, ToConsole, ToStudent, VoicePacket, agree_version,
+    decode, encode, frame::Channel,
 };
 use rw_store::Outcome;
 use tokio::{net::TcpStream, time::timeout};
@@ -29,6 +29,12 @@ impl ConsolePort for NetworkPort {
     fn send_media(&self, packet: MediaPacket) -> bool {
         encode(&ToConsole::Media(packet))
             .is_ok_and(|bytes| self.0.try_send(Channel::Media, bytes).is_ok())
+    }
+
+    fn send_voice(&self, packet: VoicePacket) {
+        if let Ok(bytes) = encode(&ToConsole::Voice(packet)) {
+            let _ = self.0.try_send(Channel::Voice, bytes);
+        }
     }
 
     fn send_event(&self, event: StudentEvent) {
@@ -156,6 +162,7 @@ async fn receive(
         Ok(ToStudent::Input(event)) => shared.desk.input(session, event).await,
         // The same goes for these, unless it was allowed to show a screen here.
         Ok(ToStudent::Media(packet)) => shared.desk.picture(session, packet),
+        Ok(ToStudent::Voice(packet)) => shared.desk.voice(session, packet),
         Ok(ToStudent::Hello(_)) => {}
         Err(error) => tracing::warn!(%error, "ignored a message that could not be read"),
     }
