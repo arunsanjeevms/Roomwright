@@ -150,7 +150,8 @@ mod tests {
 
     #[test]
     fn text_in_quotation_marks_is_found() {
-        let source = "let a = \"one\"; // \"not this\"\nlet b = '\"'; \"two \\\"2\\\" \\\n    three\"";
+        let source =
+            "let a = \"one\"; // \"not this\"\nlet b = '\"'; \"two \\\"2\\\" \\\n    three\"";
         assert_eq!(strings(source), ["one", "two \"2\" three"]);
     }
 

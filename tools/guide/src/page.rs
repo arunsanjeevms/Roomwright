@@ -179,7 +179,9 @@ impl Writer<'_> {
                 Event::End(TagEnd::TableCell) => {
                     page.push_str(if in_head { "</th>" } else { "</td>" });
                 }
-                Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_) | CodeBlockKind::Indented)) => {
+                Event::Start(Tag::CodeBlock(
+                    CodeBlockKind::Fenced(_) | CodeBlockKind::Indented,
+                )) => {
                     page.push_str("<pre><code>");
                 }
                 Event::End(TagEnd::CodeBlock) => page.push_str("</code></pre>\n"),
@@ -227,10 +229,7 @@ impl Writer<'_> {
         write!(page, "<figure><a href=\"{large}\"><picture>")?;
         if picture.dark {
             let source = small(&format!("{name}-dark"))?;
-            write!(
-                page,
-                "<source media=\"(prefers-color-scheme: dark)\" srcset=\"{source}\">"
-            )?;
+            write!(page, "<source media=\"(prefers-color-scheme: dark)\" srcset=\"{source}\">")?;
         }
         writeln!(
             page,
@@ -270,8 +269,25 @@ fn address(link: &CowStr) -> String {
 /// Keys to press, such as `Ctrl+Shift+M`.
 fn keys(code: &str) -> Option<String> {
     const NAMES: [&str; 19] = [
-        "Ctrl", "Shift", "Alt", "Win", "Esc", "Enter", "Tab", "Space", "Del", "Insert", "Home",
-        "End", "PageUp", "PageDown", "Left", "Right", "Up", "Down", "Backspace",
+        "Ctrl",
+        "Shift",
+        "Alt",
+        "Win",
+        "Esc",
+        "Enter",
+        "Tab",
+        "Space",
+        "Del",
+        "Insert",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+        "Left",
+        "Right",
+        "Up",
+        "Down",
+        "Backspace",
     ];
     let is_name = |key: &str| {
         NAMES.contains(&key)
@@ -281,9 +297,7 @@ fn keys(code: &str) -> Option<String> {
     let (last, others) = parts.split_last()?;
     let known = match others {
         [] => is_name(last) || matches!(*last, "," | "."),
-        _ => {
-            others.iter().all(|key| is_name(key)) && (is_name(last) || last.chars().count() == 1)
-        }
+        _ => others.iter().all(|key| is_name(key)) && (is_name(last) || last.chars().count() == 1),
     };
     known.then(|| {
         let parts = parts.iter().map(|key| format!("<kbd>{}</kbd>", escape(key)));
