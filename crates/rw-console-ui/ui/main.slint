@@ -355,7 +355,7 @@ export component MainWindow inherits Window {
     callback regroup(group: string);
     callback remove;
     callback save-settings(settings: SettingsView);
-    callback create-file(role: int, hours: int, pages: bool);
+    callback create-file(role: int, hours: int, pages: bool, cameras: bool);
     callback add-address(address: string);
     callback search-network;
     callback tidy-plan;
@@ -953,7 +953,7 @@ export component MainWindow inherits Window {
         searching: root.searching;
         saved-to: root.saved-to;
         problem: root.problem;
-        create-file(role, hours, pages) => { root.create-file(role, hours, pages); }
+        create-file(role, hours, pages, cameras) => { root.create-file(role, hours, pages, cameras); }
         add-address(address) => { root.add-address(address); }
         search => { root.search-network(); }
         closed => { root.close-sheet(); }
