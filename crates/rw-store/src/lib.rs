@@ -11,6 +11,7 @@ mod recordings;
 mod sending;
 mod settings;
 mod usage;
+mod waiting;
 
 pub use actions::{ActionLog, ActionRecord, ActionWriter, LoggedAction, Outcome};
 pub use equipment::{EquipmentBook, KnownEquipment};
@@ -23,6 +24,7 @@ pub use recordings::{RecordedAs, RecordingEntry, RecordingIndex};
 pub use sending::{Outbox, SentBook, SentMark};
 pub use settings::{Loaded, Origin, SettingsFile};
 pub use usage::{CollectedNote, UsageHistory, UsageLog};
+pub use waiting::Waiting;
 
 use std::path::PathBuf;
 
