@@ -128,6 +128,8 @@ try {
     }
 
     '--- The practice class'
+    # Tests that were stopped may have left some already.
+    $old = @(Get-ChildItem $env:TEMP -Directory -Filter 'Roomwright *' | ForEach-Object Name)
     $practice = Start-Process $console '--practice' -PassThru
     $running += $practice
     Test-That 'its window opens' ((Wait-Window $practice) -like 'Practice class*')
@@ -139,8 +141,8 @@ try {
     Test-That 'the refused update left nothing' (-not (Get-ChildItem $folder -Filter '*.new'))
     taskkill /pid $practice.Id | Out-Null
     Test-That 'it ends when all windows are asked to close' (Test-Ended $practice)
-    $left = Get-ChildItem $env:TEMP -Directory -Filter 'Roomwright *'
-    Test-That 'it leaves no folders behind' (-not $left) (($left | Select-Object -ExpandProperty Name) -join ', ')
+    $left = Get-ChildItem $env:TEMP -Directory -Filter 'Roomwright *' | ForEach-Object Name | Where-Object { $_ -notin $old }
+    Test-That 'it leaves no folders behind' (-not $left) ($left -join ', ')
 
     '--- Update with the window'
     $window = Start-Process $Setup -PassThru
