@@ -513,6 +513,7 @@ impl Desk {
             Command::Help(HelpCommand::Hold(hold)) => self.hold(session, hold),
             Command::Talk(talk) => self.talk(session, talk),
             Command::Share(share) => self.share(session, share),
+            Command::Voice(voice) => self.voice(session, voice),
             Command::Run(run) if !run.is_valid() => Err(Refusal::Unsupported),
             Command::Run(RunCommand::LimitVolume(loudest)) => {
                 self.attached(session).map(|console| {
@@ -794,6 +795,90 @@ impl Desk {
             && let Some(event) = event(share)
         {
             console.port.send_event(StudentEvent::Share(event));
+        }
+    }
+
+    fn voice(&mut self, session: SessionId, command: VoiceCommand) -> Result<Reply, Refusal> {
+        let failed = |error: std::io::Error| Refusal::Failed(error.to_string());
+        match command {
+            VoiceCommand::Speak(call) => {
+                self.clear_line(session)?;
+                let platform = Arc::clone(&self.platform);
+                let console = self.attached(session)?;
+                console.line = Some(Line::speech(call, &platform, &console.port).map_err(failed)?);
+            }
+            VoiceCommand::Call(call) => {
+                self.clear_line(session)?;
+                if self.locked {
+                    let reason = "the keyboard and mouse are locked there, so nobody could accept";
+                    return Err(Refusal::Failed(reason.into()));
+                }
+                // Or whoever has the mouse could accept in the student's place.
+                if self.control.is_some() {
+                    let reason = "a teacher is using the mouse and keyboard there, so the \
+                                  student couldn't accept by themselves";
+                    return Err(Refusal::Failed(reason.into()));
+                }
+                self.attached(session)?.line = Some(Line::ringing(call));
+            }
+            VoiceCommand::Record { call, on } => {
+                let line = self.attached(session)?.line.as_mut();
+                let line = line.filter(|it| it.call == call && it.stage == VoiceStage::Talking);
+                let line = line.ok_or_else(|| Refusal::Failed("nobody is talking there".into()))?;
+                line.is_recorded = on;
+            }
+            VoiceCommand::End(call) => {
+                let console = self.attached(session)?;
+                if let Some(line) = console.line.take_if(|line| line.call == call)
+                    && line.stage == VoiceStage::Ringing
+                {
+                    let from = console.viewer.name.clone();
+                    self.platform.tell(&News { from, deed: Deed::WantedToTalk });
+                }
+            }
+        }
+        Ok(Reply::Done)
+    }
+
+    /// Makes sure that nobody else speaks here. Two voices at once would help no one.
+    fn clear_line(&mut self, session: SessionId) -> Result<(), Refusal> {
+        let key = self.attached(session)?.viewer.key;
+        for other in self.attached.values_mut().filter(|console| console.line.is_some()) {
+            if other.viewer.key != key {
+                let name = &other.viewer.name;
+                return Err(Refusal::Failed(format!("{name} is speaking on this PC")));
+            }
+            // An older connection of the same console may not have ended yet.
+            other.line = None;
+        }
+        Ok(())
+    }
+
+    fn take_call(&mut self) {
+        let platform = Arc::clone(&self.platform);
+        for console in self.attached.values_mut() {
+            let line = console.line.as_mut().filter(|line| line.stage == VoiceStage::Ringing);
+            let Some(line) = line else { continue };
+            let call = line.call;
+            let event = match line.accept(&platform, &console.port) {
+                Ok(()) => VoiceEvent::Accepted(call),
+                Err(error) => {
+                    tracing::error!(%error, "a call could not be taken");
+                    console.line = None;
+                    VoiceEvent::Ended { call, why: HungUp::Broken(error.to_string()) }
+                }
+            };
+            console.port.send_event(StudentEvent::Voice(event));
+        }
+    }
+
+    fn end_call(&mut self, why: &HungUp) {
+        for console in self.attached.values_mut() {
+            // The teacher's speech to the class isn't a call, so it can't be hung up.
+            if let Some(line) = console.line.take_if(|line| line.stage != VoiceStage::Speech) {
+                let event = VoiceEvent::Ended { call: line.call, why: why.clone() };
+                console.port.send_event(StudentEvent::Voice(event));
+            }
         }
     }
 
