@@ -12,7 +12,9 @@ use std::{
 };
 
 use jiff::Timestamp;
-use rw_console::{RecordWhom, Recorded, RecordingNow, RecordingSettings, save_as_mp4};
+use rw_console::{
+    RecordWhom, Recorded, RecordedAs, RecordingNow, RecordingSettings, save_as_mp4, save_as_wav,
+};
 use rw_proto::PublicKey;
 use rw_record::{FilmError, RecordingKey};
 use rw_store::{file_name, reserve_name};
@@ -73,6 +75,12 @@ impl Drop for RecordWork {
 enum Original {
     Listed(u64),
     File(PathBuf),
+    Conversation(PathBuf),
+}
+
+/// What a copy of it is, and how such a file ends.
+fn kind_of_copy(has_voices: bool) -> (NewFile, &'static str) {
+    if has_voices { (NewFile::Voices, "wav") } else { (NewFile::Film, "mp4") }
 }
 
 impl App {
@@ -294,7 +302,7 @@ impl App {
     fn show_recording_folder(&self) {
         let chosen = self.chosen_recordings();
         let folder = match chosen.first().map(|recorded| &recorded.entry) {
-            Some(entry) if entry.is_folder => entry.path.clone(),
+            Some(entry) if entry.what == RecordedAs::Pictures => entry.path.clone(),
             Some(entry) => entry.path.parent().map(Path::to_owned).unwrap_or_default(),
             None => self.console.recording_folder(),
         };
@@ -409,19 +417,21 @@ impl App {
         let name = move |recorded: &Recorded| {
             let day = began(recorded).to_zoned_datetime(zone.clone());
             let day = day.strftime("%Y-%m-%d %H.%M");
-            format!("{} {day}.mp4", file_name(&recorded.entry.name))
+            let (_, ending) = kind_of_copy(recorded.entry.what == RecordedAs::Voices);
+            format!("{} {day}.{ending}", file_name(&recorded.entry.name))
         };
         let mailbox = self.mailbox.clone();
         match chosen.as_slice() {
             [] => {}
             [only] => {
                 let (id, name) = (only.id, name(only));
+                let (kind, _) = kind_of_copy(only.entry.what == RecordedAs::Voices);
                 let done = move |path: Option<PathBuf>| {
                     if let Some(path) = path {
                         mailbox.post(move |app| app.copy(vec![(Original::Listed(id), path)]));
                     }
                 };
-                (self.around.ask_where)(NewFile::Film, name, Box::new(done));
+                (self.around.ask_where)(kind, name, Box::new(done));
             }
             many => {
                 let many: Vec<_> = many.iter().map(|one| (one.id, name(one))).collect();
@@ -451,11 +461,12 @@ impl App {
     }
 
     /// The same for the one that is being watched.
-    pub(crate) fn copy_file(&self, path: &Path, name: &str) {
+    pub(crate) fn copy_file(&self, path: &Path, name: &str, has_voices: bool) {
         let all = self.console.recordings().unwrap_or_default();
         let listed = all.into_iter().find(|recorded| recorded.entry.path == path);
         let original = match listed {
             Some(recorded) => Original::Listed(recorded.id),
+            None if has_voices => Original::Conversation(path.to_owned()),
             None => Original::File(path.to_owned()),
         };
         let mailbox = self.mailbox.clone();
@@ -464,8 +475,9 @@ impl App {
                 mailbox.post(move |app| app.copy(vec![(original, path)]));
             }
         };
-        let name = format!("{}.mp4", file_name(name));
-        (self.around.ask_where)(NewFile::Film, name, Box::new(done));
+        let (kind, ending) = kind_of_copy(has_voices);
+        let name = format!("{}.{ending}", file_name(name));
+        (self.around.ask_where)(kind, name, Box::new(done));
     }
 
     /// Writes copies one after the other, and says how far it is.
@@ -485,6 +497,9 @@ impl App {
                     Original::Listed(id) => console.copy_recording(*id, &to, progress),
                     Original::File(path) => {
                         save_as_mp4(path, &console.recording_keys(), &to, progress)
+                    }
+                    Original::Conversation(path) => {
+                        save_as_wav(path, &console.recording_keys(), &to, progress)
                     }
                 };
                 if !matches!(copied, Ok(true)) && count > 1 {
@@ -510,7 +525,7 @@ impl App {
                 None if count == 1 => format!("Saved {}", last.display()),
                 None => {
                     let folder = last.parent().unwrap_or(&last);
-                    format!("Saved {count} films in {}", folder.display())
+                    format!("Saved {count} recordings in {}", folder.display())
                 }
             };
             app.toast(&text);
