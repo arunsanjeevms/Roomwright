@@ -1,4 +1,4 @@
-//! Saves recordings as ordinary MP4 files, which every player opens.
+//! Saves recordings as ordinary files, which every player opens.
 
 use std::{
     fs::{self, File},
@@ -11,7 +11,7 @@ use bytes::Bytes;
 use rw_media::{Frame, H264Encoder, MediaError, Scaler, jpeg};
 use rw_proto::MediaPayload;
 use rw_record::{
-    Film, FilmError, FilmWriter, Header, Kind, Parameters, PictureFolder, RecordingKey,
+    Film, FilmError, FilmWriter, Header, Kind, Parameters, PictureFolder, RecordingKey, Sound,
 };
 use rw_store::move_over;
 
@@ -33,13 +33,32 @@ pub fn save_as_mp4(
     to: &Path,
     mut progress: impl FnMut(f32) -> bool,
 ) -> Result<bool, FilmError> {
+    replace(to, |out| {
+        if from.is_dir() {
+            return film_of_pictures(from, out, &mut progress);
+        }
+        Film::open_path(from, keys)?.copy_to(Kind::Mp4, out, &mut progress)
+    })
+}
+
+/// The same for a conversation, as a WAV file.
+pub fn save_as_wav(
+    from: &Path,
+    keys: &[RecordingKey],
+    to: &Path,
+    progress: impl FnMut(f32) -> bool,
+) -> Result<bool, FilmError> {
+    replace(to, |out| Sound::open_path(from, keys)?.copy_to(out, progress))
+}
+
+/// Puts a new file in the place of an older one once `write` has completed it.
+fn replace(
+    to: &Path,
+    write: impl FnOnce(File) -> Result<Option<File>, FilmError>,
+) -> Result<bool, FilmError> {
     let part = Part::new(to);
     let out = File::options().read(true).write(true).create(true).truncate(true).open(&part.0)?;
-    let written = if from.is_dir() {
-        film_of_pictures(from, out, &mut progress)?
-    } else {
-        Film::open_path(from, keys)?.copy_to(Kind::Mp4, out, &mut progress)?
-    };
+    let written = write(out)?;
     let Some(file) = written else { return Ok(false) };
     file.sync_all()?;
     drop(file);
