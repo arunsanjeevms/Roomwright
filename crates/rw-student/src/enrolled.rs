@@ -18,6 +18,9 @@ pub struct EnrolledConsole {
     /// Whether it may have this PC note the address and title of each web page.
     #[serde(default)]
     pub may_note_pages: bool,
+    /// Whether it may ask the student to switch the camera on.
+    #[serde(default)]
+    pub may_ask_for_camera: bool,
     /// Kept only until the console has recorded this PC, then deleted.
     #[serde(default)]
     pub token: Option<Token>,
@@ -32,6 +35,7 @@ impl From<EnrolmentFile> for EnrolledConsole {
             role: file.role,
             addresses: file.console_addresses,
             may_note_pages: file.may_note_pages,
+            may_ask_for_camera: file.may_ask_for_camera,
             token: Some(file.token),
         }
     }
@@ -94,6 +98,7 @@ mod tests {
             role,
             addresses: vec![],
             may_note_pages: false,
+            may_ask_for_camera: false,
             token: Some(Token::generate().unwrap()),
         }
     }
