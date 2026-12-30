@@ -67,6 +67,8 @@ pub enum Wanted {
     RecordingFolder,
     /// One folder for copies of recordings.
     Copies,
+    /// The private key for an SFTP server.
+    KeyFile,
 }
 
 /// Something that is about to be handed out.
