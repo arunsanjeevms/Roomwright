@@ -32,6 +32,7 @@ pub mod sound;
 pub mod system;
 pub mod terminal;
 pub mod usage;
+pub mod web;
 
 /// A Windows call that failed, and what we were trying to do at the time.
 #[derive(Debug, thiserror::Error)]
