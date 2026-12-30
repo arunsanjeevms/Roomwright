@@ -1,0 +1,361 @@
+:root {
+  color-scheme: light dark;
+  --board: #f1f4f6;
+  --panel: #ffffff;
+  --sunken: #e4e9ed;
+  --frame: #c6cfd6;
+  --edge: #84929d;
+  --ink: #1a2329;
+  --soft: #51606b;
+  --blue: #1a5bb8;
+  --blue-wash: #e2ecf9;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --board: #151b20;
+    --panel: #1e262c;
+    --sunken: #10151a;
+    --frame: #394650;
+    --edge: #7a8b97;
+    --ink: #e8edf0;
+    --soft: #a6b4be;
+    --blue: #8bb8f7;
+    --blue-wash: #1f3350;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-padding-top: 1.5rem;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--board);
+  color: var(--ink);
+  font:
+    1.0625rem/1.6 Atkinson,
+    system-ui,
+    sans-serif;
+}
+
+a {
+  color: var(--blue);
+  text-underline-offset: 0.15em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.skip {
+  position: absolute;
+  left: -100vw;
+  z-index: 2;
+  padding: 0.75rem 1rem;
+  background: var(--panel);
+}
+
+.skip:focus {
+  left: 1rem;
+  top: 1rem;
+}
+
+/* The contents stay beside the text. */
+nav {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: 19rem;
+  padding: 1.5rem 1rem 3rem 1.5rem;
+  overflow-y: auto;
+  border-right: 1px solid var(--frame);
+  background: var(--panel);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+nav .home {
+  display: block;
+  margin-bottom: 1rem;
+  color: var(--ink);
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+nav ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+nav a {
+  display: block;
+  padding: 0.35rem 0.6rem;
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+
+nav a:hover {
+  background: var(--sunken);
+}
+
+nav > ol > li > a {
+  font-weight: 700;
+}
+
+nav ol ol {
+  margin: 0 0 0.75rem 0.6rem;
+  border-left: 1px solid var(--frame);
+  color: var(--soft);
+}
+
+nav a[aria-current] {
+  background: var(--blue-wash);
+  color: var(--blue);
+}
+
+main {
+  max-width: 62rem;
+  margin-left: 19rem;
+  padding: 2.5rem clamp(1.25rem, 4vw, 4rem) 5rem;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(2rem, 5vw, 2.75rem);
+}
+
+h2 {
+  margin: 0 0 1rem;
+  font-size: clamp(1.625rem, 4vw, 2.125rem);
+}
+
+h3 {
+  margin: 2.75rem 0 0.75rem;
+  font-size: 1.375rem;
+}
+
+h4 {
+  margin: 1.75rem 0 0.5rem;
+  font-size: 1.0625rem;
+}
+
+.chapter {
+  margin-top: 4rem;
+  padding-top: 2.5rem;
+  border-top: 3px solid var(--ink);
+}
+
+p,
+li {
+  max-width: 68ch;
+}
+
+p,
+ul,
+ol {
+  margin: 0 0 1rem;
+}
+
+main li {
+  margin-bottom: 0.35rem;
+}
+
+/* The words that the program shows. */
+main b {
+  font-weight: 700;
+}
+
+.pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1.25rem;
+  margin: 1.5rem 0;
+}
+
+figure {
+  max-width: 50rem;
+  margin: 0;
+}
+
+figure a {
+  display: block;
+}
+
+figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--frame);
+  border-radius: 6px;
+  background: var(--sunken);
+}
+
+figcaption {
+  margin-top: 0.5rem;
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+
+kbd,
+code {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 0.9em;
+}
+
+kbd {
+  display: inline-block;
+  padding: 0 0.4em;
+  border: 1px solid var(--edge);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--panel);
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+code {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: var(--sunken);
+  overflow-wrap: anywhere;
+}
+
+pre {
+  margin: 0 0 1rem;
+  padding: 0.9rem 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--frame);
+  border-radius: 6px;
+  background: var(--sunken);
+}
+
+pre code {
+  padding: 0;
+  background: none;
+  overflow-wrap: normal;
+}
+
+blockquote {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  background: var(--blue-wash);
+}
+
+blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.table {
+  margin: 0 0 1.25rem;
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.5rem 0.9rem 0.5rem 0;
+  border-bottom: 1px solid var(--frame);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  color: var(--soft);
+  font-weight: 700;
+}
+
+footer {
+  margin-top: 4rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--frame);
+  color: var(--soft);
+}
+
+.up {
+  display: none;
+}
+
+@media (max-width: 60rem) {
+  nav {
+    position: static;
+    width: auto;
+    padding: 1.25rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--frame);
+  }
+
+  /* On a small screen, the chapters are enough. */
+  nav ol ol {
+    display: none;
+  }
+
+  nav a {
+    padding: 0.6rem;
+  }
+
+  main {
+    margin-left: 0;
+    padding-top: 1.75rem;
+  }
+
+  .up {
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    display: block;
+    padding: 0.7rem 1rem;
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+    background: var(--panel);
+    text-decoration: none;
+  }
+}
+
+@media print {
+  nav,
+  .skip,
+  .up {
+    display: none;
+  }
+
+  main {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  figure,
+  li {
+    break-inside: avoid;
+  }
+
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+}
