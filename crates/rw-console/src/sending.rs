@@ -195,6 +195,15 @@ impl SendingDesk {
         }
     }
 
+    /// Nobody waits any more for those that were chosen. What was sent stays known.
+    fn forget_wishes(&self) {
+        let marks = self.book.marks();
+        let wished = marks.iter().filter(|(_, mark)| **mark == SentMark::Wanted);
+        let wished: Vec<u64> = wished.map(|(id, _)| *id).collect();
+        drop(marks);
+        wished.into_iter().for_each(|id| self.forget(id));
+    }
+
     fn mark(&self, id: u64, mark: SentMark) {
         if let Err(error) = self.book.mark(id, mark) {
             tracing::error!(%error, "it can't be noted that a recording was sent");
@@ -444,6 +453,9 @@ impl ConsoleHandle {
         secret: Option<Secret>,
     ) -> Result<KeptSecret, StoreError> {
         self.shared.change(|all| all.sending = settings.clone())?;
+        if !settings.is_on() {
+            self.shared.sending.forget_wishes();
+        }
         let kept = {
             let mut desk = lock(&self.shared.sending.desk);
             let purpose = settings.storage.purpose();
