@@ -240,7 +240,7 @@ export component RecordingsSheet inherits Sheet {
             clicked => { root.asks = true; }
         }
         PushButton {
-            text: @tr("Save as MP4…");
+            text: root.chosen > 1 ? @tr("Save copies…") : @tr("Save a copy…");
             enabled: root.chosen > 0 && !root.chosen-running;
             clicked => { root.save-copy(); }
         }
