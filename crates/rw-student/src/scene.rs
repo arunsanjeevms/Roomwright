@@ -64,6 +64,26 @@ pub struct SharedScreen {
     pub options: ShareOptions,
 }
 
+/// How far a voice has got here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VoiceStage {
+    /// The teacher speaks. Nobody hears the student.
+    Speech,
+    /// The teacher would like to talk, and the student hasn't said yet.
+    Ringing,
+    /// Both hear each other.
+    Talking,
+}
+
+/// A teacher's voice on this PC.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VoiceHere {
+    pub from: String,
+    pub stage: VoiceStage,
+    /// The teacher records the conversation.
+    pub is_recorded: bool,
+}
+
 /// A countdown to the moment when the PC is switched off or the student signed out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Leaving {
@@ -156,6 +176,7 @@ pub struct Scene {
     pub letters: Vec<Received>,
     pub hand_up: bool,
     pub sound: Option<SoundLimit>,
+    pub voice: Option<VoiceHere>,
     /// The rules that apply right now.
     pub rules: Option<RulesShown>,
     pub time: Option<TimeLeft>,
@@ -206,6 +227,8 @@ pub enum Deed {
         folder: String,
     },
     OpenedCommandLine,
+    /// Wanted to talk, but the student didn't answer in time.
+    WantedToTalk,
     /// Asked the PC what it is and has.
     LookedUpPc {
         /// Also who uses it, and which networks it knows.
@@ -271,6 +294,10 @@ pub enum StudentAction {
         answer: Answer,
     },
     CloseShared,
+    /// Accepts to talk with the teacher. Only then is the microphone here used.
+    TakeCall,
+    /// Doesn't want to talk, or hangs up.
+    EndCall,
     /// Only counts while the teacher lets this student use the shared screen.
     UseShared(InputEvent),
     /// A teacher is here and gives more time.
