@@ -4,13 +4,16 @@
 use std::{
     sync::{
         Arc, Mutex, MutexGuard, OnceLock, PoisonError,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
     },
     time::Duration,
 };
 
 use jiff::{SignedDuration, Timestamp};
-use rw_media::{CaptureError, Frame, ScreenSource, TestPattern};
+use rw_media::{
+    CaptureError, Frame, ScreenSource, TestPattern,
+    voice::{Listener, Microphone, Moment, SoundError, Speaker, Tone, pitch},
+};
 use rw_policy::apps::TrustedDirs;
 use rw_proto::{
     HardwareAddress, InputEvent, KeyStep, MediaPacket, MediaPayload, MonitorChoice, Part,
@@ -21,7 +24,8 @@ use rw_proto::{
 use crate::{
     AskAgain, CommandLine, Disk, InFront, InUse, Inventory, Machine, MachineRules, News, OpenPage,
     OpenProgram, Platform, Player, ProcessCost, Scene, ShellSetting, Showing, SimulatedDisk,
-    SimulatedShell, Watching, caretaker, made_up_parts, made_up_report, simulated_report::card,
+    SimulatedShell, Sounds, Watching, caretaker, made_up_parts, made_up_report,
+    simulated_report::card,
 };
 
 /// How many of the last scenes it remembers.
@@ -78,6 +82,12 @@ pub struct SimulatedPc {
     went: Mutex<Vec<(PowerAction, bool)>>,
     disk: Arc<SimulatedDisk>,
     shells: Mutex<Vec<Arc<SimulatedShell>>>,
+    /// How high the voice is that comes out of its loudspeakers right now, in hertz.
+    heard: Arc<Mutex<Option<u32>>>,
+    /// How high the student's own voice is. `None` if there is no microphone.
+    voice: Mutex<Option<u32>>,
+    is_listened_to: Arc<AtomicBool>,
+    volume: Arc<AtomicU8>,
     /// Why this PC can't do what it is asked.
     trouble: Mutex<Option<String>>,
 }
@@ -132,6 +142,10 @@ impl SimulatedPc {
             went: Mutex::default(),
             disk: Arc::new(SimulatedDisk::new()),
             shells: Mutex::default(),
+            heard: Arc::default(),
+            voice: Mutex::new(Some(300)),
+            is_listened_to: Arc::default(),
+            volume: Arc::new(AtomicU8::new(40)),
             trouble: Mutex::default(),
         }
     }
@@ -254,6 +268,26 @@ impl SimulatedPc {
     /// How many command lines are open.
     pub fn open_shells(&self) -> usize {
         lock(&self.shells).iter().filter(|shell| !shell.has_ended()).count()
+    }
+
+    /// How high the voice is that can be heard here right now, in hertz.
+    pub fn heard(&self) -> Option<u32> {
+        *lock(&self.heard)
+    }
+
+    /// Gives the student a voice of this height, or takes the microphone away.
+    pub fn set_voice(&self, hertz: Option<u32>) {
+        *lock(&self.voice) = hertz;
+    }
+
+    /// Whether the microphone is in use.
+    pub fn is_listened_to(&self) -> bool {
+        self.is_listened_to.load(Ordering::Relaxed)
+    }
+
+    /// How loud the student has the sound, in percent.
+    pub fn set_volume(&self, percent: u8) {
+        self.volume.store(percent, Ordering::Relaxed);
     }
 
     /// From now on nothing works here, for this reason. `None` ends that.
@@ -410,6 +444,51 @@ impl Platform for SimulatedPc {
         let shell = Arc::new(SimulatedShell::open(setting, shell));
         lock(&self.shells).push(Arc::clone(&shell));
         Ok(shell)
+    }
+}
+
+/// Notes for how long a microphone is in use.
+struct Used(Tone, Arc<AtomicBool>);
+
+impl Microphone for Used {
+    fn listen(&mut self) -> Result<Moment, SoundError> {
+        self.0.listen()
+    }
+}
+
+impl Drop for Used {
+    fn drop(&mut self) {
+        self.1.store(false, Ordering::Relaxed);
+    }
+}
+
+/// The same for loudspeakers.
+struct Heard(Arc<Mutex<Option<u32>>>);
+
+impl Heard {
+    fn note(&self, moment: &Moment) {
+        *lock(&self.0) = pitch(moment);
+    }
+}
+
+impl Drop for Heard {
+    fn drop(&mut self) {
+        *lock(&self.0) = None;
+    }
+}
+
+impl Sounds for SimulatedPc {
+    fn open_speaker(&self) -> Result<Box<dyn Speaker>, SoundError> {
+        let heard = Heard(Arc::clone(&self.heard));
+        let volume = Arc::clone(&self.volume);
+        let volume = move || volume.load(Ordering::Relaxed);
+        Ok(Box::new(Listener::new(volume, move |moment| heard.note(moment))))
+    }
+
+    fn open_microphone(&self) -> Result<Box<dyn Microphone>, SoundError> {
+        let voice = lock(&self.voice).ok_or(SoundError::NoMicrophone)?;
+        self.is_listened_to.store(true, Ordering::Relaxed);
+        Ok(Box::new(Used(Tone::new(voice), Arc::clone(&self.is_listened_to))))
     }
 }
 
