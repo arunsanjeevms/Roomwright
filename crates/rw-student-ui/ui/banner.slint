@@ -5,7 +5,7 @@ import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
 import { Words, Glyph } from "@rw/controls.slint";
 
-export enum BannerKind { looking, speaking, talking, recording, sharing, command-line, control, locked }
+export enum BannerKind { looking, speaking, talking, camera, recording, sharing, command-line, control, locked }
 
 export component BannerWindow inherits Window {
     in property <string> text;
@@ -40,6 +40,7 @@ export component BannerWindow inherits Window {
                     source: root.kind == BannerKind.looking ? Icons.look
                         : root.kind == BannerKind.speaking ? Icons.megaphone
                         : root.kind == BannerKind.talking ? Icons.microphone
+                        : root.kind == BannerKind.camera ? Icons.camera
                         : root.kind == BannerKind.recording ? Icons.record
                         : root.kind == BannerKind.sharing ? Icons.share
                         : root.kind == BannerKind.command-line ? Icons.terminal
