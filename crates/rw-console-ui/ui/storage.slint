@@ -1,0 +1,366 @@
+// Where recordings go besides this PC: the school's own storage on the internet.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import {
+    Words, Fine, Glyph, Rule, PushButton, Tone, TextField, CheckRow, Segmented, Select, Field, Notice, Sheet
+} from "@rw/controls.slint";
+
+// The storage, as the dialog has it. Its secret isn't here.
+export struct StorageForm {
+    // 0: none, 1: S3, 2: Google, 3: Azure, 4: WebDAV, 5: SFTP, 6: FTP with encryption
+    kind: int,
+    // 0: every new recording, 1: only those that are chosen
+    which: int,
+    address: string,
+    region: string,
+    bucket: string,
+    user: string,
+    folder: string,
+    // 0: a password, 1: a file with a key
+    way-in: int,
+    key-file: string,
+    // By which an SFTP server is known. Empty until it has been asked.
+    server-key: string,
+    confirmed: bool,
+    limited: bool,
+    speed: string,
+}
+
+// One line of a form: what it is, and where to write it.
+component Entry inherits Field {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> secret;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    min-width: 0px;
+
+    TextField {
+        label: root.title;
+        placeholder: root.placeholder;
+        secret: root.secret;
+        text <=> root.text;
+    }
+}
+
+component Pair inherits HorizontalLayout {
+    spacing: 14px;
+}
+
+// What proves that recordings may be saved there.
+component SecretEntry inherits Entry {
+    in property <bool> has-one;
+    in property <string> usual;
+    secret: true;
+    placeholder: root.has-one ? @tr("There is one. Type a new one to change it") : root.usual;
+}
+
+// SFTP servers are known by a key. The first time, only a person can tell if it's the right one.
+component ServerCheck inherits Rectangle {
+    in-out property <StorageForm> form;
+    in property <bool> asking;
+    callback ask;
+    border-radius: Theme.corner;
+    background: root.form.confirmed ? Theme.sunken : Theme.orange-wash;
+    vertical-stretch: 0;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            cross-axis-alignment: center;
+            Glyph { source: Icons.protected; colorize: root.form.confirmed ? Theme.soft : Theme.orange; }
+            Words {
+                horizontal-stretch: 1;
+                text: root.form.server-key == "" ? @tr("Ask the server to show its key. It proves later on that nobody has taken its place.")
+                    : root.form.server-key;
+                font-weight: root.form.server-key == "" ? 400 : 600;
+                wrap: root.form.server-key == "" ? TextWrap.word-wrap : TextWrap.char-wrap;
+                accessible-role: AccessibleRole.text;
+            }
+            PushButton {
+                text: root.asking ? @tr("Asking…") : root.form.server-key == "" ? @tr("Ask the server") : @tr("Ask again");
+                enabled: !root.asking && root.form.address != "";
+                clicked => { root.ask(); }
+            }
+        }
+
+        if root.form.server-key != "": CheckRow {
+            // Its note comes too late to be counted by itself.
+            min-height: 46px;
+            text: @tr("This is the right server");
+            note: @tr("Compare the letters with what whoever looks after the server tells you.");
+            checked <=> root.form.confirmed;
+        }
+    }
+}
+
+component PlaceFields inherits VerticalLayout {
+    in-out property <StorageForm> form;
+    in-out property <string> secret;
+    in property <bool> has-secret;
+    in property <bool> asking;
+    callback ask-server;
+    callback choose-key;
+    property <int> kind: root.form.kind;
+    spacing: 14px;
+    alignment: start;
+
+    Fine {
+        text: root.kind == 1 ? @tr("Amazon S3 and everything that speaks the same language, such as MinIO, Backblaze or Cloudflare R2.")
+            : root.kind == 2 ? @tr("Needs an “HMAC key” of a service account that may add files to the bucket.")
+            : root.kind == 3 ? @tr("Needs a “shared access signature” for one container, with the right to create and write.")
+            : root.kind == 4 ? @tr("Nextcloud, ownCloud, SharePoint servers and many network drives. An app password is better than your own.")
+            : root.kind == 5 ? @tr("Files over SSH, to a server in the school or outside.")
+            : @tr("Only with encryption, and only to a server whose certificate this PC trusts.");
+        wrap: word-wrap;
+    }
+
+    if root.kind == 1: Pair {
+        Entry {
+            horizontal-stretch: 2;
+            title: @tr("Address");
+            placeholder: "s3.eu-west-2.amazonaws.com";
+            text <=> root.form.address;
+        }
+        Entry {
+            title: @tr("Region");
+            placeholder: @tr("From the address");
+            text <=> root.form.region;
+        }
+    }
+
+    if root.kind == 3: Entry {
+        title: @tr("Address of the container");
+        placeholder: "https://hillschool.blob.core.windows.net/recordings";
+        text <=> root.form.address;
+    }
+
+    if root.kind == 4: Entry {
+        title: @tr("Address");
+        placeholder: "https://cloud.school.example/remote.php/dav/files/room12";
+        text <=> root.form.address;
+    }
+
+    if root.kind == 5 || root.kind == 6: Pair {
+        Entry {
+            title: @tr("Server");
+            placeholder: root.kind == 5 ? "files.school.example" : "ftp.school.example";
+            text <=> root.form.address;
+        }
+        Entry { title: @tr("User name"); text <=> root.form.user; }
+    }
+
+    if root.kind == 5: ServerCheck {
+        form <=> root.form;
+        asking: root.asking;
+        ask => { root.ask-server(); }
+    }
+
+    if root.kind == 1 || root.kind == 2: Pair {
+        Entry { title: @tr("Bucket"); placeholder: "hill-school-recordings"; text <=> root.form.bucket; }
+        Entry { title: @tr("Folder in the bucket"); placeholder: @tr("None"); text <=> root.form.folder; }
+    }
+
+    if root.kind == 1 || root.kind == 2: Pair {
+        Entry { title: root.kind == 1 ? @tr("Access key ID") : @tr("Access ID"); text <=> root.form.user; }
+        SecretEntry { title: root.kind == 1 ? @tr("Secret access key") : @tr("Secret"); has-one: root.has-secret; text <=> root.secret; }
+    }
+
+    if root.kind == 3: Pair {
+        SecretEntry { title: @tr("Shared access signature"); usual: "sv=…&sig=…"; has-one: root.has-secret; text <=> root.secret; }
+        Entry { title: @tr("Folder in the container"); placeholder: @tr("None"); text <=> root.form.folder; }
+    }
+
+    if root.kind == 4: Pair {
+        Entry { title: @tr("User name"); text <=> root.form.user; }
+        SecretEntry { title: @tr("App password"); has-one: root.has-secret; text <=> root.secret; }
+    }
+
+    if root.kind == 5: HorizontalLayout {
+        alignment: start;
+        Segmented {
+            label: @tr("Sign in with");
+            options: [@tr("Password"), @tr("Key file")];
+            current <=> root.form.way-in;
+        }
+    }
+
+    if root.kind == 5 && root.form.way-in == 1: Field {
+        title: @tr("Key file");
+        note: @tr("The private key, as OpenSSH saves it. It stays where it is.");
+        HorizontalLayout {
+            spacing: 8px;
+            TextField { horizontal-stretch: 1; label: @tr("Key file"); text <=> root.form.key-file; }
+            PushButton { text: @tr("Choose…"); clicked => { root.choose-key(); } }
+        }
+    }
+
+    if root.kind == 5 || root.kind == 6: Pair {
+        SecretEntry {
+            title: root.kind == 5 && root.form.way-in == 1 ? @tr("Password of the key file") : @tr("Password");
+            usual: root.kind == 5 && root.form.way-in == 1 ? @tr("Only if it has one") : "";
+            has-one: root.has-secret;
+            text <=> root.secret;
+        }
+        Entry { title: @tr("Folder on the server"); placeholder: @tr("The user's own"); text <=> root.form.folder; }
+    }
+
+    if root.kind == 4: Entry { title: @tr("Folder at this address"); placeholder: @tr("None"); text <=> root.form.folder; }
+
+    Rule { }
+
+    Field {
+        title: @tr("What is sent");
+        note: root.form.which == 0 ? @tr("Everything that is recorded from now on, once it is finished. Older ones only if you choose them.")
+            : @tr("Choose them in the list of recordings, and then “Send to storage”.");
+        HorizontalLayout {
+            alignment: start;
+            Segmented {
+                label: @tr("What is sent");
+                options: [@tr("Every new recording"), @tr("Only what I choose")];
+                current <=> root.form.which;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        cross-axis-alignment: center;
+        CheckRow {
+            width: 250px;
+            text: @tr("Leave room for others: at most");
+            checked <=> root.form.limited;
+        }
+        TextField {
+            width: 90px;
+            label: @tr("Kilobytes in a second");
+            enabled: root.form.limited;
+            text <=> root.form.speed;
+        }
+        Words { horizontal-stretch: 1; text: @tr("kilobytes a second"); color: root.form.limited ? Theme.ink : Theme.soft; }
+    }
+}
+
+export component StorageSheet inherits Sheet {
+    in-out property <StorageForm> form;
+    in property <bool> has-secret;
+    in property <bool> practice;
+    // A small file is on its way to see whether it works.
+    in property <bool> trying;
+    in property <bool> asking;
+    in property <string> note;
+    in property <string> problem;
+    callback form-changed;
+    callback ask-server;
+    callback choose-key;
+    callback try-out(secret: string);
+    callback save(secret: string);
+    title: @tr("Storage for recordings");
+    sheet-width: 660px;
+
+    property <string> secret;
+    changed form => { root.form-changed(); }
+
+    Field {
+        title: @tr("Send recordings to");
+        HorizontalLayout {
+            alignment: start;
+            kinds := Select {
+                width: 320px;
+                label: @tr("Send recordings to");
+                options: [
+                    @tr("Nowhere, they stay here"),
+                    @tr("Amazon S3 or compatible"),
+                    @tr("Google Cloud Storage"),
+                    @tr("Azure Blob Storage"),
+                    @tr("WebDAV, such as Nextcloud"),
+                    @tr("SFTP server"),
+                    @tr("FTP server with encryption"),
+                ];
+                current <=> root.form.kind;
+            }
+        }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        preferred-height: 452px;
+        min-height: 140px;
+        border-radius: Theme.corner;
+        border-width: 1px;
+        border-color: Theme.frame;
+        clip: true;
+
+        if root.form.kind == 0: VerticalLayout {
+            padding: 24px;
+            spacing: 10px;
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                Glyph { source: Icons.storage; size: 30px; colorize: Theme.edge; }
+            }
+            Fine {
+                horizontal-alignment: center;
+                font-size: Theme.body;
+                text: @tr("Recordings stay on this PC, or in the network folder that you have chosen. Nothing leaves the school.");
+                wrap: word-wrap;
+            }
+        }
+
+        if root.form.kind != 0: ScrollView {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+
+            VerticalLayout {
+                padding: 14px;
+                alignment: start;
+
+                PlaceFields {
+                    form <=> root.form;
+                    secret <=> root.secret;
+                    has-secret: root.has-secret;
+                    asking: root.asking;
+                    ask-server => { root.ask-server(); }
+                    choose-key => { root.choose-key(); }
+                }
+            }
+        }
+    }
+
+    if root.problem != "": Notice { text: root.problem; }
+    if root.problem == "" && root.note != "": Notice {
+        text: root.note;
+        icon: Icons.storage;
+        marker: Theme.blue;
+        wash: Theme.blue-wash;
+    }
+    if root.problem == "" && root.note == "" && root.form.kind != 0: Notice {
+        text: root.practice ? @tr("The practice class forgets all of this when it closes.")
+            : @tr("Recordings show students. Only use an account that belongs to your school, and ask what its rules say.");
+        icon: Icons.look;
+        marker: Theme.blue;
+        wash: Theme.blue-wash;
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+        if root.form.kind != 0: PushButton {
+            text: root.trying ? @tr("Trying…") : @tr("Try it");
+            enabled: !root.trying;
+            clicked => { root.try-out(root.secret); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        PushButton { text: @tr("Cancel"); clicked => { root.closed(); } }
+        PushButton { text: @tr("Save"); tone: Tone.primary; clicked => { root.save(root.secret); } }
+    }
+
+    init => { kinds.focus(); }
+}
