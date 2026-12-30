@@ -92,6 +92,9 @@ export component DeskTile inherits Rectangle {
         + (root.desk.voice == VoiceState.talking ? ". " + @tr("Talking with you")
             : root.desk.voice == VoiceState.calling ? ". " + @tr("Being called")
             : root.desk.voice == VoiceState.deaf ? ". " + @tr("Can't hear you") : "")
+        + (root.desk.camera == CameraLook.seen ? ". " + @tr("Camera is on")
+            : root.desk.camera == CameraLook.asked ? ". " + @tr("Asked for the camera")
+            : root.desk.camera == CameraLook.broken ? ". " + @tr("Camera shows nothing") : "")
         + (root.desk.note != "" ? ". " + root.desk.note : "");
     accessible-item-selectable: true;
     accessible-item-selected: root.desk.selected;
@@ -182,6 +185,10 @@ export component DeskTile inherits Rectangle {
                     TapeMark { tape: root.desk.tape; size: 14px; }
                 }
 
+                if root.desk.camera == CameraLook.broken: Mark {
+                    Glyph { source: Icons.camera-off; size: 14px; colorize: Theme.orange; }
+                }
+
                 if root.desk.voice == VoiceState.deaf: Mark {
                     Glyph { source: Icons.sound-off; size: 14px; colorize: Theme.orange; }
                 }
@@ -214,6 +221,13 @@ export component DeskTile inherits Rectangle {
                 if root.desk.voice == VoiceState.calling || root.desk.voice == VoiceState.talking: Badge {
                     icon: Icons.talk;
                     text: root.desk.voice == VoiceState.talking ? @tr("Talking") : @tr("Calling…");
+                    wash: Theme.orange;
+                    marker: Theme.on-marker;
+                }
+
+                if root.desk.camera == CameraLook.asked: Badge {
+                    icon: Icons.camera;
+                    text: @tr("Asked…");
                     wash: Theme.orange;
                     marker: Theme.on-marker;
                 }
