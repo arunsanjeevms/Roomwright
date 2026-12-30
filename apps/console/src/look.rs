@@ -18,9 +18,9 @@ use slint::{CloseRequestResponse, ComponentHandle, Global, Image, SharedString, 
 
 use crate::{
     app::{App, TOAST_TIME, list, scheme},
-    keys, monitors,
+    camera, keys, monitors,
     pictures::{CLOSE_UP, Shown},
-    ui::{DeskState, LookWindow, TapeState, Theme},
+    ui::{CameraLook, DeskState, LookWindow, TapeState, Theme},
 };
 
 /// How large the window opens, in logical pixels.
@@ -204,6 +204,13 @@ impl Look {
         });
     }
 
+    /// There is a new picture of a student.
+    pub fn show_face(&self, app: &App, pc: PublicKey) {
+        if pc == self.pc.get() {
+            self.window.set_face(app.face(&pc));
+        }
+    }
+
     /// Fills in everything around the picture.
     pub fn describe(&self, app: &App) {
         let pc = self.pc.get();
@@ -223,6 +230,12 @@ impl Look {
         self.window.set_on_show(app.student_on_show() == Some(pc));
         self.window.set_recorded(room.tape(&pc) != TapeState::None);
         self.window.set_on_call(app.student_on_call() == Some(pc));
+        let camera = app.camera_of(&pc);
+        self.window.set_has_camera(camera.is_some() || app.may_see(&pc));
+        self.window.set_camera(camera.as_ref().map_or(CameraLook::None, camera::look));
+        let trouble = camera.and_then(|camera| camera.trouble).unwrap_or_default();
+        self.window.set_camera_trouble(trouble.into());
+        self.window.set_face(app.face(&pc));
         if !self.has_picture.get() {
             // "Live" is about the small picture on the board.
             self.window.set_state(match room.state(&pc, Timestamp::now()) {
@@ -476,6 +489,14 @@ fn connect(window: &LookWindow, app: &Rc<App>) {
             return;
         }
         app.toggle_call_with(&look.pc());
+    });
+    on!(on_toggle_camera() => |look, app| {
+        if look.control.get() != Control::None && app.camera_of(&look.pc()).is_none() {
+            // Only the student may switch it on.
+            look.toast("Give the mouse and keyboard back first, so that the student can answer");
+            return;
+        }
+        app.toggle_cameras_of(&[look.pc()]);
     });
     on!(on_toggle_help() => |look, app| match look.control.get() {
         Control::None => look.take(&app),
