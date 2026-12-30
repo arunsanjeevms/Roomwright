@@ -7,9 +7,9 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use common::{Teacher, eventually};
 use rw_console::{
-    CallEnd, Collection, ConsoleEvent, HandOut, Hears, LinkState, OpenScreen, Pickup,
-    RecordingFormat, RecordingSettings, RequestError, RulesOrder, Seat, ShareLook, ShareSource,
-    Sorting, Sound, TransferState,
+    CAMERA, CallEnd, CameraEnd, Collection, ConsoleEvent, HandOut, Hears, LinkState, OpenScreen,
+    Pickup, RecordingFormat, RecordingSettings, RequestError, RulesOrder, Seat, ShareLook,
+    ShareSource, Sorting, Sound, TransferState,
 };
 use rw_link::Identity;
 use rw_media::{TestPattern, voice::Tone};
@@ -81,10 +81,9 @@ async fn start_as(role: Role) -> (Teacher, Service, PublicKey) {
     let sound = Sound { microphone: Arc::new(|| Ok(Box::new(Tone::new(700)))), ..Sound::none() };
     let mut teacher = Teacher::start_with("Ms Okonkwo", None, sound).await;
     let folder = TempDir::new().unwrap();
-    let settings = StudentSettings {
-        consoles: vec![teacher.enrolment(role).into()],
-        ..StudentSettings::default()
-    };
+    let mut file = teacher.enrolment(role);
+    file.may_ask_for_camera = true;
+    let settings = StudentSettings { consoles: vec![file.into()], ..StudentSettings::default() };
     SettingsFile::new(folder.path().join("student.toml")).save(&settings).unwrap();
     let config = NodeConfig {
         name: "LAB-01".into(),
@@ -217,6 +216,27 @@ async fn a_call_belongs_to_whoever_took_it() {
     let is_connected = || !next.pc.scene().watching.connected.is_empty();
     eventually("the next one is connected", is_connected).await;
     assert!(next.pc.scene().voice.is_none() && !next.pc.is_listened_to());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_camera_goes_off_with_whoever_switched_it_on() {
+    let (mut teacher, service, key) = start().await;
+    let ends = |wanted: CameraEnd| move |event: &ConsoleEvent| matches!(event, ConsoleEvent::CameraEnded { why, .. } if *why == wanted);
+    teacher.handle.ask_for_cameras(&[key]);
+    let nobody = CameraEnd::Refused(Refusal::NoUser.to_string());
+    teacher.wait_for("nobody is there", ends(nobody)).await;
+
+    let (student, _served) = sign_in(&service.board, 1).await;
+    teacher.handle.ask_for_cameras(&[key]);
+    eventually("they are asked", || student.pc.scene().camera.is_some()).await;
+    student.desk.student(StudentAction::CameraOn);
+    let (_, picture) = teacher.next_picture(CAMERA).await;
+    assert!(matches!(picture.payload, MediaPayload::Picture(_)) && student.pc.is_seen());
+
+    let (next, _served) = sign_in(&service.board, 2).await;
+    teacher.wait_for("the end", ends(CameraEnd::SignedOut)).await;
+    eventually("the camera is off", || !student.pc.is_seen()).await;
+    assert!(next.pc.scene().camera.is_none() && !next.pc.is_seen());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
