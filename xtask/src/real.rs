@@ -6,7 +6,7 @@
 //! out and throws away afterwards.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     net::{SocketAddr, TcpStream},
     path::{Path, PathBuf},
@@ -18,6 +18,7 @@ use anyhow::{Context, bail, ensure};
 use rw_console::{
     Collection, ConsoleEvent, HandOut, Pickup, RecordingSettings, RulesOrder, Sorting,
 };
+use rw_media::{Frame, jpeg};
 use rw_policy::{
     apps::{AppPattern, AppPolicy, ListMode},
     ruleset::{DeviceRules, RuleSet, ScreenRules},
@@ -182,7 +183,7 @@ impl Lesson<'_> {
 
     async fn teach(&mut self, notes: &mut Notes, before: &str) {
         notes.say("somebody is signed in, and the screen is live", self.see_who_is_there().await);
-        notes.say("a picture of the screen", self.picture("1-desktop").await);
+        notes.say("a picture of the screen", self.desktop().await);
         notes.say("the small picture on the desk", self.wall().await);
         notes.say("eyes up covers the screen", self.eyes_up().await);
         notes.say("a message is on the screen", self.message().await);
@@ -226,13 +227,27 @@ impl Lesson<'_> {
         Ok(format!("{user}, administrator: {}, {:?}", status.is_admin, status.monitors))
     }
 
-    /// Keeps a picture of the screen for people to look at.
-    async fn picture(&self, name: &str) -> anyhow::Result<String> {
+    /// Takes a picture of the screen, and keeps it for people to look at.
+    async fn picture(&self, name: &str) -> anyhow::Result<Frame> {
         let command = Command::Look(LookCommand::Snapshot(MonitorChoice::Primary));
         let Reply::Snapshot(picture) = self.ask(command).await? else { bail!("no picture came") };
-        ensure!(picture.starts_with(&[0xff, 0xd8]), "that isn't a picture");
         fs::write(self.pictures.join(format!("{name}.jpg")), &picture)?;
-        Ok(format!("{} KB", picture.len() / 1024))
+        Ok(jpeg::decode(&picture, 64_000_000)?)
+    }
+
+    /// Whether something new can be seen since an earlier picture.
+    async fn has_changed(&self, name: &str, before: &Frame) -> anyhow::Result<String> {
+        let after = self.picture(name).await?;
+        let share = changed(before, &after);
+        ensure!(share > 0.5, "only {share:.2}% of the screen look different");
+        Ok(format!("{share:.1}% of the screen look different"))
+    }
+
+    async fn desktop(&self) -> anyhow::Result<String> {
+        let picture = self.picture("1-desktop").await?;
+        let plain = plain(&picture);
+        ensure!(plain < 99.9, "it shows nothing but one colour");
+        Ok(format!("{} × {}, {plain:.0}% have one colour", picture.width, picture.height))
     }
 
     async fn wall(&self) -> anyhow::Result<String> {
@@ -274,18 +289,20 @@ impl Lesson<'_> {
         tokio::time::sleep(Duration::from_secs(1)).await;
         let picture = self.picture("2-eyes-up").await;
         let free = self.hold(Hold::default()).await?;
-        picture?;
-        Ok(format!("after {held:.0?}, and gone after {free:.0?}"))
+        let plain = plain(&picture?);
+        ensure!((60.0..99.9).contains(&plain), "{plain:.1}% of the screen have one colour");
+        Ok(format!("after {held:.0?}, and gone after {free:.0?}; {plain:.0}% have one colour"))
     }
 
     async fn message(&self) -> anyhow::Result<String> {
         let (id, text) = (MessageId(1), "Five more minutes.".to_owned());
         let kind = LetterKind::Message { keep_open: true, lock_input: false };
+        let before = self.picture("3-before").await?;
         self.ask(Command::Talk(TalkCommand::Send(Letter { id, text, kind }))).await?;
         tokio::time::sleep(Duration::from_secs(1)).await;
-        let picture = self.picture("3-message").await;
+        let seen = self.has_changed("3-message", &before).await;
         self.ask(Command::Talk(TalkCommand::Withdraw(id))).await?;
-        picture
+        seen
     }
 
     async fn programs(&self) -> anyhow::Result<Vec<rw_proto::RunningProgram>> {
@@ -465,6 +482,7 @@ impl Lesson<'_> {
     }
 
     async fn countdown(&mut self) -> anyhow::Result<String> {
+        let before = self.picture("6-before").await?;
         let lock = Power { action: PowerAction::Lock, seconds: 60, force: false };
         self.ask(Command::Run(RunCommand::Power(lock))).await?;
         let is = |event: Option<&ConsoleEvent>, wanted: fn(&PowerState) -> bool| matches!(event, Some(ConsoleEvent::Power { state, .. }) if wanted(state));
@@ -474,7 +492,8 @@ impl Lesson<'_> {
                 is(event, |state| matches!(state, PowerState::Leaving { .. }))
             })
             .await;
-        let picture = self.picture("6-countdown").await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let seen = self.has_changed("6-countdown", &before).await;
         self.ask(Command::Run(RunCommand::StayOn)).await?;
         began?;
         self.teacher
@@ -482,7 +501,7 @@ impl Lesson<'_> {
                 is(event, |state| matches!(state, PowerState::Staying))
             })
             .await?;
-        picture
+        seen
     }
 
     async fn use_rules(&mut self, set: RuleSet) -> anyhow::Result<()> {
@@ -583,6 +602,26 @@ fn strict(name: &str, block_internet: bool) -> anyhow::Result<RuleSet> {
         },
         ..RuleSet::default()
     })
+}
+
+/// How much of a picture has its most common colour, in percent. Nearly the same colours
+/// count as one.
+fn plain(picture: &Frame) -> f64 {
+    let mut colours: HashMap<[u8; 3], usize> = HashMap::new();
+    for pixel in picture.pixels.chunks_exact(4) {
+        *colours.entry([pixel[0] >> 4, pixel[1] >> 4, pixel[2] >> 4]).or_default() += 1;
+    }
+    let most = colours.into_values().max().unwrap_or_default();
+    most as f64 * 400.0 / picture.pixels.len().max(1) as f64
+}
+
+/// How many pixels look different, in percent.
+fn changed(before: &Frame, after: &Frame) -> f64 {
+    let is_new = |(old, new): &(&[u8], &[u8])| {
+        old.iter().zip(*new).any(|(old, new)| old.abs_diff(*new) > 24)
+    };
+    let pairs = before.pixels.chunks_exact(4).zip(after.pixels.chunks_exact(4));
+    pairs.filter(is_new).count() as f64 * 400.0 / after.pixels.len().max(1) as f64
 }
 
 fn output(program: &str, arguments: &[&str]) -> anyhow::Result<String> {

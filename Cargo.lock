@@ -7042,6 +7042,7 @@ dependencies = [
  "roomwright-setup",
  "rw-console",
  "rw-link",
+ "rw-media",
  "rw-policy",
  "rw-proto",
  "rw-store",
