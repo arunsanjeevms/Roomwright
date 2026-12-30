@@ -171,6 +171,14 @@ pub enum ConsoleEvent {
     /// A recording began or ended, or something keeps it from being written.
     /// [`ConsoleHandle::recording_now`] says how things stand.
     RecordingChanged,
+    /// The teacher speaks or no longer does, somebody hears it or can't, or a call goes
+    /// on. [`ConsoleHandle::voice`] says how things stand.
+    VoiceChanged,
+    /// A call is over, and it wasn't the teacher who hung up.
+    CallEnded {
+        pc: PublicKey,
+        why: CallEnd,
+    },
     /// New notes about how PCs are used have arrived, or a PC notes something else now.
     UsageChanged,
     /// A PC has told what hardware it has. [`ConsoleHandle::equipment`] says how things
