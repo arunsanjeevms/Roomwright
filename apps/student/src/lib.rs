@@ -10,6 +10,7 @@ pub mod machine;
 mod platform;
 mod screen;
 pub mod service;
+pub mod setup;
 mod shared;
 mod windows;
 mod words;

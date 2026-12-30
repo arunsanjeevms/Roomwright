@@ -32,6 +32,8 @@ use crate::{
 
 pub const SERVICE_NAME: &str = "RoomwrightStudent";
 pub const AGENT_PROGRAM: &str = "roomwright-agent.exe";
+/// Which consoles may see this PC. The node writes to it as well.
+pub(crate) const SETTINGS: &str = "student.toml";
 
 /// An agent that ran for this long wasn't failing at the start.
 const RAN_WELL: Duration = Duration::from_secs(30);
@@ -255,11 +257,19 @@ pub fn installed_folder() -> anyhow::Result<PathBuf> {
 /// Lets a console see this PC, as its enrolment file allows, and returns it. A running
 /// service has to be restarted to notice.
 pub fn enrol(folder: &Path, file: &Path) -> anyhow::Result<EnrolledConsole> {
+    let text = read_enrolment(file)?;
+    add_console(folder, EnrolmentFile::from_text(&text, jiff::Timestamp::now())?)
+}
+
+pub fn read_enrolment(file: &Path) -> anyhow::Result<Zeroizing<String>> {
     let text = std::fs::read_to_string(file)
         .with_context(|| format!("{} could not be read", file.display()))?;
-    let enrolment = EnrolmentFile::from_text(&text, jiff::Timestamp::now())?;
-    let console = EnrolledConsole::from(enrolment);
-    let settings_file = SettingsFile::new(folder.join("student.toml"));
+    Ok(Zeroizing::new(text))
+}
+
+pub(crate) fn add_console(folder: &Path, file: EnrolmentFile) -> anyhow::Result<EnrolledConsole> {
+    let console = EnrolledConsole::from(file);
+    let settings_file = SettingsFile::new(folder.join(SETTINGS));
     let mut settings: StudentSettings = settings_file.load()?.value;
     settings.enrol(console.clone());
     settings_file.save(&settings)?;
