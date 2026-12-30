@@ -97,10 +97,10 @@ SHA-256 checksum, so you can compare it, or you can [build it yourself](#build-i
 | Remote control, keyboard lock, eyes up, clipboard, key sequences | Working with made-up students. Needs testing with a real keyboard, on a second PC |
 | Messages, questions with collected answers, hand-up button | Working |
 | Student service, tray icon, banner and panel | Built. Needs testing on a second PC |
-| Screen sharing, speaking to the class, calls, files, programs, sound, power, command line, recording, reports, name lists, missing hardware, what each PC is and has, a password and profile for each teacher | Working with made-up students, in the source here. They come with the next version |
+| Screen sharing, speaking to the class, calls, cameras that students switch on, files, programs, sound, power, command line, recording, reports, name lists, missing hardware, what each PC is and has, a password and profile for each teacher | Working with made-up students, in the source here. They come with the next version |
 | Rules for programs, websites, the internet, USB drives, printing and time | The same. What they change in Windows needs testing on a second PC |
 | Installer for the teacher console, with a practice class | Working. The student program joins it after its tests on a second PC |
-| Cameras | Planned |
+| Recordings in cloud storage, a shared history in a database, events for other systems | Planned |
 
 [FEATURE_PARITY.md](FEATURE_PARITY.md) lists every planned feature and its state.
 [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) has the milestones and the reasons
@@ -200,11 +200,11 @@ License.
 ## Screenshots
 
 <!-- screenshots -->
-All 120 of them show the program itself with its practice class, where every student is made up.
+All 126 of them show the program itself with its practice class, where every student is made up.
 Click one to see it in full size, or [turn the pages on the website](https://roomwright.arunsanjeev.dev).
 
 <details open>
-<summary><b>See the class</b> (8 pictures)</summary>
+<summary><b>See the class</b> (14 pictures)</summary>
 <br>
 
 <table>
@@ -220,6 +220,16 @@ Click one to see it in full size, or [turn the pages on the website](https://roo
 </tr>
 <tr>
 <td width="33%" valign="top"><a href="site/src/shots/settings.webp"><img src="site/src/shots/small/settings.webp" alt="The settings: the teacher’s name as students see it, how often a new picture comes, its quality, whether to show every monitor, and the colours of the console."></a><br><b>How often, and how sharp</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/cameras.webp"><img src="site/src/shots/small/cameras.webp" alt="Most of the class has switched the camera on, and each desk shows a small picture of the student in the corner of their screen. The students are drawings. The bar says that one camera is in use elsewhere and that Leo Rossi hasn’t answered yet."></a><br><b>See students beside their screens</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/cameras-faces.webp"><img src="site/src/shots/small/cameras-faces.webp" alt="Every desk shows the student, with their screen small in the corner."></a><br><b>Or make the faces large</b></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="site/src/shots/student-camera-asked.webp"><img src="site/src/shots/small/student-camera-asked.webp" alt="Ms Okonkwo would like to see you. Your camera goes on if you agree. The buttons say Not now and Switch my camera on."></a><br><b>The student decides</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/student-camera-on.webp"><img src="site/src/shots/small/student-camera-on.webp" alt="A small window on the student’s PC shows what their own camera sees and says that Ms Okonkwo sees them. A red button switches the camera off."></a><br><b>They see the same picture</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/cameras-asked.webp"><img src="site/src/shots/small/cameras-asked.webp" alt="23 students have been asked to switch their cameras on, and their desks say so. A message says that one PC has no camera."></a><br><b>Ask one student or everyone</b></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="site/src/shots/cameras-close-up.webp"><img src="site/src/shots/small/cameras-close-up.webp" alt="Kira Tanaka’s drawing fills the window, with the picture from their camera in the lower right corner."></a><br><b>Face and screen together</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/student-panel.webp"><img src="site/src/shots/small/student-panel.webp" alt="The window behind the icon near the clock. It names every teacher who is connected, and says that Ms Okonkwo is looking at this screen. The button at the bottom puts a hand up."></a><br><b>Students see who can see them</b></td>
 </tr>
 </table>
