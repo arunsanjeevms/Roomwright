@@ -55,6 +55,7 @@ impl App {
     pub(crate) fn show_audience(&self, room: &Room, now: Timestamp) {
         let audience = room.audience();
         let rules = self.show_rules(room, now);
+        let cameras = self.console.cameras();
         let all = |held: fn(&Hold) -> bool| {
             !audience.is_empty() && audience.iter().all(|pc| held(&self.console.hold(pc)))
         };
@@ -70,6 +71,8 @@ impl App {
             rules_paused: rules.paused,
             limited: audience.iter().filter_map(|pc| room.minutes_left(pc)).count() as i32,
             recorded: self.is_recorded(room, &audience),
+            seen: audience.iter().any(|pc| cameras.contains_key(pc)),
+            can_be_seen: audience.iter().any(|pc| self.may_see(pc)),
         });
 
         let holding = |held: fn(&Hold) -> bool| -> Vec<String> {
