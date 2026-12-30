@@ -180,9 +180,12 @@ mod tests {
         let open: Open<dyn Speaker> = {
             Arc::new(move || {
                 let heard = heard.clone();
-                Ok(Box::new(Listener::new(60, move |moment| {
-                    let _ = heard.send(*moment);
-                })))
+                Ok(Box::new(Listener::new(
+                    || 60,
+                    move |moment| {
+                        let _ = heard.send(*moment);
+                    },
+                )))
             })
         };
         let (says, reports) = mpsc::channel();
@@ -211,7 +214,7 @@ mod tests {
         });
         let open: Open<dyn Speaker> = Arc::new(move || match failures.lock().unwrap()() {
             true => Err(SoundError::NoSpeaker),
-            false => Ok(Box::new(Listener::new(0, |_| {}))),
+            false => Ok(Box::new(Listener::new(|| 0, |_| {}))),
         });
         let (says, reports) = mpsc::channel();
         let _ear = Ear::start(open, move |report| drop(says.send(report)), |_| {}).unwrap();
