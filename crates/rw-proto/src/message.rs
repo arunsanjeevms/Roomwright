@@ -266,6 +266,9 @@ pub enum ToConsole {
     /// The student's voice, on the channel for voices. It comes only while they are in
     /// a conversation that they accepted.
     Voice(VoicePacket),
+    /// This console isn't enrolled here. It comes in place of [`Hello`], and nothing
+    /// follows. Without it, a stranger looks like a PC that is too busy to answer.
+    Stranger,
 }
 
 #[cfg(test)]
