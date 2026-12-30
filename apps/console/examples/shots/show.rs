@@ -26,8 +26,9 @@ use roomwright_console::{
         SheetKind, SignInWindow, TerminalWindow, Theme,
     },
 };
-use rw_console::{Console, ConsoleConfig, ConsoleSettings};
+use rw_console::{Console, ConsoleConfig, ConsoleSettings, Sound};
 use rw_link::Identity;
+use rw_media::voice::{Listener, Singer, Tone};
 use rw_ui::offscreen::{Actor, Stage};
 use slint::{
     ComponentHandle, Global, Model, ModelRc, SharedString,
@@ -63,6 +64,24 @@ const PASSWORD: &str = "blue whale 7";
 
 type Done = Result<(), Box<dyn Error>>;
 
+/// A teacher who says something now and then. Nothing is recorded or played.
+fn made_up_sound() -> Sound {
+    Sound {
+        microphone: Arc::new(|| {
+            let mut at = 0_usize;
+            Ok(Box::new(Singer::new(move || {
+                at += 1;
+                // Four seconds of speaking, then room for an answer.
+                let (word, syllable) = (at / 9, at % 9);
+                let is_heard = at % 200 < 100 && syllable < 7;
+                let loud = if is_heard { 0.16 / (1 + word * 7 % 5) as f64 } else { 0.0 };
+                Tone::moment(180 + 20 * (word % 4) as u32, at, loud)
+            })))
+        }),
+        speaker: Arc::new(|| Ok(Box::new(Listener::new(|| 55, |_| ())))),
+    }
+}
+
 pub struct Show {
     out: PathBuf,
     began: Instant,
@@ -85,8 +104,11 @@ impl Show {
         let stage = Stage::set_up()?;
         let mailbox = Mailbox::new(|| ());
         let pictures = Pictures::start(mailbox.signals())?;
-        let config =
-            ConsoleConfig { zone: TimeZone::system(), ..ConsoleConfig::new(folder.path().into()) };
+        let config = ConsoleConfig {
+            zone: TimeZone::system(),
+            sound: made_up_sound(),
+            ..ConsoleConfig::new(folder.path().into())
+        };
         let profiles = Profiles::new(folder.path());
         let identity = Arc::new(profiles.open(FIRST, "")?);
         let own = Identity::from_private((*identity.private_bytes()).into())?;
