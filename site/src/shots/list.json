@@ -47,6 +47,47 @@
       "focus": "window"
     },
     {
+      "file": "cameras",
+      "title": "See students beside their screens",
+      "alt": "Most of the class has switched the camera on, and each desk shows a small picture of the student in the corner of their screen. The students are drawings. The bar says that one camera is in use elsewhere and that Leo Rossi hasn’t answered yet.",
+      "shows": ["SEE-14"]
+    },
+    {
+      "file": "cameras-faces",
+      "title": "Or make the faces large",
+      "alt": "Every desk shows the student, with their screen small in the corner.",
+      "shows": ["SEE-14"],
+      "dark": true
+    },
+    {
+      "file": "student-camera-asked",
+      "from": "student-camera-asked-light",
+      "title": "The student decides",
+      "alt": "Ms Okonkwo would like to see you. Your camera goes on if you agree. The buttons say Not now and Switch my camera on.",
+      "shows": ["SEE-14"],
+      "on": "top"
+    },
+    {
+      "file": "student-camera-on",
+      "from": "student-camera-on-light",
+      "title": "They see the same picture",
+      "alt": "A small window on the student’s PC shows what their own camera sees and says that Ms Okonkwo sees them. A red button switches the camera off.",
+      "shows": ["SEE-14"],
+      "on": "centre"
+    },
+    {
+      "file": "cameras-asked",
+      "title": "Ask one student or everyone",
+      "alt": "23 students have been asked to switch their cameras on, and their desks say so. A message says that one PC has no camera.",
+      "shows": ["SEE-14"]
+    },
+    {
+      "file": "cameras-close-up",
+      "title": "Face and screen together",
+      "alt": "Kira Tanaka’s drawing fills the window, with the picture from their camera in the lower right corner.",
+      "shows": ["SEE-14"]
+    },
+    {
       "file": "student-panel",
       "from": "student-panel-light",
       "title": "Students see who can see them",
