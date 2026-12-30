@@ -195,6 +195,10 @@ pub fn start(name: &str) -> Result<(), WinError> {
 /// `at_least` this long. Returns whether it does.
 pub fn start_and_watch(name: &str, at_least: Duration) -> Result<bool, WinError> {
     start(name)?;
+    watch(name, at_least)
+}
+
+fn watch(name: &str, at_least: Duration) -> Result<bool, WinError> {
     let doing = "watching a service";
     let Some(service) = open(name, SERVICE_QUERY_STATUS).doing(doing)? else { return Ok(false) };
     let deadline = Instant::now() + PATIENCE;
@@ -299,7 +303,7 @@ mod tests {
         assert!(is_running("RpcSs").unwrap());
         assert!(!is_running("RoomwrightHasNoSuchService").unwrap());
         is_running(PRINTING).unwrap();
-        assert!(start_and_watch("RpcSs", Duration::from_millis(1)).unwrap());
+        assert!(watch("RpcSs", Duration::from_millis(1)).unwrap());
         // Everything about networks needs this one.
         let nsi = open("nsi", SERVICE_ENUMERATE_DEPENDENTS).unwrap().unwrap();
         let dependents = nsi.dependents().unwrap();
