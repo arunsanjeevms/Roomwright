@@ -18,8 +18,36 @@ use crate::{
     wide,
 };
 
-/// Where Windows looks for this user's programs.
-pub const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+/// Where Windows keeps a list of installed apps.
+const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+
+/// A list of installed apps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct List {
+    root: Root,
+    path: String,
+}
+
+impl List {
+    /// Programs that only this user has.
+    pub fn of_this_user() -> Self {
+        Self { root: Root::ThisUser, path: INSTALLED.into() }
+    }
+
+    /// Programs for everybody who uses this PC. Only administrators can change it.
+    pub fn of_this_pc() -> Self {
+        Self { root: Root::Machine, path: INSTALLED.into() }
+    }
+
+    /// Any other key of this user, for tests.
+    pub fn at(path: impl Into<String>) -> Self {
+        Self { root: Root::ThisUser, path: path.into() }
+    }
+
+    fn key(&self, id: &str) -> String {
+        format!(r"{}\{id}", self.path)
+    }
+}
 
 /// One program in the list of installed apps.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,9 +66,9 @@ pub struct Entry {
     pub size_kb: u32,
 }
 
-/// Adds the program to the list, or updates it. `list` is usually [`INSTALLED`].
-pub fn register(list: &str, id: &str, entry: &Entry) -> Result<(), WinError> {
-    let key = Key::create(Root::ThisUser, &format!(r"{list}\{id}"))?;
+/// Adds the program to the list, or updates it.
+pub fn register(list: &List, id: &str, entry: &Entry) -> Result<(), WinError> {
+    let key = Key::create(list.root, &list.key(id))?;
     for (name, value) in [
         ("DisplayName", entry.name.as_str()),
         ("DisplayVersion", &entry.version),
@@ -60,8 +88,8 @@ pub fn register(list: &str, id: &str, entry: &Entry) -> Result<(), WinError> {
 }
 
 /// The version and folder of a program in the list, if it is there.
-pub fn registered(list: &str, id: &str) -> Result<Option<(String, PathBuf)>, WinError> {
-    let Some(key) = Key::open(Root::ThisUser, &format!(r"{list}\{id}"))? else {
+pub fn registered(list: &List, id: &str) -> Result<Option<(String, PathBuf)>, WinError> {
+    let Some(key) = Key::open(list.root, &list.key(id))? else {
         return Ok(None);
     };
     let text = |name| match key.get(name)? {
@@ -73,8 +101,8 @@ pub fn registered(list: &str, id: &str) -> Result<Option<(String, PathBuf)>, Win
 }
 
 /// Takes the program off the list. One that isn't there is no mistake.
-pub fn unregister(list: &str, id: &str) -> Result<(), WinError> {
-    delete_tree(Root::ThisUser, &format!(r"{list}\{id}"))
+pub fn unregister(list: &List, id: &str) -> Result<(), WinError> {
+    delete_tree(list.root, &list.key(id))
 }
 
 /// Makes a shortcut, or replaces it.
@@ -108,8 +136,9 @@ mod tests {
 
     #[test]
     fn a_program_can_be_listed_updated_and_taken_off() {
-        let list = TestKey::new("programs");
-        assert_eq!(registered(&list.0, "Thing").unwrap(), None);
+        let own = TestKey::new("programs");
+        let list = List::at(&own.0);
+        assert_eq!(registered(&list, "Thing").unwrap(), None);
         let mut entry = Entry {
             name: "Thing".into(),
             version: "1.0.0".into(),
@@ -123,13 +152,21 @@ mod tests {
         };
         for version in ["1.0.0", "1.1.0"] {
             entry.version = version.into();
-            register(&list.0, "Thing", &entry).unwrap();
-            let found = registered(&list.0, "Thing").unwrap();
+            register(&list, "Thing", &entry).unwrap();
+            let found = registered(&list, "Thing").unwrap();
             assert_eq!(found, Some((version.into(), entry.folder.clone())));
         }
-        unregister(&list.0, "Thing").unwrap();
-        assert_eq!(registered(&list.0, "Thing").unwrap(), None);
-        unregister(&list.0, "Thing").unwrap();
+        unregister(&list, "Thing").unwrap();
+        assert_eq!(registered(&list, "Thing").unwrap(), None);
+        unregister(&list, "Thing").unwrap();
+    }
+
+    /// Everybody may look at the list of the PC.
+    #[test]
+    fn the_lists_of_installed_apps_can_be_read() {
+        for list in [List::of_this_user(), List::of_this_pc()] {
+            assert_eq!(registered(&list, "Roomwright has no such entry").unwrap(), None);
+        }
     }
 
     #[test]
