@@ -212,6 +212,15 @@ pub struct TeacherHere {
     pub shares: bool,
 }
 
+/// Where somebody works on a server over Remote Desktop. It is on the network like a PC
+/// of its own, at the server's address, and the server vouches for its key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Workplace {
+    pub key: PublicKey,
+    pub name: String,
+    pub port: u16,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StudentEvent {
     Status(StudentStatus),
@@ -233,6 +242,8 @@ pub enum StudentEvent {
     Usage(UsageState),
     /// Something has come or gone, or belongs to the PC now or no longer.
     Equipment(EquipmentState),
+    /// Everybody who works on this server at the moment.
+    Workplaces(Vec<Workplace>),
     Voice(VoiceEvent),
     Camera(CameraEvent),
 }

@@ -42,7 +42,7 @@ pub use media::{
 };
 pub use message::{
     Capabilities, Command, Hello, LookCommand, Refusal, Reply, SealedCommand, StudentEvent,
-    StudentStatus, TeacherHere, ToConsole, ToStudent,
+    StudentStatus, TeacherHere, ToConsole, ToStudent, Workplace,
 };
 pub use role::Role;
 pub use rules::{
