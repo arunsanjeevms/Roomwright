@@ -58,7 +58,7 @@ small replacement that writes the import libraries itself.
 | 5 | App and website rules, device limits, power, time limits, presets, schedules | Rules hold with the console closed and are gone after uninstall | Built and tested with made-up students. The uninstaller comes with milestone 9 |
 | 6 | Recording, reports, exports | A scheduled recording plays back; exports match the data | Done with made-up students |
 | 7 | Several teachers, roles, roster import and export, an alarm for missing hardware, system report, remote command line, Remote Desktop servers | One teacher holds control at a time; roles are enforced on the student PC | Roles, the command line, name lists, several teachers, their passwords and profiles, the hardware alarm and the system report are done |
-| 8 | Voice, student-started cameras, cloud storage, shared database, event feed | Each works end to end with a test service | Voice is done with made-up voices. No real microphone has been used yet |
+| 8 | Voice, student-started cameras, cloud storage, shared database, event feed | Each works end to end with a test service | Voice and cameras are done with made-up voices and pictures. No real microphone or camera has been used yet |
 | 9 | Installer, illustrated guide, long runs, DPI checks, performance, final documents | Install, upgrade and uninstall pass on the second PC; the guide covers every built feature | The installer has the teacher console so far |
 
 ## Releasing
