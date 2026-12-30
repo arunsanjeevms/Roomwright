@@ -104,7 +104,7 @@ try {
     '--- Install without a window'
     Test-That 'it succeeds' ((Invoke-Silently $Setup '--silent') -eq 0)
     $names = (Get-ChildItem $folder -Name | Sort-Object) -join ', '
-    Test-That 'exactly three files' ($names -eq 'LICENSE.txt, roomwright-console.exe, roomwright-uninstall.exe') $names
+    Test-That 'exactly four files' ($names -eq 'guide.html, LICENSE.txt, roomwright-console.exe, roomwright-uninstall.exe') $names
     Test-That 'both shortcuts' (-not ($shortcuts | Where-Object { -not (Test-Path $_) }))
     Test-That 'no shortcut on the desktop' ((Test-Path "$desktop\Roomwright.lnk") -eq $desktopBefore)
     $listed = Get-ItemProperty $entry
