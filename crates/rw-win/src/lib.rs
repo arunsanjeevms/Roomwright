@@ -17,6 +17,7 @@ pub mod input;
 pub mod internet;
 pub mod launch;
 pub mod network;
+pub mod packing;
 pub mod place;
 pub mod policies;
 pub mod power;
