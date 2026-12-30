@@ -6,7 +6,7 @@ import { Count } from "./Count";
 import { Gallery } from "./Gallery";
 import { Icon } from "./Icon";
 import { Title } from "./Title";
-import { REPOSITORY } from "./links";
+import { GUIDE, REPOSITORY } from "./links";
 import { type Feature, type Group, type State, features, groups, stateNames } from "./parity";
 import { pictureFor, pictures, picturesOf } from "./pictures";
 
@@ -63,7 +63,7 @@ function Entry({ feature: { id, name, text, state } }: { feature: Feature }) {
 function Chapter({ group, shown }: { group: Group; shown: Feature[] }) {
   // Only small windows fold the list up. The styles see to that.
   const [open, setOpen] = useState(false);
-  const { title, icon, text } = group;
+  const { title, icon, guide, text } = group;
   const list = `list-${place(title)}`;
   const seen = picturesOf(title);
   return (
@@ -72,7 +72,12 @@ function Chapter({ group, shown }: { group: Group; shown: Feature[] }) {
         <Icon name={icon} size={28} />
         {title}
       </h3>
-      <p data-rise>{text}</p>
+      <p data-rise>
+        {text}{" "}
+        <a href={`${GUIDE}#${guide}`} aria-label={`How to use it: ${title}`}>
+          How to use it
+        </a>
+      </p>
       {seen.length > 0 && <Gallery pictures={seen} of={title} />}
       <button
         type="button"
