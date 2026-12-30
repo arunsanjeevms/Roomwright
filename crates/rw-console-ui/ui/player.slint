@@ -335,14 +335,14 @@ export component PlayerWindow inherits Window {
                         Rectangle { horizontal-stretch: 1; }
 
                         ToggleSwitch {
-                            label: @tr("Skip times when nothing changes");
+                            label: root.voices ? @tr("Skip times when nobody speaks") : @tr("Skip times when nothing changes");
                             enabled: root.ready;
                             checked <=> root.skip-still;
                             toggled => { root.how-changed(); }
                         }
-                        Words { text: @tr("Skip still times"); accessible-role: none; }
-                        Rectangle { width: 8px; }
-                        Select {
+                        Words { text: root.voices ? @tr("Skip silence") : @tr("Skip still times"); accessible-role: none; }
+                        if !root.voices: Rectangle { width: 8px; }
+                        if !root.voices: Select {
                             width: 104px;
                             label: @tr("Speed");
                             enabled: root.ready;
