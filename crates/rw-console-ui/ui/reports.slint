@@ -314,6 +314,12 @@ export component ReportsWindow inherits Window {
     in-out property <int> group;
     in property <[string]> ways;
     in-out property <int> way;
+    // Whether other consoles share their history with this one.
+    in property <bool> has-others;
+    // 0: notes of this console, 1: of every one that shares its history
+    in-out property <int> from-where;
+    // Whether this console sends its notes there.
+    in property <bool> shared;
     in-out property <string> words;
 
     in property <ReportState> state;
@@ -358,7 +364,7 @@ export component ReportsWindow inherits Window {
     icon: Icons.mark;
     preferred-width: 1120px;
     preferred-height: 780px;
-    min-width: 860px;
+    min-width: root.has-others ? 980px : 860px;
     min-height: 460px;
     background: Theme.board;
     default-font-family: Theme.font;
@@ -408,6 +414,12 @@ export component ReportsWindow inherits Window {
                         chosen => { root.other-subject(); }
                     }
                     Rectangle { horizontal-stretch: 1; }
+                    if root.has-others: Segmented {
+                        label: @tr("Whose notes");
+                        options: [@tr("This console"), @tr("All consoles")];
+                        current <=> root.from-where;
+                        chosen => { root.ask(); }
+                    }
                     PushButton {
                         text: @tr("Save for Excel…");
                         enabled: root.state == ReportState.ready;
