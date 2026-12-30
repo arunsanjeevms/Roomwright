@@ -172,6 +172,58 @@
       "alt": "14 of 23 students have read the message. It stays in the list at the side for the rest of the lesson, and can be taken away again.",
       "shows": ["TLK-03", "TLK-04"],
       "focus": "window"
+    },
+    {
+      "file": "voice-class",
+      "title": "Speak to the whole class",
+      "alt": "A bar across the top says that 23 of 24 students hear you and that Sam Okafor’s sound is off, and shows how loud you are. Sam’s desk has a small mark as well.",
+      "shows": ["TLK-06"],
+      "focus": [0, 130, 1490]
+    },
+    {
+      "file": "student-banner-speaking",
+      "from": "student-banner-speaking-light",
+      "title": "What the class sees meanwhile",
+      "alt": "A blue banner at the top of the screen: Ms Okonkwo is speaking to you.",
+      "shows": ["TLK-06"],
+      "on": "top"
+    },
+    {
+      "file": "voice-calling",
+      "title": "Call one student",
+      "alt": "The console is calling Priya Nair. Neither of you hears anything before they accept.",
+      "shows": ["TLK-07"],
+      "focus": [0, 130, 1490]
+    },
+    {
+      "file": "student-call",
+      "from": "student-call-light",
+      "title": "The student decides",
+      "alt": "A small window on the student’s screen: Ms Okonkwo would like to talk with you. Your microphone goes on if you accept. The buttons are Not now and Accept.",
+      "shows": ["TLK-07"],
+      "on": "centre"
+    },
+    {
+      "file": "voice-talking",
+      "title": "A conversation",
+      "alt": "Talking with Priya Nair for 24 seconds, all of it recorded. Two meters show how loud you both are, beside the buttons to stop recording, to mute your microphone and to hang up.",
+      "shows": ["TLK-07", "TLK-08"],
+      "dark": true,
+      "focus": [0, 130, 1490]
+    },
+    {
+      "file": "voice-close-up",
+      "title": "The student can always see it",
+      "alt": "Priya Nair’s screen during the call. The banner and a small window say that the microphone is on and that Ms Okonkwo is recording, with a button to hang up.",
+      "shows": ["TLK-07", "TLK-08"],
+      "focus": [300, 60, 1080]
+    },
+    {
+      "file": "voice-again",
+      "title": "Listen to it again",
+      "alt": "A recorded conversation as two rows of bars, the teacher above and the student below. Playback skips silence, and a copy can be saved as a WAV file.",
+      "shows": ["TLK-08"],
+      "dark": true
     }
   ],
   "Share": [
