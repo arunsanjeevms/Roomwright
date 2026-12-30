@@ -1,0 +1,73 @@
+// Parts of the forms about servers outside this PC.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Glyph, TextField, CheckRow, Field } from "@rw/controls.slint";
+
+// One line of a form: what it is, and where to write it.
+export component Entry inherits Field {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> secret;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    min-width: 0px;
+
+    TextField {
+        label: root.title;
+        placeholder: root.placeholder;
+        secret: root.secret;
+        text <=> root.text;
+    }
+}
+
+export component Pair inherits HorizontalLayout {
+    spacing: 14px;
+}
+
+// What proves who asks.
+export component SecretEntry inherits Entry {
+    in property <bool> has-one;
+    in property <string> usual;
+    secret: true;
+    placeholder: root.has-one ? @tr("There is one. Type a new one to change it") : root.usual;
+}
+
+// By what a server is known. The first time, only a person can tell if it's the right one.
+export component ServerProof inherits Rectangle {
+    // Letters that no other server can show. Empty until it has been asked.
+    in property <string> proof;
+    // What stands there until then.
+    in property <string> missing;
+    in-out property <bool> confirmed;
+    border-radius: Theme.corner;
+    background: root.confirmed ? Theme.sunken : Theme.orange-wash;
+    vertical-stretch: 0;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            cross-axis-alignment: center;
+            Glyph { source: Icons.protected; colorize: root.confirmed ? Theme.soft : Theme.orange; }
+            Words {
+                horizontal-stretch: 1;
+                text: root.proof == "" ? root.missing : root.proof;
+                font-weight: root.proof == "" ? 400 : 600;
+                wrap: root.proof == "" ? TextWrap.word-wrap : TextWrap.char-wrap;
+                accessible-role: AccessibleRole.text;
+            }
+            @children
+        }
+
+        if root.proof != "": CheckRow {
+            // Its note comes too late to be counted by itself.
+            min-height: 46px;
+            text: @tr("This is the right server");
+            note: @tr("Compare the letters with what whoever looks after the server tells you.");
+            checked <=> root.confirmed;
+        }
+    }
+}
