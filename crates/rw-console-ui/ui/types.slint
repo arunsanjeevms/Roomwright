@@ -2,6 +2,7 @@
 
 import { Theme } from "@rw/theme.slint";
 import { Icons } from "@rw/icons.slint";
+import { VoiceState } from "voice.slint";
 
 export enum DeskState {
     waiting,
@@ -54,6 +55,7 @@ export struct DeskView {
     // Rules apply there right now.
     ruled: bool,
     tape: TapeState,
+    voice: VoiceState,
     // What has gone missing from the PC, such as "Memory missing". Empty if nothing has.
     gone: string,
     // The same where there is little room, such as "Memory".
