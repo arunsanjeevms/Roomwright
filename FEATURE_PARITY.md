@@ -26,11 +26,11 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | SEE-07 | Full-screen wall | 2 | Tested | F11. [interface tests](apps/console/tests/interface.rs) |
 | SEE-08 | Clear states: live, paused, offline, protected, nobody signed in | 2 | Tested | [room tests](apps/console/src/room_tests.rs) |
 | SEE-09 | Save a screenshot | 2 | Tested | [interface tests](apps/console/tests/interface.rs), [lesson tests](crates/rw-console/tests/lesson.rs) |
-| SEE-10 | Attention flags: hand up, off-list app, idle | 5 | Next | Raised hands, idling and whatever the rules stopped, longest wait first. [interface tests](apps/console/tests/interface/rules.rs), [room tests](apps/console/src/room_tests.rs) |
+| SEE-10 | Attention flags: hand up, off-list app, idle | 5 | Tested | Raised hands, idling and whatever the rules stopped, longest wait first. [interface tests](apps/console/tests/interface/rules.rs), [room tests](apps/console/src/room_tests.rs) |
 | SEE-11 | Zoom one screen to its actual size | 3 | Tested | In the close-up window. [interface tests](apps/console/tests/interface.rs) |
 | SEE-12 | PC name, signed-in user and connection state on every desk | 2 | Tested | [room tests](apps/console/src/room_tests.rs), [interface tests](apps/console/tests/interface.rs) |
 | SEE-13 | Follow whoever is signed in when users switch | 2 | Tested | [agent tests](crates/rw-console/tests/agent.rs) |
-| SEE-14 | Student cameras beside their screens | 8 | Next | Differs: The student switches the camera on. The console can ask, never start it. Off unless allowed at install. The student sees the same picture, which is left out of recordings and shared screens. [camera tests](crates/rw-console/tests/camera.rs), [interface tests](apps/console/tests/interface/camera.rs). Only made-up cameras so far, no real one |
+| SEE-14 | Student cameras beside their screens | 8 | Tested | Differs: The student switches the camera on. The console can ask, never start it. Off unless allowed at install. The student sees the same picture, which is left out of recordings and shared screens. [camera tests](crates/rw-console/tests/camera.rs), [interface tests](apps/console/tests/interface/camera.rs). Only made-up cameras so far, no real one |
 
 ## Help a student
 
@@ -52,9 +52,9 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | TLK-03 | Reusable messages and history | 3 | Tested | The list of what was sent lasts for the lesson. The words stay in the action log. [interface tests](apps/console/tests/interface.rs) |
 | TLK-04 | Keep a message open, lock input meanwhile, withdraw it | 3 | Tested | [interface tests](apps/console/tests/interface.rs), [help tests](crates/rw-console/tests/help.rs), [student window tests](apps/student/tests/windows.rs) |
 | TLK-05 | Hand-up button for students | 3 | Tested | [student window tests](apps/student/tests/windows.rs), [room tests](apps/console/src/room_tests.rs) |
-| TLK-06 | Teacher's voice to the class | 8 | Next | The console shows who hears it and whose sound is off. [voice tests](crates/rw-console/tests/voice.rs), [interface tests](apps/console/tests/interface/voice.rs). Only made-up voices so far, no real microphone |
-| TLK-07 | Voice with one student | 8 | Next | Differs: The student must accept, and a banner stays up while it is live. [voice tests](crates/rw-console/tests/voice.rs), [interface tests](apps/console/tests/interface/voice.rs), [student window tests](apps/student/tests/windows.rs). Only made-up voices so far |
-| TLK-08 | Record a voice conversation | 8 | Next | Differs: Only while a call the student accepted is live. A WAV file with the teacher left and the student right, or encrypted. [voice tests](crates/rw-console/tests/voice.rs), [interface tests](apps/console/tests/interface/voice.rs), [sound file tests](crates/rw-record/src/sound.rs) |
+| TLK-06 | Teacher's voice to the class | 8 | Tested | The console shows who hears it and whose sound is off. [voice tests](crates/rw-console/tests/voice.rs), [interface tests](apps/console/tests/interface/voice.rs). Only made-up voices so far, no real microphone |
+| TLK-07 | Voice with one student | 8 | Tested | Differs: The student must accept, and a banner stays up while it is live. [voice tests](crates/rw-console/tests/voice.rs), [interface tests](apps/console/tests/interface/voice.rs), [student window tests](apps/student/tests/windows.rs). Only made-up voices so far |
+| TLK-08 | Record a voice conversation | 8 | Tested | Differs: Only while a call the student accepted is live. A WAV file with the teacher left and the student right, or encrypted. [voice tests](crates/rw-console/tests/voice.rs), [interface tests](apps/console/tests/interface/voice.rs), [sound file tests](crates/rw-record/src/sound.rs) |
 
 ## Share
 
