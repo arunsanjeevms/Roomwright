@@ -423,6 +423,8 @@ impl Lesson<'_> {
     }
 
     async fn no_windows(&self) -> anyhow::Result<String> {
+        // A notice about the page file, which Windows shows on some of GitHub's PCs, stays.
+        let _ = output("taskkill", &["/f", "/im", "SystemPropertiesPerformance.exe"]);
         self.ask(Command::Run(RunCommand::ShowDesktop)).await?;
         tokio::time::sleep(Duration::from_secs(1)).await;
         self.picture("3-no-windows").await?;
@@ -493,8 +495,9 @@ impl Lesson<'_> {
         let (handle, pc, mut seen) = (self.teacher.handle.clone(), self.pc, Vec::new());
         let has = |seen: &[u8]| {
             let text = String::from_utf8_lossy(seen);
-            let mut lines = text.lines().map(str::trim);
-            lines.rfind(|line| line.ends_with("_works") && !line.contains('%')).map(str::to_owned)
+            // What stands around it moves the cursor.
+            let mut words = text.split(|letter: char| letter.is_whitespace() || letter == '\x1b');
+            words.rfind(|word| word.ends_with("_NT_works")).map(str::to_owned)
         };
         let said = self.teacher.until("the command line answers", |_, event| {
             if let Some(ConsoleEvent::Terminal {
