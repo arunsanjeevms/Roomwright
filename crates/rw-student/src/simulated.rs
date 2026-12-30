@@ -12,6 +12,7 @@ use std::{
 use jiff::{SignedDuration, Timestamp};
 use rw_media::{
     CaptureError, Frame, ScreenSource, TestPattern,
+    camera::{Camera, CameraError, MadeUpCamera},
     voice::{Listener, Microphone, Moment, SoundError, Speaker, Tone, pitch},
 };
 use rw_policy::apps::TrustedDirs;
@@ -22,9 +23,9 @@ use rw_proto::{
 };
 
 use crate::{
-    AskAgain, CommandLine, Disk, InFront, InUse, Inventory, Machine, MachineRules, News, OpenPage,
-    OpenProgram, Platform, Player, ProcessCost, Scene, ShellSetting, Showing, SimulatedDisk,
-    SimulatedShell, Sounds, Watching, caretaker, made_up_parts, made_up_report,
+    AskAgain, Cameras, CommandLine, Disk, InFront, InUse, Inventory, Machine, MachineRules, News,
+    OpenPage, OpenProgram, Platform, Player, ProcessCost, Scene, ShellSetting, Showing,
+    SimulatedDisk, SimulatedShell, Sounds, Watching, caretaker, made_up_parts, made_up_report,
     simulated_report::card,
 };
 
@@ -87,6 +88,11 @@ pub struct SimulatedPc {
     /// How high the student's own voice is. `None` if there is no microphone.
     voice: Mutex<Option<u32>>,
     is_listened_to: Arc<AtomicBool>,
+    /// Which test pattern its camera shows. `None` if it has none.
+    camera: Mutex<Option<u32>>,
+    is_seen: Arc<AtomicBool>,
+    /// The last picture of themselves that the student was shown.
+    own_picture: Mutex<Option<Frame>>,
     volume: Arc<AtomicU8>,
     /// Why this PC can't do what it is asked.
     trouble: Mutex<Option<String>>,
@@ -145,6 +151,9 @@ impl SimulatedPc {
             heard: Arc::default(),
             voice: Mutex::new(Some(300)),
             is_listened_to: Arc::default(),
+            camera: Mutex::new(Some(seed + 1000)),
+            is_seen: Arc::default(),
+            own_picture: Mutex::default(),
             volume: Arc::new(AtomicU8::new(40)),
             trouble: Mutex::default(),
         }
@@ -273,6 +282,22 @@ impl SimulatedPc {
     /// How high the voice is that can be heard here right now, in hertz.
     pub fn heard(&self) -> Option<u32> {
         *lock(&self.heard)
+    }
+
+    /// Plugs in a camera that shows this test pattern, or takes it away. One that is open
+    /// already stays as it is.
+    pub fn set_camera(&self, pattern: Option<u32>) {
+        *lock(&self.camera) = pattern;
+    }
+
+    /// Whether its camera is on.
+    pub fn is_seen(&self) -> bool {
+        self.is_seen.load(Ordering::Relaxed)
+    }
+
+    /// The last picture of themselves that the student was shown.
+    pub fn own_picture(&self) -> Option<Frame> {
+        lock(&self.own_picture).clone()
     }
 
     /// Gives the student a voice of this height, or takes the microphone away.
@@ -489,6 +514,37 @@ impl Sounds for SimulatedPc {
         let voice = lock(&self.voice).ok_or(SoundError::NoMicrophone)?;
         self.is_listened_to.store(true, Ordering::Relaxed);
         Ok(Box::new(Used(Tone::new(voice), Arc::clone(&self.is_listened_to))))
+    }
+}
+
+/// Its camera is on for as long as this lives.
+struct Seen(MadeUpCamera, Arc<AtomicBool>);
+
+impl Camera for Seen {
+    fn picture(&mut self) -> Result<Frame, CameraError> {
+        self.0.picture()
+    }
+}
+
+impl Drop for Seen {
+    fn drop(&mut self) {
+        self.1.store(false, Ordering::Relaxed);
+    }
+}
+
+impl Cameras for SimulatedPc {
+    fn has_camera(&self) -> bool {
+        lock(&self.camera).is_some()
+    }
+
+    fn open_camera(&self) -> Result<Box<dyn Camera>, CameraError> {
+        let pattern = lock(&self.camera).ok_or(CameraError::Gone)?;
+        self.is_seen.store(true, Ordering::Relaxed);
+        Ok(Box::new(Seen(MadeUpCamera::new(pattern), Arc::clone(&self.is_seen))))
+    }
+
+    fn show_camera(&self, picture: &Frame) {
+        *lock(&self.own_picture) = Some(picture.clone());
     }
 }
 
