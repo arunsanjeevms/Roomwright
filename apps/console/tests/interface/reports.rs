@@ -295,7 +295,7 @@ fn consoles_for_teachers_are_told_that_they_cant_decide() {
 }
 
 #[test]
-fn an_enrolment_file_says_whether_pages_may_be_noted() {
+fn an_enrolment_file_says_what_teachers_may_do_beyond_the_usual() {
     let teacher = Teacher::new();
     let path = teacher.folder.path().join("Lab.rwenrol");
     *teacher.save_as.borrow_mut() = Some(path.clone());
@@ -316,5 +316,16 @@ fn an_enrolment_file_says_whether_pages_may_be_noted() {
     teacher.pick("What this console may do", 1);
     teacher.click("Save file…");
     assert_eq!((made().role, made().may_note_pages), (Role::Teacher, false));
+
+    // Cameras are nothing that anybody can be asked for by accident either.
+    let words = "Teachers may ask students to switch their camera on";
+    assert!(!made().may_ask_for_camera);
+    teacher.click(words);
+    teacher.click("Save file…");
+    assert!(made().may_ask_for_camera);
+    teacher.pick("What this console may do", 0);
+    assert!(!teacher.sees(words));
+    teacher.click("Save file…");
+    assert_eq!((made().role, made().may_ask_for_camera), (Role::Viewer, false));
     teacher.close();
 }
