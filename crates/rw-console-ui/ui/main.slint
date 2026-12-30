@@ -32,6 +32,8 @@ import { AlarmBar, EquipmentRow, EquipmentSheet } from "equipment.slint";
 import { SystemRow, SystemSheet } from "system.slint";
 import { TeacherRow, TeachersSheet } from "teachers.slint";
 import { RecordChip, RecordForm, RecordingRow, RecordingsSheet, RecordSettingsSheet } from "recording.slint";
+import { StorageForm, StorageSheet } from "storage.slint";
+import { EventsForm, EventsSheet } from "events.slint";
 
 export component MainWindow inherits Window {
     // The room
@@ -185,6 +187,21 @@ export component MainWindow inherits Window {
     in property <[TimeRow]> record-times;
     in property <string> record-folder;
     in property <bool> record-password;
+    in property <bool> has-storage;
+    in property <bool> recordings-here;
+    in property <string> storage-now;
+    in property <bool> storage-warns;
+    in-out property <StorageForm> storage-form;
+    in property <bool> storage-secret;
+    in property <bool> storage-trying;
+    in property <bool> storage-asking;
+    in property <string> storage-note;
+    in-out property <EventsForm> events-form;
+    in-out property <string> events-secret;
+    in property <string> events-now;
+    in property <bool> events-warns;
+    in property <bool> events-trying;
+    in property <string> events-note;
     // What has just gone missing, in a sentence. Empty once somebody has seen it.
     in property <string> alarm;
     in property <[EquipmentRow]> equipment;
@@ -330,6 +347,18 @@ export component MainWindow inherits Window {
     callback choose-record-folder;
     callback save-record-settings(password: string, again: string);
     callback leave-record-settings;
+    callback send-recordings;
+    callback send-again;
+    callback storage-form-changed;
+    callback ask-storage-server;
+    callback choose-storage-key;
+    callback try-storage(secret: string);
+    callback save-storage(secret: string);
+    callback leave-storage;
+    callback new-events-secret;
+    callback copy-events-secret;
+    callback try-events;
+    callback save-events;
     callback look;
     callback take-control;
     callback command-line;
@@ -436,6 +465,7 @@ export component MainWindow inherits Window {
             MenuSeparator { }
             MenuItem { title: @tr("Settings…"); enabled: root.free; shortcut: @keys(Control + ","); activated => { root.open(SheetKind.settings); } }
             MenuItem { title: @tr("Action log…"); enabled: root.free; activated => { root.open(SheetKind.action-log); } }
+            MenuItem { title: @tr("Events for other systems…"); enabled: root.free; activated => { root.open(SheetKind.events); } }
             if root.has-teachers: MenuItem { title: @tr("Teachers…"); enabled: root.free; activated => { root.open(SheetKind.teachers); } }
             MenuSeparator { }
             if root.can-sign-out: MenuItem { title: @tr("Sign out"); enabled: root.free; activated => { root.sign-out(); } }
@@ -485,6 +515,7 @@ export component MainWindow inherits Window {
             MenuItem { title: root.audience.recorded ? @tr("Stop recording") : @tr("Record"); enabled: root.anyone || (root.free && root.audience.recorded); shortcut: @keys(Control + Shift + R); activated => { root.toggle-record(); } }
             MenuItem { title: @tr("Recordings…"); enabled: root.free; activated => { root.open(SheetKind.recordings); } }
             MenuItem { title: @tr("How to record…"); enabled: root.free; activated => { root.open(SheetKind.record-settings); } }
+            MenuItem { title: @tr("Storage for recordings…"); enabled: root.free; activated => { root.open(SheetKind.storage); } }
             MenuItem { title: @tr("Reports…"); enabled: root.free; shortcut: @keys(Control + U); activated => { root.open-reports(); } }
             MenuItem { title: @tr("Equipment…"); enabled: root.free && root.known-pcs > 0; shortcut: @keys(Control + I); activated => { root.open(SheetKind.equipment); } }
             MenuSeparator { }
@@ -1267,7 +1298,14 @@ export component MainWindow inherits Window {
         play(row) => { root.play-recording(row); }
         stop-all => { root.stop-recording(); }
         open-other => { root.open-recording(); }
+        has-storage: root.has-storage;
+        chosen-here: root.recordings-here;
+        storage-now: root.storage-now;
+        storage-warns: root.storage-warns;
         change-settings => { root.open(SheetKind.record-settings); }
+        change-storage => { root.open(SheetKind.storage); }
+        send-again => { root.send-again(); }
+        send => { root.send-recordings(); }
         show-folder => { root.show-recording(); }
         save-copy => { root.copy-recordings(); }
         delete => { root.delete-recordings(); }
@@ -1290,6 +1328,37 @@ export component MainWindow inherits Window {
         choose-folder => { root.choose-record-folder(); }
         save(password, again) => { root.save-record-settings(password, again); }
         closed => { root.leave-record-settings(); }
+    }
+
+    if root.sheet == SheetKind.storage: StorageSheet {
+        form <=> root.storage-form;
+        has-secret: root.storage-secret;
+        practice: root.practice;
+        trying: root.storage-trying;
+        asking: root.storage-asking;
+        note: root.storage-note;
+        problem: root.problem;
+        form-changed => { root.storage-form-changed(); }
+        ask-server => { root.ask-storage-server(); }
+        choose-key => { root.choose-storage-key(); }
+        try-out(secret) => { root.try-storage(secret); }
+        save(secret) => { root.save-storage(secret); }
+        closed => { root.leave-storage(); }
+    }
+
+    if root.sheet == SheetKind.events: EventsSheet {
+        form <=> root.events-form;
+        secret <=> root.events-secret;
+        now: root.events-now;
+        warns: root.events-warns;
+        trying: root.events-trying;
+        note: root.events-note;
+        problem: root.problem;
+        new-secret => { root.new-events-secret(); }
+        copy-secret => { root.copy-events-secret(); }
+        try-out => { root.try-events(); }
+        save => { root.save-events(); }
+        closed => { root.close-sheet(); }
     }
 
     if root.sheet == SheetKind.message: MessageSheet {
