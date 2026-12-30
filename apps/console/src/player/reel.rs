@@ -1,4 +1,4 @@
-//! Reads a recording and turns it into pictures, on a thread of its own.
+//! Reads a recording and turns it into pictures or sound, on a thread of its own.
 
 use std::{
     io,
@@ -8,11 +8,16 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rw_media::{Frame, H264Decoder, jpeg};
+use rw_media::{
+    Frame, H264Decoder, jpeg,
+    voice::{Open, RATE, Speaker},
+};
 use rw_record::{
-    Film, FilmError, FilmFile, PasswordLock, PictureFolder, RecordingKey, is_picture_name,
+    Film, FilmError, FilmFile, PasswordLock, PictureFolder, RecordingKey, Sound, is_picture_name,
 };
 use slint::{Rgba8Pixel, SharedPixelBuffer};
+
+use super::voices::{self, Waves};
 
 pub type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
@@ -34,21 +39,29 @@ pub enum News {
     Unlocked(RecordingKey),
     /// Some of it can't be read.
     Damaged,
+    /// It can't be heard on this PC, and why.
+    Silent(String),
 }
 
 /// What there is to see.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Contents {
-    /// When each picture is due, in milliseconds after the first.
+    /// When each picture is due, in milliseconds after the first. In a conversation, when
+    /// somebody speaks.
     pub times: Vec<u64>,
     pub length: u64,
     /// In milliseconds since 1970, if the file says so.
     pub began: Option<i64>,
     pub title: String,
+    /// How loud a conversation is. `None` if there are pictures.
+    pub waves: Option<Waves>,
 }
 
-enum Wish {
+pub enum Wish {
     Show(usize),
+    /// Plays the sound from this millisecond on, or nothing. A conversation that plays
+    /// already goes on unless it is somewhere else.
+    Hear(Option<u64>),
     Unlock(String),
 }
 
@@ -59,12 +72,13 @@ impl Reel {
     pub fn open(
         path: PathBuf,
         keys: Vec<RecordingKey>,
+        speaker: Open<dyn Speaker>,
         tell: impl Fn(News) + Send + 'static,
     ) -> io::Result<Self> {
         let (wishes, inbox) = channel();
         thread::Builder::new()
             .name("rw-player".into())
-            .spawn(move || run(&path, &keys, &inbox, &tell))?;
+            .spawn(move || run((&path, &keys), &speaker, &inbox, &tell))?;
         Ok(Self(wishes))
     }
 
@@ -72,13 +86,22 @@ impl Reel {
         let _ = self.0.send(Wish::Show(index));
     }
 
+    pub fn hear(&self, at: Option<u64>) {
+        let _ = self.0.send(Wish::Hear(at));
+    }
+
     pub fn unlock(&self, password: &str) {
         let _ = self.0.send(Wish::Unlock(password.to_owned()));
     }
 }
 
-fn run(path: &Path, keys: &[RecordingKey], inbox: &Receiver<Wish>, tell: &dyn Fn(News)) {
-    let mut source = match Source::open(path, keys) {
+fn run(
+    (path, keys): (&Path, &[RecordingKey]),
+    speaker: &Open<dyn Speaker>,
+    inbox: &Receiver<Wish>,
+    tell: &dyn Fn(News),
+) {
+    let source = match Source::open(path, keys) {
         Ok(source) => source,
         Err(FilmError::Locked(lock)) => match unlock(path, &lock, inbox, tell) {
             Some(source) => source,
@@ -86,12 +109,27 @@ fn run(path: &Path, keys: &[RecordingKey], inbox: &Receiver<Wish>, tell: &dyn Fn
         },
         Err(error) => return tell(News::Failed(explain(&error))),
     };
-    let contents = source.contents();
-    if contents.times.is_empty() {
-        return tell(News::Failed("There are no pictures in it yet.".into()));
+    match source {
+        Source::Voices(mut sound) => {
+            let contents = match voices::look_through(&mut sound) {
+                Ok(contents) => contents,
+                Err(error) => return tell(News::Failed(explain(&error))),
+            };
+            if contents.times.is_empty() {
+                return tell(News::Failed("Nobody has said anything in it yet.".into()));
+            }
+            tell(News::Opened(contents));
+            voices::play(&mut sound, speaker, inbox, tell);
+        }
+        Source::Pictures(mut source) => {
+            let contents = source.contents();
+            if contents.times.is_empty() {
+                return tell(News::Failed("There are no pictures in it yet.".into()));
+            }
+            tell(News::Opened(contents));
+            play(&mut source, inbox, tell);
+        }
     }
-    tell(News::Opened(contents));
-    play(&mut source, inbox, tell);
 }
 
 /// Asks for the password until it fits. `None` if the window is gone or the file can't
@@ -122,7 +160,7 @@ fn unlock(
     }
 }
 
-fn play(source: &mut Source, inbox: &Receiver<Wish>, tell: &dyn Fn(News)) {
+fn play(source: &mut Pictures, inbox: &Receiver<Wish>, tell: &dyn Fn(News)) {
     let mut wanted = None;
     let mut told_damage = false;
     let mut shown = Instant::now();
@@ -140,7 +178,7 @@ fn play(source: &mut Source, inbox: &Receiver<Wish>, tell: &dyn Fn(News)) {
                         shown = Instant::now();
                     }
                 }
-                Ok(Wish::Unlock(_)) => {}
+                Ok(Wish::Unlock(_) | Wish::Hear(_)) => {}
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
             }
@@ -179,8 +217,13 @@ struct Step {
 }
 
 enum Source {
+    Voices(Sound<FilmFile>),
+    Pictures(Pictures),
+}
+
+enum Pictures {
     Film(Box<FilmSource>),
-    Pictures(PictureFolder),
+    Folder(PictureFolder),
 }
 
 struct FilmSource {
@@ -196,12 +239,21 @@ impl Source {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let folder = path.parent().filter(|_| is_picture_name(&name));
         if let Some(folder) = folder.or(path.is_dir().then_some(path)) {
-            return Ok(Self::Pictures(PictureFolder::open(folder)?));
+            return Ok(Self::Pictures(Pictures::Folder(PictureFolder::open(folder)?)));
+        }
+        // An encrypted file doesn't tell from outside what is in it.
+        match Sound::open_path(path, keys) {
+            Ok(sound) if sound.rate() == RATE => return Ok(Self::Voices(sound)),
+            Err(FilmError::Locked(lock)) => return Err(FilmError::Locked(lock)),
+            _ => {}
         }
         let film = Film::open_path(path, keys)?;
-        Ok(Self::Film(Box::new(FilmSource { film, decoder: None, current: None })))
+        let film = FilmSource { film, decoder: None, current: None };
+        Ok(Self::Pictures(Pictures::Film(Box::new(film))))
     }
+}
 
+impl Pictures {
     fn contents(&self) -> Contents {
         match self {
             Self::Film(source) => {
@@ -211,12 +263,13 @@ impl Source {
                     length: source.film.length(),
                     began: (header.began > 0).then_some(header.began),
                     title: header.title.clone(),
+                    waves: None,
                 }
             }
-            Self::Pictures(pictures) => {
+            Self::Folder(pictures) => {
                 let times: Vec<u64> = pictures.times().collect();
                 let length = times.last().map_or(0, |last| last + 1000);
-                Contents { times, length, began: None, title: String::new() }
+                Contents { times, length, began: None, title: String::new(), waves: None }
             }
         }
     }
@@ -224,7 +277,7 @@ impl Source {
     fn go_towards(&mut self, target: usize) -> Result<Step, FilmError> {
         match self {
             Self::Film(source) => source.go_towards(target),
-            Self::Pictures(pictures) => {
+            Self::Folder(pictures) => {
                 let frame = jpeg::decode(&pictures.read(target)?, MOST_PIXELS);
                 let frame = frame.map_err(|_| FilmError::Damaged)?;
                 Ok(Step { frame: Some(frame), is_there: true })
@@ -279,11 +332,18 @@ fn explain(error: &FilmError) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs::File, sync::mpsc::RecvTimeoutError};
+    use std::{
+        fs::File,
+        sync::{Arc, mpsc::RecvTimeoutError},
+    };
 
-    use rw_media::{H264Encoder, TestPattern, h264::probe};
+    use rw_media::{
+        H264Encoder, TestPattern,
+        h264::probe,
+        voice::{Listener, SAMPLES, SoundError, Tone, pitch},
+    };
     use rw_proto::MediaPayload;
-    use rw_record::{FilmWriter, Header, Kind, Parameters, picture_name};
+    use rw_record::{FilmWriter, Header, Kind, Parameters, SoundWriter, picture_name};
 
     use super::*;
 
@@ -321,8 +381,12 @@ mod tests {
 
     impl Watcher {
         fn new(path: &Path, keys: Vec<RecordingKey>) -> Self {
+            Self::with_speaker(path, keys, Arc::new(|| Err(SoundError::NoSpeaker)))
+        }
+
+        fn with_speaker(path: &Path, keys: Vec<RecordingKey>, speaker: Open<dyn Speaker>) -> Self {
             let (tell, news) = channel();
-            let reel = Reel::open(path.to_owned(), keys, move |news| {
+            let reel = Reel::open(path.to_owned(), keys, speaker, move |news| {
                 let _ = tell.send(news);
             });
             Self { reel: reel.unwrap(), news }
@@ -424,6 +488,83 @@ mod tests {
             assert_eq!(watcher.opened().times, [0, 2000, 4000]);
             watcher.sees(2);
         }
+    }
+
+    /// The teacher speaks for two seconds, nobody does for eight, and then the student does
+    /// for two.
+    fn conversation(path: &Path, key: Option<&RecordingKey>) {
+        let file = File::options().read(true).write(true).create_new(true).open(path).unwrap();
+        let file = FilmFile::create(file, key).unwrap();
+        let mut writer = SoundWriter::new(file, RATE, "Amira Khan").unwrap();
+        for at in 0..300 {
+            let teacher = Tone::moment(700, at, if at < 50 { 0.3 } else { 0.0 });
+            let student = Tone::moment(300, at, if at >= 250 { 0.3 } else { 0.0 });
+            let pairs: Vec<_> = (0..SAMPLES).map(|it| [teacher[it], student[it]]).collect();
+            writer.add(&pairs).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn a_conversation_is_heard_from_any_place() {
+        let folder = tempfile::tempdir().unwrap();
+        let key = RecordingKey::new("blue whale 7").unwrap();
+        for (name, key) in [("talk.wav", None), ("talk.rwrec", Some(key))] {
+            let path = folder.path().join(name);
+            conversation(&path, key.as_ref());
+            let (say, heard) = channel();
+            let speaker: Open<dyn Speaker> = Arc::new(move || {
+                let say = say.clone();
+                Ok(Box::new(Listener::new(
+                    || 60,
+                    move |moment| {
+                        let _ = say.send(pitch(moment));
+                    },
+                )))
+            });
+            let watcher = Watcher::with_speaker(&path, key.into_iter().collect(), speaker);
+            let contents = watcher.opened();
+            assert_eq!((contents.length, contents.title.as_str()), (12_000, "Amira Khan"));
+            assert_eq!((contents.times[0], contents.times[1]), (0, 40), "it begins at once");
+            let gap = contents.times.windows(2).find(|two| two[1] - two[0] > 1000).unwrap();
+            assert_eq!(gap, [1960 - 200, 10_000 - 200]);
+            let [teacher, student] = contents.waves.unwrap();
+            let loud = |wave: &[f32]| wave.iter().filter(|bar| **bar > 0.2).count();
+            assert!((25..=28).contains(&loud(&teacher)) && teacher[0] > 0.2, "{teacher:?}");
+            assert!((25..=28).contains(&loud(&student)) && student[159] > 0.2, "{student:?}");
+
+            let is_near = |heard: Option<u32>, wanted: u32| {
+                heard.is_some_and(|heard| heard.abs_diff(wanted) * 15 < wanted)
+            };
+            let wait_for = |what: &dyn Fn(Option<u32>) -> bool| {
+                let limit = Duration::from_secs(20);
+                while !what(heard.recv_timeout(limit).expect("some sound")) {}
+            };
+            watcher.reel.hear(Some(0));
+            wait_for(&|heard| is_near(heard, 700));
+            watcher.reel.hear(Some(5000));
+            wait_for(&|heard| heard.is_none());
+            watcher.reel.hear(Some(10_500));
+            wait_for(&|heard| is_near(heard, 300));
+            watcher.reel.hear(None);
+            // What is on its way already may still come.
+            while heard.recv_timeout(Duration::from_millis(400)).is_ok() {}
+        }
+    }
+
+    #[test]
+    fn a_pc_without_loudspeakers_says_so_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("talk.wav");
+        conversation(&path, None);
+        let watcher = Watcher::new(&path, Vec::new());
+        watcher.opened();
+        watcher.reel.hear(Some(0));
+        let News::Silent(reason) = watcher.next() else { panic!("nobody said why") };
+        assert_eq!(reason, SoundError::NoSpeaker.to_string());
+        watcher.reel.hear(Some(40));
+        let more = watcher.news.recv_timeout(Duration::from_millis(1500));
+        assert!(matches!(more, Err(RecvTimeoutError::Timeout)));
     }
 
     #[test]
