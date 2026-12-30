@@ -111,6 +111,7 @@ mod tests {
         let _com = Com::start().unwrap();
         let program = Path::new(r"C:\Program Files\Thïng\thing.exe");
         let rule = rule("Thing", "Lets others in", program).unwrap();
+        // SAFETY: COM is running on this thread.
         unsafe {
             assert_eq!(rule.Name().unwrap(), "Thing");
             assert_eq!(rule.ApplicationName().unwrap(), *program.to_string_lossy());
