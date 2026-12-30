@@ -51,9 +51,9 @@ async fn everybody_on_a_server_has_a_desk() {
     let enrolled: EnrolledConsole = teacher.enrolment(Role::Teacher).into();
     let vouched_for = EnrolledConsole { token: None, ..enrolled.clone() };
     let folders = [(); 3].map(|()| TempDir::new().unwrap());
-    let amira = node(&folders[0], "amira (TS-01)", 1, vouched_for.clone(), Kind::Workplace).await;
-    let hugo = node(&folders[1], "hugo (TS-01)", 2, vouched_for, Kind::Workplace).await;
-    let (tell, there) = watch::channel(vec![told(&amira, "amira (TS-01)")]);
+    let amira = node(&folders[0], "amira", 1, vouched_for.clone(), Kind::Workplace).await;
+    let hugo = node(&folders[1], "hugo", 2, vouched_for, Kind::Workplace).await;
+    let (tell, there) = watch::channel(vec![told(&amira, "amira")]);
     let server = node(&folders[2], "TS-01", 3, enrolled, Kind::Server(there)).await;
     let handle = teacher.handle.clone();
     let names = |handle: &rw_console::ConsoleHandle| {
@@ -65,8 +65,8 @@ async fn everybody_on_a_server_has_a_desk() {
     // Nobody has to do anything but add the server.
     handle.add_by_address(server.address().to_string()).await.unwrap();
     teacher.wait_for_link(amira.public_key(), LinkState::Online).await;
-    assert_eq!(names(&handle), ["TS-01", "amira (TS-01)"]);
-    tell.send_modify(|there| there.push(told(&hugo, "hugo (TS-01)")));
+    assert_eq!(names(&handle), ["TS-01", "amira"]);
+    tell.send_modify(|there| there.push(told(&hugo, "hugo")));
     teacher.wait_for_link(hugo.public_key(), LinkState::Online).await;
     assert_eq!(handle.settings().pc(&hugo.public_key()).unwrap().server, Some(server.public_key()));
 
@@ -102,7 +102,7 @@ async fn everybody_on_a_server_has_a_desk() {
         handle.settings().pcs.iter().filter(|pc| handle.is_online(&pc.key)).count() == 2
     })
     .await;
-    assert_eq!(names(&handle), ["TS-01", "amira (TS-01)", "hugo (TS-01)"]);
+    assert_eq!(names(&handle), ["TS-01", "amira", "hugo"]);
     handle.request(&key, look.clone()).await.unwrap();
 
     // Without the server, nobody is left.
@@ -126,7 +126,7 @@ async fn nobody_speaks_for_somebody_elses_pc() {
     let lie = Workplace { key: theirs, name: "mine now".into(), port: 1 };
     let stranger = Workplace {
         key: Identity::generate().unwrap().public(),
-        name: "nobody (TS-66)".into(),
+        name: "nobody".into(),
         // Somebody else answers there.
         port: honest.node.address().port(),
     };
