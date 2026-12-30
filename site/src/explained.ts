@@ -1,47 +1,58 @@
-/** What each part of the feature list is for, by its title there. */
-export const chapters: Record<string, { icon: string; text: string }> = {
+/** What each part of the feature list is for, by its title there, and its chapter in the guide. */
+export const chapters: Record<string, { icon: string; guide: string; text: string }> = {
   "See the class": {
     icon: "plan",
+    guide: "see",
     text: "Every desk where it really stands, with what is on its screen.",
   },
   "Help a student": {
     icon: "pointer",
+    guide: "help",
     text: "Look closer, take the mouse, or ask everyone to look up.",
   },
   Talk: {
     icon: "message",
+    guide: "talk",
     text: "Reach everyone without raising your voice, and hear from students who don’t like to raise theirs.",
   },
   Share: {
     icon: "share",
+    guide: "share",
     text: "One screen for the whole class, without a projector.",
   },
   Files: {
     icon: "files",
+    guide: "files",
     text: "Worksheets out at the start, finished work in at the end.",
   },
   Rules: {
     icon: "rules",
+    guide: "rules",
     text: "What students can open, and for how long.",
   },
   "Run the PCs": {
     icon: "power",
+    guide: "run",
     text: "The lab from your chair: switched on, quiet, and on the right page.",
   },
   "Record and report": {
     icon: "report",
+    guide: "record",
     text: "What happened, kept only as long and as closely as your school allows.",
   },
   Manage: {
     icon: "settings",
+    guide: "manage",
     text: "Who may do what, and on which PCs.",
   },
   Connect: {
     icon: "open",
+    guide: "connect",
     text: "Your own storage and systems, if you want them. Roomwright needs none of these.",
   },
   Install: {
     icon: "download",
+    guide: "start",
     text: "From one file to a whole lab.",
   },
 };
