@@ -13,6 +13,8 @@ export interface Feature {
 export interface Group {
   title: string;
   icon: string;
+  /** The name of its chapter in the guide. */
+  guide: string;
   text: string;
   features: Feature[];
 }
@@ -52,7 +54,7 @@ export const features = groups.flatMap((group) => group.features);
 export const stateNames: Record<State, string> = {
   works: "Works now",
   next: "In the next version",
-  built: "Half built",
+  built: "Still being tested",
   planned: "Planned",
 };
 
