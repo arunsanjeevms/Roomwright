@@ -161,18 +161,18 @@ fn states(voice: &Voice) -> HashMap<PublicKey, VoiceState> {
 
 /// What the bar says.
 #[derive(Debug, Default, PartialEq)]
-struct Told {
-    words: Vec<String>,
-    /// Somebody doesn't hear what they should.
-    warns: bool,
+pub(crate) struct Told {
+    pub words: Vec<String>,
+    /// Something isn't as it should be.
+    pub warns: bool,
 }
 
 impl Told {
-    fn say(&mut self, words: impl Into<String>) {
+    pub fn say(&mut self, words: impl Into<String>) {
         self.words.push(words.into());
     }
 
-    fn warn(&mut self, words: impl Into<String>) {
+    pub fn warn(&mut self, words: impl Into<String>) {
         self.say(words);
         self.warns = true;
     }
