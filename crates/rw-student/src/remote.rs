@@ -18,10 +18,11 @@ use std::{
 };
 
 use rw_proto::{
-    Command, HelpCommand, Hold, InputEvent, Letter, LookCommand, MediaPacket, RecordOptions,
-    Refusal, Reply, RunCommand, ScreenState, SealedCommand, ShareCommand, ShareEvent, ShareOptions,
-    StreamId, StudentEvent, StudentStatus, TalkCommand, TerminalCommand, TerminalEvent, TerminalId,
-    ViewOptions, WallOptions, decode, encode,
+    CallId, Command, HelpCommand, Hold, HungUp, InputEvent, Letter, LookCommand, MediaPacket,
+    RecordOptions, Refusal, Reply, RunCommand, ScreenState, SealedCommand, ShareCommand,
+    ShareEvent, ShareOptions, StreamId, StudentEvent, StudentStatus, TalkCommand, TerminalCommand,
+    TerminalEvent, TerminalId, ViewOptions, VoiceCommand, VoiceEvent, VoicePacket, WallOptions,
+    decode, encode,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::{
@@ -44,6 +45,9 @@ const PICTURES_AHEAD: u32 = 2;
 /// Pictures of a shared screen on their way to the agent. It asks for a complete
 /// one after missing any.
 const SHARED_AHEAD: u32 = 8;
+/// Moments of a voice on their way to the agent: a second. Whatever is older isn't worth
+/// hearing any more.
+const VOICE_AHEAD: u32 = 25;
 /// Larger messages mean that the two sides no longer understand each other.
 const LARGEST_MESSAGE: usize = 64 * 1024 * 1024;
 
@@ -70,6 +74,10 @@ enum ToAgent {
         session: SessionId,
         packet: MediaPacket,
     },
+    Voice {
+        session: SessionId,
+        packet: VoicePacket,
+    },
     /// A countdown that the student has to see, or none.
     Announce(Option<Leaving>),
     Rules(Option<Box<RulesHere>>),
@@ -84,6 +92,7 @@ enum FromAgent {
     Reply { id: u32, result: Result<Reply, Refusal> },
     Media { session: SessionId, packet: MediaPacket },
     Event { session: SessionId, event: StudentEvent },
+    Voice { session: SessionId, packet: VoicePacket },
     ToWarden(ToWarden),
     ToNotekeeper(Glance),
 }
@@ -135,6 +144,10 @@ impl ConsolePort for PipePort {
             return false;
         }
         self.out.send(FromAgent::Media { session: self.session, packet }).is_ok()
+    }
+
+    fn send_voice(&self, packet: VoicePacket) {
+        let _ = self.out.send(FromAgent::Voice { session: self.session, packet });
     }
 
     fn send_event(&self, event: StudentEvent) {
@@ -230,6 +243,7 @@ pub async fn run_agent(
             }
             ToAgent::Input { session, event } => desk.input(session, event).await,
             ToAgent::Picture { session, packet } => desk.picture(session, packet),
+            ToAgent::Voice { session, packet } => desk.voice(session, packet),
             ToAgent::Announce(leaving) => desk.announce(leaving).await,
             ToAgent::Rules(rules) => desk.rules(rules.map(|rules| *rules), warden.clone()).await,
             ToAgent::Time(time) => desk.time(time).await,
@@ -283,6 +297,10 @@ struct Known {
     staying: Vec<Letter>,
     share: Option<ShareOptions>,
     loudest: Option<u8>,
+    /// The teacher speaks. The next agent plays it too.
+    speech: Option<CallId>,
+    /// A call that is only about whoever is signed in now.
+    call: Option<CallId>,
     /// Command lines that are open in the current agent. They end with it.
     terminals: HashSet<TerminalId>,
 }
@@ -297,6 +315,8 @@ struct Connected {
     out: mpsc::UnboundedSender<ToAgent>,
     /// Pictures of shared screens that aren't written to the pipe yet.
     shared: Arc<AtomicU32>,
+    /// The same for voices.
+    voices: Arc<AtomicU32>,
     tasks: [JoinHandle<()>; 2],
     _gone: watch::Sender<()>,
 }
@@ -464,6 +484,14 @@ impl Board {
                     self.tell(ToAgent::Picture { session, packet });
                 }
             }
+            Order::Voice { session, packet } => {
+                if let Some(agent) = &self.agent
+                    && agent.voices.load(Ordering::Relaxed) < VOICE_AHEAD
+                {
+                    agent.voices.fetch_add(1, Ordering::Relaxed);
+                    self.tell(ToAgent::Voice { session, packet });
+                }
+            }
             Order::Announce(leaving) => {
                 self.leaving.clone_from(&leaving);
                 self.tell(ToAgent::Announce(leaving));
@@ -566,17 +594,19 @@ impl Board {
         let number = self.number;
         let Agent { from, mut to, gone } = agent;
         let (out, mut waiting) = mpsc::unbounded_channel::<ToAgent>();
-        let shared = Arc::new(AtomicU32::new(0));
+        let (shared, voices) = (Arc::<AtomicU32>::default(), Arc::<AtomicU32>::default());
         let writer = tokio::spawn({
-            let shared = Arc::clone(&shared);
+            let (shared, voices) = (Arc::clone(&shared), Arc::clone(&voices));
             async move {
                 while let Some(message) = waiting.recv().await {
                     if write(&mut to, &message).await.is_err() {
                         return;
                     }
-                    if matches!(message, ToAgent::Picture { .. }) {
-                        shared.fetch_sub(1, Ordering::Relaxed);
-                    }
+                    match message {
+                        ToAgent::Picture { .. } => shared.fetch_sub(1, Ordering::Relaxed),
+                        ToAgent::Voice { .. } => voices.fetch_sub(1, Ordering::Relaxed),
+                        _ => 0,
+                    };
                 }
             }
         });
@@ -598,7 +628,7 @@ impl Board {
                 }
             }
         });
-        self.agent = Some(Connected { out, shared, tasks: [reader, writer], _gone: gone });
+        self.agent = Some(Connected { out, shared, voices, tasks: [reader, writer], _gone: gone });
 
         // Catch up with everything the consoles have asked for so far.
         let mut again: Vec<(SessionId, Command)> = Vec::new();
@@ -702,6 +732,11 @@ impl Board {
                         known.terminals.remove(id);
                     }
                     known.port.send_event(event);
+                }
+            }
+            Some(FromAgent::Voice { session, packet }) => {
+                if let Some(known) = self.sessions.get(&session) {
+                    known.port.send_voice(packet);
                 }
             }
             Some(FromAgent::ToWarden(message)) => {
