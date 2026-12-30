@@ -435,8 +435,11 @@ mod tests {
             pc.run(&command).unwrap();
         }
         pc.limit_volume(Some(10));
-        assert_eq!(pc.status().user.as_deref(), Some("student1"));
+        // Neither the real loudspeakers nor the real microphone.
         let stand_in = pc.stand_in.as_ref().unwrap();
+        let (_speaker, _microphone) = (pc.open_speaker().unwrap(), pc.open_microphone().unwrap());
+        assert!(stand_in.is_listened_to());
+        assert_eq!(pc.status().user.as_deref(), Some("student1"));
         for folder in [Folder::Documents, Folder::Other(r"C:\Windows".into())] {
             let practice = std::env::temp_dir().join("Roomwright practice");
             assert!(pc.disk().folder(&folder).unwrap().starts_with(practice));
