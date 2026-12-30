@@ -107,6 +107,7 @@ export component MainWindow inherits Window {
     // Dialog contents
     in property <[FoundPc]> found;
     in property <bool> searching;
+    in property <bool> looking;
     in property <string> saved-to;
     in property <string> problem;
     in property <[string]> groups;
@@ -403,6 +404,7 @@ export component MainWindow inherits Window {
     callback save-settings(settings: SettingsView);
     callback create-file(role: int, hours: int, pages: bool, cameras: bool);
     callback add-address(address: string);
+    callback add-found;
     callback search-network;
     callback tidy-plan;
     callback open-practice;
@@ -1000,10 +1002,12 @@ export component MainWindow inherits Window {
     if root.sheet == SheetKind.add-pcs: AddPcsSheet {
         found: root.found;
         searching: root.searching;
+        looking: root.looking;
         saved-to: root.saved-to;
         problem: root.problem;
         create-file(role, hours, pages, cameras) => { root.create-file(role, hours, pages, cameras); }
         add-address(address) => { root.add-address(address); }
+        add-found => { root.add-found(); }
         search => { root.search-network(); }
         closed => { root.close-sheet(); }
         init => { self.focus(); }

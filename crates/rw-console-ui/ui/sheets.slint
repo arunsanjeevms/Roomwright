@@ -61,12 +61,15 @@ component Step {
 export component AddPcsSheet inherits Sheet {
     in property <[FoundPc]> found;
     in property <bool> searching;
+    // Whether new PCs turn up without anyone searching.
+    in property <bool> looking;
     in property <string> saved-to;
     in property <string> problem;
     // Whether the PCs may note every page, and not only names of websites, and whether
     // teachers may ask for cameras.
     callback create-file(role: int, hours: int, pages: bool, cameras: bool);
     callback add-address(address: string);
+    callback add-found;
     callback search;
 
     property <[int]> hours: [1, 24, 168, 720];
@@ -146,14 +149,19 @@ export component AddPcsSheet inherits Sheet {
         title: @tr("Run the Roomwright installer on each student PC");
 
         Words {
-            text: @tr("Not possible with this version yet: the program for student PCs is still being tested and comes with a later installer. Until then, the practice class in the Help menu shows how everything works.");
+            text: @tr("It is the same installer as on this PC: choose “Students” there. Put the enrolment file beside it, on a USB stick for example. An administrator has to agree on each PC.");
             wrap: word-wrap;
         }
     }
 
     Step {
         number: "3";
-        title: @tr("If a PC doesn't appear, add it yourself");
+        title: @tr("Add the PCs");
+
+        if root.looking && root.found.length == 0: Words {
+            text: @tr("PCs on this network turn up here by themselves, a few seconds after they were set up. For others, type the address.");
+            wrap: word-wrap;
+        }
 
         HorizontalLayout {
             spacing: 8px;
@@ -184,7 +192,12 @@ export component AddPcsSheet inherits Sheet {
             cross-axis-alignment: center;
             Words { horizontal-stretch: 1; text: pc.name; font-weight: 500; overflow: elide; }
             Fine { text: pc.address; }
-            PushButton { text: @tr("Add"); clicked => { root.add-address(pc.address); } }
+            PushButton { text: @tr("Add"); label: @tr("Add {}", pc.name); enabled: !root.searching; clicked => { root.add-address(pc.address); } }
+        }
+
+        if root.found.length > 1: HorizontalLayout {
+            alignment: end;
+            PushButton { text: @tr("Add all {}", root.found.length); icon: Icons.plus; tone: Tone.primary; enabled: !root.searching; clicked => { root.add-found(); } }
         }
     }
 

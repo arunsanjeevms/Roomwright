@@ -45,7 +45,7 @@ use std::{
 
 use i_slint_backend_testing::ElementHandle;
 use jiff::Timestamp;
-use roomwright_console::ui::{DeskState, SheetKind};
+use roomwright_console::ui::{DeskState, FoundPc, SheetKind};
 use rw_console::{ConsoleSettings, KnownPc, Place, WindowPlace};
 use rw_link::{EnrolmentFile, Identity, discover};
 use rw_proto::{
@@ -132,10 +132,42 @@ fn searching_finds_enrolled_pcs() {
     teacher.until("the PC is found", || window.get_found().row_count() == 1);
     let found = window.get_found().row_data(0).unwrap();
     assert_eq!(found.name, "LAB-03");
-    // The last "Add" button belongs to the PC that was found.
-    teacher.click("Add");
+    teacher.click("Add LAB-03");
     teacher.until("the PC joins", || teacher.names() == ["LAB-03"]);
     teacher.until("it leaves the list", || window.get_found().row_count() == 0);
+    teacher.close();
+}
+
+/// Whoever has just set up a whole room neither searches nor adds every PC by itself.
+#[test]
+fn new_pcs_turn_up_and_are_added_together() {
+    let teacher = Teacher::new();
+    let students = [("LAB-03", teacher.enrol(3)), ("LAB-04", teacher.enrol(4))];
+    let console = teacher.handle().public_key();
+    for (name, student) in &students {
+        let socket = teacher.runtime.block_on(tokio::net::UdpSocket::bind("127.0.0.1:0")).unwrap();
+        teacher.search_targets.borrow_mut().push(socket.local_addr().unwrap());
+        let (name, port) = ((*name).to_owned(), student.node.address().port());
+        teacher.runtime.spawn(discover::answer(socket, name, port, move |key| *key == console));
+    }
+    teacher.click("Add PCs");
+    let window = teacher.app.window();
+    teacher.until("both are found", || window.get_found().row_count() == 2);
+    assert!(window.get_looking() && window.get_problem().is_empty());
+
+    // One of them is switched off again.
+    let gone = teacher.runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+    let address = gone.local_addr().unwrap().to_string();
+    drop(gone);
+    let mut found: Vec<_> = window.get_found().iter().collect();
+    let off = FoundPc { name: "LAB-09".into(), address: address.as_str().into() };
+    found.push(off);
+    window.set_found(slint::ModelRc::new(slint::VecModel::from(found)));
+    teacher.click("Add all 3");
+    teacher.until("the others join", || teacher.names().len() == 2);
+    teacher.until("only one is left", || window.get_found().row_count() == 1);
+    let problem = window.get_problem();
+    assert!(problem.starts_with("LAB-09 could not be added: "), "{problem}");
     teacher.close();
 }
 
