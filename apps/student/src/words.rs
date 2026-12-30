@@ -102,9 +102,12 @@ pub fn pause(state: ScreenState) -> &'static str {
 }
 
 /// Everyone who is connected, and what each of them can see and hear.
-pub fn viewers(watching: &Watching, voice: Option<&VoiceHere>) -> Vec<ViewerRow> {
+pub fn viewers(scene: &Scene) -> Vec<ViewerRow> {
+    let watching = &scene.watching;
+    let camera = scene.camera.as_ref().filter(|camera| camera.stage == CameraStage::On);
     let row = |name: &String| {
-        let voice = voice.filter(|voice| voice.from == *name).map(|voice| voice.stage);
+        let voice =
+            scene.voice.as_ref().filter(|voice| voice.from == *name).map(|voice| voice.stage);
         let (note, active) = if watching.control.as_ref() == Some(name) {
             ("Is using your mouse and keyboard", true)
         } else if watching.command_line.contains(name) {
@@ -129,6 +132,12 @@ pub fn viewers(watching: &Watching, voice: Option<&VoiceHere>) -> Vec<ViewerRow>
             }
             Some(VoiceStage::Speech) => (format!("{note}. Is speaking to you."), true),
             _ => (note, active),
+        };
+        let (note, active) = if camera.is_some_and(|camera| camera.from == *name) {
+            let end = if note.ends_with('.') { "" } else { "." };
+            (format!("{note}{end} Sees you through your camera."), true)
+        } else {
+            (note, active)
         };
         ViewerRow { name: name.into(), note: note.into(), active }
     };
