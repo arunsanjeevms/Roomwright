@@ -36,6 +36,7 @@ use crate::{
     session::{self, Ended, Session},
     share::Show,
     usage::UsageDesk,
+    voice::{Levels, Line},
     wake,
 };
 
@@ -257,6 +258,11 @@ pub(crate) struct Shared {
     /// The screen that is on show. There is only one at a time.
     share: Mutex<Option<Show>>,
     next_share: AtomicU32,
+    /// The teacher's voice. It goes one way at a time too.
+    pub(crate) voice: Mutex<Option<Line>>,
+    next_call: AtomicU32,
+    pub(crate) levels: Arc<Levels>,
+    pub(crate) sound: Sound,
     pub(crate) moves: Moves,
     pub(crate) recordings: Recordings,
     pub(crate) usage: UsageDesk,
@@ -598,6 +604,17 @@ impl Shared {
         Ok(())
     }
 
+    pub(crate) fn next_call(&self) -> CallId {
+        CallId(self.next_call.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// Puts something into the log that no command did.
+    pub(crate) fn note(&self, actor: String, target: String, action: &str) {
+        let (action, detail) = (action.to_owned(), String::new());
+        let record = ActionRecord { actor, target, action, detail, outcome: Outcome::Done };
+        self.log.write(Timestamp::now(), record);
+    }
+
     /// To be held by whatever has to end before the console is closed.
     pub(crate) fn whole(&self) -> Arc<()> {
         Arc::clone(&self.whole)
@@ -719,6 +736,10 @@ impl Console {
             in_place: Mutex::default(),
             share: Mutex::default(),
             next_share: AtomicU32::new(FIRST_SHARE),
+            voice: Mutex::default(),
+            next_call: AtomicU32::new(1),
+            levels: Arc::default(),
+            sound: config.sound,
             moves: Moves::new(speed_limit),
             recordings,
             usage,
@@ -778,6 +799,8 @@ impl Drop for Console {
         if let Some(show) = lock(&self.shared.share).take() {
             show.audience.end();
         }
+        // And this one the threads that use the microphone and the loudspeakers.
+        lock(&self.shared.voice).take();
         if let Some((_, task)) = lock(&self.shared.listening).take() {
             task.abort();
         }
@@ -948,6 +971,9 @@ impl ConsoleHandle {
         self.shared.stockroom.forget(pc);
         if let Some(show) = &*lock(&self.shared.share) {
             show.audience.remove(pc);
+        }
+        if let Some(line) = &*lock(&self.shared.voice) {
+            line.forget(pc);
         }
         self.shared.change(|settings| {
             settings.pcs.retain(|known| known.key != *pc);
