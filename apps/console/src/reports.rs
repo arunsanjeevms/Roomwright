@@ -9,7 +9,7 @@ use std::{
 };
 
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
-use rw_console::ConsoleHandle;
+use rw_console::{CollectedNote, ConsoleHandle, SharedPc};
 use rw_proto::{PublicKey, Role, SiteDetail};
 use rw_report::{About, By, Question, Report, Table, Width, to_csv, to_xlsx};
 use rw_store::file_name;
@@ -43,6 +43,8 @@ enum Who {
 /// What the window asks for, with everything the answer needs.
 struct Asked {
     question: Question,
+    /// Whether the notes of every console count that shares its history.
+    is_everywhere: bool,
     names: HashMap<PublicKey, String>,
     /// Which part of a saved file says what, in the order of its lines.
     about: Vec<(&'static str, String)>,
@@ -58,6 +60,8 @@ struct Shown {
     zone: TimeZone,
     described: Vec<(&'static str, String)>,
     name: String,
+    /// When the shared history was read, if that's where it is from.
+    shared: Option<Timestamp>,
     /// Which column the rows are in the order of, and whether the largest comes first.
     order: (usize, bool),
 }
@@ -120,7 +124,10 @@ impl App {
     pub(crate) fn usage_changed(&self) {
         self.with_reports(|view| {
             view.describe_notes(self);
-            view.ask_soon(self);
+            // What everybody shares may be a lot, so it's only read when somebody asks.
+            if !view.is_everywhere() {
+                view.ask_soon(self);
+            }
         });
     }
 }
@@ -151,6 +158,7 @@ impl ReportsView {
 
     fn open(&self, app: &Rc<App>) -> Result<(), slint::PlatformError> {
         self.offer_groups(app);
+        self.offer_others(app);
         self.describe_notes(app);
         app.console.collect_usage();
         self.ask(app);
@@ -214,6 +222,21 @@ impl ReportsView {
         self.whose.replace(whose);
     }
 
+    fn is_everywhere(&self) -> bool {
+        self.window.get_from_where() == 1
+    }
+
+    /// Other consoles are only a choice while there is a history to read.
+    pub(crate) fn offer_others(&self, app: &App) {
+        let has_others = app.console.may_read_history();
+        self.window.set_has_others(has_others);
+        self.window.set_shared(app.console.settings().history.is_on);
+        if !has_others && self.is_everywhere() {
+            self.window.set_from_where(0);
+            self.ask_soon(app);
+        }
+    }
+
     /// `None` while a day is missing.
     fn days(&self, today: Date) -> Result<Option<(Date, Date)>, ()> {
         let window = &self.window;
@@ -263,6 +286,10 @@ impl ReportsView {
             ("Time", capital(&when)),
             ("PCs", who.label()),
         ];
+        let is_everywhere = self.is_everywhere();
+        if is_everywhere {
+            described.push(("Notes of", "Every console that shares its history".to_owned()));
+        }
         if !words.is_empty() {
             described.push(("Looked for", words.clone()));
         }
@@ -280,6 +307,7 @@ impl ReportsView {
                 words,
                 zone,
             },
+            is_everywhere,
             names: settings.pcs.iter().map(|pc| (pc.key, pc.label().to_owned())).collect(),
             about: described,
             name: file_name(&format!("{subject}, {when}")),
@@ -306,16 +334,22 @@ impl ReportsView {
             return;
         };
         self.window.set_busy(true);
-        let console = app.console.clone();
-        let work = async move { spawn_blocking(move || answer(&console, asked)).await };
-        app.run(work, move |app, answer| {
+        let then = move |app: &Rc<App>, answer: Result<Shown, String>| {
             app.with_reports(|view| {
                 if view.number.get() == number {
-                    let answer = answer.map_err(|error| error.to_string());
-                    view.show(app, answer.and_then(|answer| answer));
+                    view.show(app, answer);
                 }
             });
-        });
+        };
+        if asked.is_everywhere {
+            return app.run(answer_of_all(&app.console, asked), then);
+        }
+        let console = app.console.clone();
+        let work = async move {
+            let work = spawn_blocking(move || answer(&console, asked));
+            work.await.map_err(|error| error.to_string())?
+        };
+        app.run(work, then);
     }
 
     // ---- What is shown
@@ -334,14 +368,20 @@ impl ReportsView {
         if answer.table.rows.is_empty() {
             self.shown.take();
             let notes = app.console.settings().reports.notes;
-            let has_none = notes.is_none_or(|notes| notes.is_off()) && !app.console.has_usage();
+            let has_none = notes.is_none_or(|notes| notes.is_off())
+                && answer.shared.is_none()
+                && !app.console.has_usage();
             return window.set_state(match has_none {
                 true => ReportState::NeverAsked,
                 false => ReportState::Empty,
             });
         }
         let Shown { about, by, table, zone, .. } = &answer;
-        let (sum, count) = sum_in_words(table, *about, *by, zone);
+        let (sum, mut count) = sum_in_words(table, *about, *by, zone);
+        if let Some(read) = answer.shared {
+            let read = read.to_zoned_datetime(zone.clone()).strftime("%H:%M");
+            count = format!("{count} · as of {read}");
+        }
         window.set_sum(sum.into());
         window.set_note(count.into());
         let Chart { title, words, days, ticks } = match by {
@@ -549,22 +589,79 @@ impl Who {
     }
 }
 
+/// An answer that still has to be found.
+struct Wanted {
+    about: About,
+    by: By,
+    zone: TimeZone,
+    described: Vec<(&'static str, String)>,
+    name: String,
+}
+
+impl Asked {
+    fn split(self) -> (Question, HashMap<PublicKey, String>, Wanted) {
+        let Self { question, names, about: described, name, .. } = self;
+        let (about, by, zone) = (question.about, question.by, question.zone.clone());
+        (question, names, Wanted { about, by, zone, described, name })
+    }
+}
+
+impl Wanted {
+    fn found(self, report: Report, shared: Option<Timestamp>) -> Shown {
+        let Self { about, by, zone, described, name } = self;
+        let table = report.finish();
+        let order = match by {
+            By::Day => (0, false),
+            // The latest is the most interesting.
+            By::Each => (0, true),
+            _ => (table.measure, true),
+        };
+        Shown { about, by, table, zone, described, name, shared, order }
+    }
+}
+
 /// Goes through the notes. That can take a while if there are many.
 fn answer(console: &ConsoleHandle, asked: Asked) -> Result<Shown, String> {
-    let Asked { question, names, about: described, name } = asked;
-    let (about, by) = (question.about, question.by);
-    let (time, zone) = (question.time.clone(), question.zone.clone());
+    let (question, names, wanted) = asked.split();
+    let time = question.time.clone();
     let mut report = Report::new(question, names);
     let read = console.read_usage(time, |collected| report.add(&collected.pc, &collected.note));
     read.map_err(|error| error.to_string())?;
-    let table = report.finish();
-    let order = match by {
-        By::Day => (0, false),
-        // The latest is the most interesting.
-        By::Each => (0, true),
-        _ => (table.measure, true),
+    Ok(wanted.found(report, None))
+}
+
+/// The same with the notes of every console that shares its history.
+fn answer_of_all(
+    console: &ConsoleHandle,
+    asked: Asked,
+) -> impl Future<Output = Result<Shown, String>> + Send + use<> {
+    let (question, names, wanted) = asked.split();
+    let time = question.time.clone();
+    let begin = move |pcs: Vec<SharedPc>| Report::new(question, with_others(names, pcs));
+    let take = |report: &mut Report, collected: CollectedNote| {
+        report.add(&collected.pc, &collected.note);
     };
-    Ok(Shown { about, by, table, zone, described, name, order })
+    let read = console.read_shared_usage(time, begin, take);
+    async {
+        let report = read.await?;
+        let sum_up = move || wanted.found(report, Some(Timestamp::now()));
+        spawn_blocking(sum_up).await.map_err(|error| error.to_string())
+    }
+}
+
+/// What this console calls its PCs, and what the others call theirs. Those have their room
+/// behind the name, because every room may have a PC 1.
+fn with_others(
+    mut names: HashMap<PublicKey, String>,
+    pcs: Vec<SharedPc>,
+) -> HashMap<PublicKey, String> {
+    for SharedPc { pc, desk, room, .. } in pcs {
+        names.entry(pc).or_insert_with(|| match room.is_empty() {
+            true => desk,
+            false => format!("{desk} ({room})"),
+        });
+    }
+    names
 }
 
 fn connect(window: &ReportsWindow, app: &Rc<App>) {
