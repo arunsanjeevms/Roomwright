@@ -4442,6 +4442,7 @@ dependencies = [
  "i-slint-backend-testing",
  "jiff",
  "roomwright-student",
+ "rw-cloud",
  "rw-console",
  "rw-console-ui",
  "rw-link",

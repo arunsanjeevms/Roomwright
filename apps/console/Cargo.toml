@@ -17,6 +17,7 @@ name = "roomwright_console"
 anyhow.workspace = true
 jiff.workspace = true
 roomwright-student.workspace = true
+rw-cloud.workspace = true
 rw-console.workspace = true
 rw-console-ui.workspace = true
 rw-link.workspace = true
