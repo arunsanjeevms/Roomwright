@@ -168,9 +168,10 @@ export const explained: Record<string, string> = {
     "Let your own scripts know when a hand goes up, a rule stops a program or a part goes missing. Every event is signed.",
   "CON-06": "Plain FTP isn’t offered, because it sends passwords openly.",
 
-  "INS-01": "One file for both, with a normal entry for uninstalling it.",
-  "INS-02": "Set up a whole lab without visiting every PC.",
-  "INS-03": "Afterwards Windows is as it was before.",
-  "INS-04": "What each one is for and how to use it, with pictures.",
+  "INS-01":
+    "One file for both. It asks who uses the PC, and an enrolment file beside it does the rest.",
+  "INS-02": "Set up a whole lab with one line in Group Policy or Intune.",
+  "INS-03": "Every rule is taken back, and Windows is as it was before.",
+  "INS-04": "What each one is for and how to use it, with pictures. Press F1, or read it here.",
   "INS-05": "Try everything on your own PC, with nobody else in the room.",
 };
