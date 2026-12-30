@@ -2,6 +2,7 @@
 
 mod playback;
 mod reel;
+mod voices;
 
 use std::{
     cell::{Cell, RefCell},
@@ -16,8 +17,9 @@ use rw_store::{file_name, save_new};
 use slint::{CloseRequestResponse, ComponentHandle, Global, Image, SharedString, Timer, TimerMode};
 use tokio::task::spawn_blocking;
 
+pub(crate) use self::playback::time_text;
 use self::{
-    playback::{Playback, time_text},
+    playback::Playback,
     reel::{News, Reel},
 };
 use crate::{
@@ -124,6 +126,7 @@ impl Player {
         window.set_playing(false);
         window.set_unlocking(false);
         window.set_activity(list(Vec::new()));
+        self.show_waves(None);
         let file = reading.path.file_name().unwrap_or(reading.path.as_os_str());
         let name = reading.name.clone().unwrap_or_else(|| file.to_string_lossy().into_owned());
         window.set_heading(name.into());
@@ -137,7 +140,8 @@ impl Player {
                 });
             });
         };
-        let reel = Reel::open(reading.path.clone(), app.console.recording_keys(), tell);
+        let (keys, speaker) = (app.console.recording_keys(), app.console.speaker());
+        let reel = Reel::open(reading.path.clone(), keys, speaker, tell);
         self.reel.replace(Some(reel.map_err(|error| error.to_string())?));
         self.reading.replace(Some(reading));
         self.describe(app);
@@ -164,7 +168,12 @@ impl Player {
                 }
                 let mut playback = Playback::new(contents.times, contents.length);
                 playback.toggle();
-                window.set_activity(list(playback.activity(PARTS)));
+                window.set_activity(match &contents.waves {
+                    None => list(playback.activity(PARTS)),
+                    // The voices themselves show more.
+                    Some(_) => list(Vec::new()),
+                });
+                self.show_waves(contents.waves);
                 window.set_length(playback.length() as f32 / 1000.0);
                 self.playback.replace(playback);
                 window.set_state(PlayerState::Ready);
@@ -189,7 +198,16 @@ impl Player {
             }
             News::Picture(pixels) => window.set_picture(Image::from_rgba8(pixels)),
             News::Damaged => self.toast("Part of this recording is damaged and can't be shown"),
+            News::Silent(reason) => self.toast(&format!("You can't hear it, because {reason}")),
         }
+    }
+
+    /// Shows both voices in place of a picture, or no longer.
+    fn show_waves(&self, waves: Option<voices::Waves>) {
+        self.window.set_voices(waves.is_some());
+        let [teacher, student] = waves.unwrap_or_default();
+        self.window.set_teacher_wave(list(teacher));
+        self.window.set_student_wave(list(student));
     }
 
     /// Fills in what the heading says about the recording.
@@ -206,6 +224,8 @@ impl Player {
     fn take_over_how(&self) {
         let mut playback = self.playback.borrow_mut();
         let speed = usize::try_from(self.window.get_speed()).ok().and_then(|it| SPEEDS.get(it));
+        // Voices sound odd at any other speed.
+        let speed = speed.filter(|_| !self.window.get_voices());
         playback.speed = speed.map_or(1.0, |(speed, _)| *speed);
         playback.skips_still = self.window.get_skip_still();
     }
@@ -257,9 +277,11 @@ impl Player {
             }
             .into(),
         );
-        if self.asked.replace(Some(index)) != Some(index)
-            && let Some(reel) = &*self.reel.borrow()
-        {
+        let reel = self.reel.borrow();
+        let Some(reel) = &*reel else { return };
+        if self.window.get_voices() {
+            reel.hear(playback.is_playing.then_some(at));
+        } else if self.asked.replace(Some(index)) != Some(index) {
             reel.show(index);
         }
     }
@@ -336,7 +358,8 @@ fn connect(window: &PlayerWindow, app: &Rc<App>) {
     on!(on_save_copy() => |player, app| {
         let reading = player.reading.borrow();
         if let Some(reading) = &*reading {
-            app.copy_file(&reading.path, &player.window.get_heading());
+            let has_voices = player.window.get_voices();
+            app.copy_file(&reading.path, &player.window.get_heading(), has_voices);
         }
     });
     on!(on_unlock(password) => |player, _app| {
