@@ -10,6 +10,9 @@ import {
 import { TapeState } from "types.slint";
 import { TimeRow, TimesList } from "times.slint";
 
+// How things stand between a recording and the storage outside.
+export enum StoreState { none, waiting, going, there }
+
 // One recording in the list.
 export struct RecordingRow {
     name: string,
@@ -20,6 +23,7 @@ export struct RecordingRow {
     running: bool,
     // Only the password opens it on another PC.
     sealed: bool,
+    stored: StoreState,
 }
 
 // How recordings are made, as the dialog has it.
@@ -81,6 +85,12 @@ component RecordingLine {
         }
 
         if root.recording.running: Glyph { source: Icons.record; size: 16px; colorize: Theme.red; }
+        if root.recording.stored != StoreState.none: Glyph {
+            source: root.recording.stored == StoreState.there ? Icons.stored : Icons.storage;
+            size: 18px;
+            colorize: root.recording.stored == StoreState.there ? Theme.green
+                : root.recording.stored == StoreState.going ? Theme.blue : Theme.soft;
+        }
         if root.recording.sealed: Glyph { source: Icons.protected; size: 16px; colorize: Theme.soft; }
         Fine { min-width: 64px; text: root.recording.size; horizontal-alignment: right; }
 
@@ -110,6 +120,13 @@ export component RecordingsSheet inherits Sheet {
     // One of those that are chosen is still being written.
     in property <bool> chosen-running;
     in property <bool> practice;
+    // Recordings can be sent to a storage outside.
+    in property <bool> has-storage;
+    // Some of those that are chosen aren't there yet.
+    in property <bool> chosen-here;
+    // How things stand with it, in a sentence. Empty if there is nothing to say.
+    in property <string> storage-now;
+    in property <bool> storage-warns;
     // How far a copy is, for example.
     in property <string> note;
     in property <string> problem;
@@ -119,11 +136,14 @@ export component RecordingsSheet inherits Sheet {
     callback stop-all;
     callback open-other;
     callback change-settings;
+    callback change-storage;
+    callback send-again;
+    callback send;
     callback show-folder;
     callback save-copy;
     callback delete;
     title: @tr("Recordings");
-    sheet-width: 700px;
+    sheet-width: 760px;
 
     // Nothing is deleted without asking.
     property <bool> asks;
@@ -157,7 +177,23 @@ export component RecordingsSheet inherits Sheet {
         }
 
         PushButton { text: @tr("Open another…"); icon: Icons.folder; clicked => { root.open-other(); } }
+        PushButton { text: @tr("Storage…"); icon: Icons.storage; clicked => { root.change-storage(); } }
         PushButton { text: @tr("Settings…"); icon: Icons.settings; clicked => { root.change-settings(); } }
+    }
+
+    if root.storage-now != "": Rectangle {
+        vertical-stretch: 0;
+        border-radius: Theme.corner;
+        background: root.storage-warns ? Theme.orange-wash : Theme.sunken;
+
+        HorizontalLayout {
+            padding: 10px;
+            spacing: 10px;
+            cross-axis-alignment: center;
+            Glyph { source: root.storage-warns ? Icons.warning : Icons.storage; colorize: root.storage-warns ? Theme.orange : Theme.soft; }
+            Words { horizontal-stretch: 1; text: root.storage-now; wrap: word-wrap; accessible-role: AccessibleRole.text; }
+            if root.storage-warns: PushButton { text: @tr("Try again now"); clicked => { find.focus(); root.send-again(); } }
+        }
     }
 
     Rectangle {
@@ -245,11 +281,16 @@ export component RecordingsSheet inherits Sheet {
             clicked => { root.save-copy(); }
         }
         PushButton { text: @tr("Show in folder"); enabled: root.chosen == 1 || root.chosen == 0; clicked => { root.show-folder(); } }
+        if root.has-storage: PushButton {
+            text: @tr("Send to storage");
+            enabled: root.chosen-here && !root.chosen-running;
+            clicked => { root.send(); }
+        }
 
         Fine {
             horizontal-stretch: 1;
             horizontal-alignment: right;
-            text: root.practice ? @tr("Recordings of the practice class are deleted when it closes.") : "";
+            text: root.practice && !root.has-storage ? @tr("Recordings of the practice class are deleted when it closes.") : "";
             wrap: word-wrap;
         }
 
