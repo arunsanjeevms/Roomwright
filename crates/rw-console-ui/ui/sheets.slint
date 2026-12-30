@@ -451,7 +451,9 @@ export component ActionLogSheet inherits Sheet {
     }
 
     Rectangle {
-        height: 380px;
+        vertical-stretch: 1;
+        preferred-height: 380px;
+        min-height: 140px;
         border-width: 1px;
         border-color: Theme.frame;
         border-radius: Theme.corner;
