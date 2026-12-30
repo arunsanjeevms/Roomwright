@@ -552,6 +552,20 @@ fn in_words(error: &DatabaseError) -> String {
     error.to_string().trim_end_matches('.').to_owned()
 }
 
+/// Asks the database something on a thread that nobody waits for when the console closes.
+async fn ask<T: Send + 'static>(
+    question: impl FnOnce() -> Result<T, DatabaseError> + Send + 'static,
+) -> Result<T, DatabaseError> {
+    let (tell, told) = oneshot::channel();
+    let work = move || {
+        let _ = tell.send(question());
+    };
+    if let Err(error) = thread::Builder::new().name("rw-history".into()).spawn(work) {
+        tracing::error!(%error, "there is no thread for the shared history");
+    }
+    told.await.unwrap_or(Err(DatabaseError::BrokeOff))
+}
+
 impl ConsoleHandle {
     /// Changes which history is shared, or stops sharing it. Without a new secret, the old
     /// one stays if it is still for the same account at the same server. Returns what has
@@ -637,49 +651,57 @@ impl ConsoleHandle {
             if secret.is_empty() {
                 return Err(Problem::NoSecret.into());
             }
-            let (tell, told) = oneshot::channel();
-            thread::spawn(move || {
-                let opened = SharedHistory::open(&database, &secret);
-                let _ = tell.send(opened.and_then(|mut history| history.rights()));
-            });
-            told.await.unwrap_or(Err(DatabaseError::BrokeOff))
+            ask(move || SharedHistory::open(&database, &secret)?.rights()).await
         }
     }
 
-    fn open_history(&self) -> Result<SharedHistory, DatabaseError> {
-        let (database, secret) = {
-            let desk = lock(&self.shared.history.desk);
-            let database = desk.settings.database.clone();
-            let secret = desk.secret.for_purpose(&database.purpose());
-            (database, secret)
-        };
-        SharedHistory::open(&database, &secret)
+    /// Whether there is a shared history that may be read from here, as far as is known.
+    pub fn may_read_history(&self) -> bool {
+        let desk = lock(&self.shared.history.desk);
+        desk.settings.is_on && desk.state.rights.is_none_or(|rights| rights.read)
     }
 
-    /// Hands over every note of every console from this time, in milliseconds since 1970,
-    /// the oldest first, and returns what their PCs are called. It takes a while.
-    pub fn read_shared_usage(
+    fn shared_place(&self) -> (DatabaseSettings, Secret) {
+        let desk = lock(&self.shared.history.desk);
+        let database = desk.settings.database.clone();
+        let secret = desk.secret.for_purpose(&database.purpose());
+        (database, secret)
+    }
+
+    /// Reads every note of every console from this time, in milliseconds since 1970, the
+    /// oldest first. Whatever collects them can begin with what the PCs are called.
+    pub fn read_shared_usage<R, B, T>(
         &self,
         time: Range<i64>,
-        mut take: impl FnMut(CollectedNote),
-    ) -> Result<Vec<SharedPc>, String> {
-        let read = || {
-            let mut history = self.open_history()?;
-            let pcs = history.pcs()?;
-            history.each_note(time, |pc, note| take(CollectedNote { pc, note }))?;
-            Ok(pcs)
+        begin: B,
+        mut take: T,
+    ) -> impl Future<Output = Result<R, String>> + Send + use<R, B, T>
+    where
+        R: Send + 'static,
+        B: FnOnce(Vec<SharedPc>) -> R + Send + 'static,
+        T: FnMut(&mut R, CollectedNote) + Send + 'static,
+    {
+        let (database, secret) = self.shared_place();
+        let read = move || {
+            let mut history = SharedHistory::open(&database, &secret)?;
+            let mut result = begin(history.pcs()?);
+            history.each_note(time, |pc, note| take(&mut result, CollectedNote { pc, note }))?;
+            Ok(result)
         };
-        read().map_err(|error: DatabaseError| in_words(&error))
+        async { ask(read).await.map_err(|error| in_words(&error)) }
     }
 
-    /// What was done at every console in this time, the latest first. It takes a while.
+    /// What was done at every console in this time, the latest first.
     pub fn read_shared_actions(
         &self,
         time: Range<i64>,
         most: usize,
-    ) -> Result<Vec<LoggedAction>, String> {
-        let read = || self.open_history()?.actions(time, most);
-        let actions = read().map_err(|error| in_words(&error))?;
-        Ok(actions.into_iter().map(logged).collect())
+    ) -> impl Future<Output = Result<Vec<LoggedAction>, String>> + Send + use<> {
+        let (database, secret) = self.shared_place();
+        let read = move || SharedHistory::open(&database, &secret)?.actions(time, most);
+        async {
+            let actions = ask(read).await.map_err(|error| in_words(&error))?;
+            Ok(actions.into_iter().map(logged).collect())
+        }
     }
 }
