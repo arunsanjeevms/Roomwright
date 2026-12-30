@@ -103,12 +103,17 @@ component SentRow {
     }
 }
 
+// A little lower than elsewhere, so that everything fits on a small screen.
+component SideRow inherits ActionRow {
+    min-height: 34px;
+}
+
 // Two actions share a line. They reach the same people as the rows above.
 component Pair inherits HorizontalLayout {
     spacing: 2px;
 }
 
-component Half inherits ActionRow {
+component Half inherits SideRow {
     preferred-width: 0px;
     horizontal-stretch: 1;
 }
@@ -251,7 +256,7 @@ export component SidePanel inherits Rectangle {
 
                     // These stay in the same place, whether they reach one student,
                     // several or the whole class.
-                    ActionRow {
+                    SideRow {
                         icon: Icons.eyes-up;
                         tint: root.audience.eyes-up ? Theme.red : Theme.blue;
                         text: root.audience.eyes-up ? @tr("End eyes up") : @tr("Eyes up");
@@ -260,7 +265,7 @@ export component SidePanel inherits Rectangle {
                         clicked => { root.toggle-eyes-up(); }
                     }
 
-                    ActionRow {
+                    SideRow {
                         icon: root.audience.locked ? Icons.keyboard : Icons.keyboard-locked;
                         tint: root.audience.locked ? Theme.red : Theme.blue;
                         text: root.audience.locked ? @tr("Unlock mouse and keyboard") : @tr("Lock mouse and keyboard");
@@ -269,7 +274,7 @@ export component SidePanel inherits Rectangle {
                         clicked => { root.toggle-lock(); }
                     }
 
-                    ActionRow {
+                    SideRow {
                         icon: Icons.share;
                         tint: root.share.on ? Theme.orange : Theme.blue;
                         text: root.share.on ? @tr("Stop showing the screen") : @tr("Show my screen…");
@@ -407,13 +412,13 @@ export component SidePanel inherits Rectangle {
                         }
                     }
 
-                    if root.audience.limited > 0: ActionRow {
+                    if root.audience.limited > 0: SideRow {
                         icon: Icons.clock;
                         text: @tr("Give more time…");
                         clicked => { root.more-time(); }
                     }
 
-                    if root.audience.hands > 0: ActionRow {
+                    if root.audience.hands > 0: SideRow {
                         icon: Icons.hand;
                         tint: Theme.orange;
                         text: root.audience.hands == 1 ? @tr("Take the hand down") : @tr("Take {} hands down", root.audience.hands);
@@ -466,7 +471,7 @@ export component SidePanel inherits Rectangle {
                     if root.selection.count > 0: VerticalLayout {
                         spacing: 2px;
 
-                        if root.selection.asleep > 0: ActionRow {
+                        if root.selection.asleep > 0: SideRow {
                             icon: Icons.sun;
                             text: root.selection.asleep == 1 ? @tr("Wake this PC") : @tr("Wake {} PCs", root.selection.asleep);
                             clicked => { root.wake(); }
@@ -474,7 +479,7 @@ export component SidePanel inherits Rectangle {
 
                         // What a running lesson needs comes first, so that it never has
                         // to be looked for.
-                        if root.share.own && root.share.watching && root.selection.count == 1: ActionRow {
+                        if root.share.own && root.share.watching && root.selection.count == 1: SideRow {
                             icon: Icons.pointer;
                             tint: root.share.helping ? Theme.orange : Theme.blue;
                             text: root.share.helping ? @tr("Take my mouse back") : @tr("Let them use my screen");
@@ -482,7 +487,7 @@ export component SidePanel inherits Rectangle {
                             clicked => { root.let-use(!root.share.helping); }
                         }
 
-                        if root.share.on && !root.share.theirs && !root.share.watching: ActionRow {
+                        if root.share.on && !root.share.theirs && !root.share.watching: SideRow {
                             icon: Icons.share;
                             text: @tr("Show the shared screen here too");
                             enabled: root.selection.online > 0;
@@ -507,7 +512,7 @@ export component SidePanel inherits Rectangle {
                             }
                         }
 
-                        if root.selection.count == 1: ActionRow {
+                        if root.selection.count == 1: SideRow {
                             icon: Icons.pointer;
                             text: @tr("Help with mouse and keyboard");
                             enabled: root.selection.online > 0;
@@ -529,7 +534,7 @@ export component SidePanel inherits Rectangle {
                             }
                         }
 
-                        if root.selection.count == 1 && !root.share.theirs: ActionRow {
+                        if root.selection.count == 1 && !root.share.theirs: SideRow {
                             icon: Icons.share;
                             text: @tr("Show this screen to the class…");
                             enabled: root.selection.online > 0;
