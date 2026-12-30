@@ -6,7 +6,8 @@ use std::path::Path;
 
 use common::{Teacher, connected, eventually};
 use rw_console::{
-    ConsoleEvent, LinkState, RecordWhen, RecordWhom, Recorded, RecordingFormat, RecordingSettings,
+    ConsoleEvent, LinkState, RecordWhen, RecordWhom, Recorded, RecordedAs, RecordingFormat,
+    RecordingSettings,
 };
 use rw_media::{H264Decoder, h264::probe};
 use rw_proto::{PublicKey, Role};
@@ -168,7 +169,7 @@ async fn pcs_are_recorded_by_themselves_until_somebody_stops_that() {
     // Other settings begin another recording at once.
     teacher.handle.set_recording(RecordingSettings { quality: 30, ..everyone }).unwrap();
     eventually("there are three", || all(&teacher).len() == 3).await;
-    assert!(all(&teacher).iter().all(|recorded| recorded.entry.is_folder));
+    assert!(all(&teacher).iter().all(|recorded| recorded.entry.what == RecordedAs::Pictures));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
