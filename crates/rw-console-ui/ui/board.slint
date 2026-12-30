@@ -13,6 +13,7 @@ export component Board inherits Rectangle {
     in property <[DeskView]> desks;
     in property <bool> grid;
     in property <bool> arranging;
+    in property <bool> faces-first;
     in-out property <length> tile: 208px;
     in property <length> smallest-tile: 92px;
     in property <length> largest-tile: 480px;
@@ -176,6 +177,7 @@ export component Board inherits Rectangle {
                     compact: root.compact;
                     arranging: root.arranging && !root.grid;
                     keyboard: keys.has-focus;
+                    faces-first: root.faces-first;
                     pressed(control, shift) => {
                         keys.focus();
                         root.desk-pressed(desk.id, control, shift);
