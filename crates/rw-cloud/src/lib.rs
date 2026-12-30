@@ -5,16 +5,22 @@
 
 mod azure;
 mod dav;
+mod ftps;
 mod hook;
 mod pretend;
+mod program;
 mod s3;
+mod sftp;
 mod storage;
 mod words;
 
 pub use hook::{Hook, new_secret};
 pub use pretend::{Heard, PretendServer};
 pub use rw_win::web::{Web, WebError};
-pub use storage::{Problem, SendError, Storage, StorageKind, StorageSettings, Watch, open_storage};
+pub use sftp::{ServerKey, answer_if_asked, ask_for_key};
+pub use storage::{
+    Parcel, Problem, SendError, Storage, StorageKind, StorageSettings, Watch, open_storage,
+};
 
 use zeroize::Zeroizing;
 
@@ -37,8 +43,55 @@ impl Secret {
     }
 }
 
+/// A secret together with what it is for, as it is kept on the disk.
+///
+/// A password must never go to another server, only because somebody has changed the
+/// address in the settings.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeptSecret {
+    /// Such as [`StorageSettings::purpose`].
+    pub purpose: String,
+    pub secret: Secret,
+}
+
+impl KeptSecret {
+    pub fn to_bytes(&self) -> Zeroizing<Vec<u8>> {
+        let purpose = self.purpose.as_bytes();
+        let length = (purpose.len() as u32).to_le_bytes();
+        Zeroizing::new([&length, purpose, self.secret.text().as_bytes()].concat())
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let (length, rest) = bytes.split_first_chunk::<4>()?;
+        let (purpose, secret) = rest.split_at_checked(u32::from_le_bytes(*length) as usize)?;
+        let read = |bytes: &[u8]| std::str::from_utf8(bytes).ok().map(str::to_owned);
+        Some(Self { purpose: read(purpose)?, secret: Secret(Zeroizing::new(read(secret)?)) })
+    }
+
+    /// The secret, if it is meant for this.
+    pub fn for_purpose(&self, purpose: &str) -> Secret {
+        if self.purpose == purpose { self.secret.clone() } else { Secret::default() }
+    }
+}
+
 impl std::fmt::Debug for Secret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(if self.is_empty() { "Secret(none)" } else { "Secret(…)" })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_secret_is_kept_for_one_purpose() {
+        let kept = KeptSecret { purpose: "S3\nhttps://é".into(), secret: Secret::new("pä$$") };
+        let bytes = kept.to_bytes();
+        assert_eq!(KeptSecret::from_bytes(&bytes).as_ref(), Some(&kept));
+        assert_eq!(KeptSecret::from_bytes(&bytes[..9]), None);
+        assert_eq!(KeptSecret::from_bytes(&[]), None);
+        assert_eq!(kept.for_purpose("S3\nhttps://é").text(), "pä$$");
+        assert!(kept.for_purpose("S3\nhttps://elsewhere").is_empty());
     }
 }
