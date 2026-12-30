@@ -384,6 +384,22 @@ fn details_leave_out_what_is_unknown() {
 }
 
 #[test]
+fn a_desk_on_a_server_says_which_one() {
+    let mut room = Room::default();
+    let mut theirs = pc(2, "amira", &[], None);
+    theirs.server = Some(key(1));
+    let pcs = vec![pc(1, "LIBRARY-TS", &[], None), theirs];
+    room.sync(&ConsoleSettings { pcs, ..ConsoleSettings::default() });
+    room.choose_only(key(2));
+    assert_eq!(facts(&room)[0], ("Server".to_owned(), "LIBRARY-TS".to_owned()));
+    assert_eq!(selection(&room).subtitle, "Not connected");
+    go_online(&mut room, 1);
+    assert_eq!(selection(&room).subtitle, "Signed out");
+    go_online(&mut room, 2);
+    assert_eq!(selection(&room).subtitle, "Connected");
+}
+
+#[test]
 fn groups_list_their_parents_once() {
     let groups: Vec<String> = room().groups().iter().map(|group| group.join(" / ")).collect();
     assert_eq!(groups, ["Year 8", "Year 8 / Set 1", "Year 8 / Set 2"]);

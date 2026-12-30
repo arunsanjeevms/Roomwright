@@ -130,6 +130,10 @@ struct Gone {
 }
 
 impl Desk {
+    fn is_connected(&self) -> bool {
+        self.link == LinkState::Online
+    }
+
     fn state(&self, now: Timestamp, paused: bool) -> DeskState {
         match self.link {
             LinkState::Offline => match self.power.away(now) {
@@ -968,6 +972,9 @@ impl Room {
                         Some(Away::Off) => "Switched off",
                         Some(Away::Asleep) => "Asleep",
                         Some(Away::Starting) => "Starting",
+                        None if self.server_of(desk).is_some_and(Desk::is_connected) => {
+                            "Signed out"
+                        }
                         None => "Not connected",
                     },
                     LinkState::Incompatible => "Needs a Roomwright update",
@@ -992,6 +999,12 @@ impl Room {
 }
 
 impl Room {
+    /// Where this student works, if that is a server and not a PC of their own.
+    fn server_of(&self, desk: &Desk) -> Option<&Desk> {
+        let server = desk.pc.server?;
+        self.desks.iter().find(|other| other.pc.key == server)
+    }
+
     fn about(&self, desk: &Desk, now: Timestamp, zone: &TimeZone) -> Vec<FactView> {
         let mut facts = Vec::new();
         let mut add = |label: &str, value: String| {
@@ -999,7 +1012,10 @@ impl Room {
                 facts.push(FactView { label: label.into(), value: value.into() });
             }
         };
-        add("PC", desk.pc.name.clone());
+        match self.server_of(desk) {
+            Some(server) => add("Server", server.pc.label().into()),
+            None => add("PC", desk.pc.name.clone()),
+        }
         add("Missing", desk.gone.parts.clone());
         if let Some(status) = &desk.status {
             add("Signed in", status.user.clone().unwrap_or_else(|| "Nobody".into()));
