@@ -10,6 +10,7 @@
 //! PC is used, if an administrator wants that, and an observer beside the desk looks. A
 //! stocktaker knows what hardware belongs to the PC and notices when some of it is gone.
 
+mod camera;
 mod caretaker;
 mod desk;
 mod enrolled;
@@ -37,6 +38,7 @@ mod terminals;
 mod voice;
 mod warden;
 
+pub use camera::Cameras;
 pub use caretaker::{Machine, MachineRules, ProcessCost};
 pub use desk::{ConsolePort, Desk, DeskHandle, Platform, Running};
 pub use enrolled::{DEFAULT_PORT, EnrolledConsole, StudentSettings};
@@ -47,9 +49,9 @@ pub use notekeeper::leave_notes;
 pub use player::{AskAgain, Player, Showing};
 pub use remote::{Switchboard, run_agent};
 pub use scene::{
-    Deed, Ending, EyesUp, Leaving, News, NotesShown, Password, Received, Refused, RulesHere,
-    RulesShown, Scene, SessionId, SharedScreen, SoundLimit, StudentAction, TimeLeft, Viewer,
-    VoiceHere, VoiceStage, Watching,
+    CameraHere, CameraStage, Deed, Ending, EyesUp, Leaving, News, NotesShown, Password, Received,
+    Refused, RulesHere, RulesShown, Scene, SessionId, SharedScreen, SoundLimit, StudentAction,
+    TimeLeft, Viewer, VoiceHere, VoiceStage, Watching,
 };
 pub use simulated::{Pressed, SimulatedPc};
 pub use simulated_disk::SimulatedDisk;
