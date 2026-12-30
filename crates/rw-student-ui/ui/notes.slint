@@ -21,6 +21,7 @@ export enum NoteKind {
     // This PC notes how it is used.
     report,
     talk,
+    camera,
 }
 
 export struct NoteRow { kind: NoteKind, text: string }
@@ -162,6 +163,7 @@ export component NotesWindow inherits Window {
                         : note.kind == NoteKind.time ? Icons.clock
                         : note.kind == NoteKind.report ? Icons.report
                         : note.kind == NoteKind.talk ? Icons.talk
+                        : note.kind == NoteKind.camera ? Icons.camera
                         : note.kind == NoteKind.blocked ? Icons.off-list : Icons.desktop;
                     colorize: note.kind == NoteKind.blocked ? Theme.orange : Theme.blue;
                 }
