@@ -665,12 +665,14 @@ mod tests {
             let key = pcs.iter().find(|pc| pc.label() == CLASS[seat].0).unwrap().key;
             handle.sharing().unwrap().seats[&key]
         };
+        let end = Instant::now() + PATIENCE;
         while !(0..CLASS.len()).all(|seat| sees(seat) == (has_seat(seat) == Seat::Watching)) {
             assert!(Instant::now() < end, "not everyone sees it");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
 
         handle.stop_sharing();
+        let end = Instant::now() + PATIENCE;
         while (0..CLASS.len()).any(sees) {
             assert!(Instant::now() < end, "it is still there");
             tokio::time::sleep(Duration::from_millis(10)).await;
