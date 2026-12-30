@@ -23,7 +23,8 @@ use rw_proto::{
     RunCommand, ScreenState, StreamId, StudentStatus,
 };
 use rw_student::{
-    Deed, DeskHandle, InFront, News, OpenPage, OpenProgram, ProcessCost, Scene, VoiceStage,
+    CameraStage, Deed, DeskHandle, InFront, News, OpenPage, OpenProgram, ProcessCost, Scene,
+    VoiceStage,
 };
 use rw_ui::{
     hands,
@@ -421,6 +422,9 @@ enum Spot {
     Program,
     Shared,
     Letter,
+    /// Only the question. The student's own picture is left out of what others see of
+    /// the screen.
+    Camera,
     Call,
 }
 
@@ -441,6 +445,12 @@ impl Place {
         let top = ((FULL.1 - TASKBAR - height + CAPTION) / 2.0).round();
         let left = ((FULL.0 - width) / 2.0).round();
         Self { left, top: top.max(CAPTION + 40.0), width, height }
+    }
+
+    /// Where something asks the student for an answer.
+    fn below_banner(top: f32, height: f32) -> Self {
+        let left = ((FULL.0 - ASKING_WIDTH) / 2.0).round();
+        Self { left, top, width: ASKING_WIDTH, height: height.round() }
     }
 
     fn has_caption(&self) -> bool {
@@ -688,7 +698,7 @@ impl Student {
         }
         // Something may have appeared or gone, which no single window notices.
         self.number += 1;
-        for spot in [Spot::Call, Spot::Letter, Spot::Shared] {
+        for spot in [Spot::Call, Spot::Camera, Spot::Letter, Spot::Shared] {
             if self.place_of(spot).is_none() {
                 let is_gone = |used: &mut Spot| {
                     if *used == spot {
@@ -1232,13 +1242,19 @@ impl Student {
                 let height = self.windows.letter().get_wanted_height().round();
                 Place::centred(LETTER_WIDTH, height)
             }),
+            Spot::Camera => {
+                let camera = self.windows.camera();
+                let asks = camera.window().is_visible() && !camera.get_on();
+                asks.then(|| {
+                    let call = self.place_of(Spot::Call);
+                    let top = call.map_or(CALL_TOP, |call| call.top + call.height + 8.0);
+                    Place::below_banner(top, camera.get_wanted_height())
+                })
+            }
             Spot::Call => {
                 let call = self.windows.call();
-                call.window().is_visible().then(|| {
-                    let height = call.get_wanted_height().round();
-                    let left = ((FULL.0 - CALL_WIDTH) / 2.0).round();
-                    Place { left, top: CALL_TOP, width: CALL_WIDTH, height }
-                })
+                let is_there = call.window().is_visible();
+                is_there.then(|| Place::below_banner(CALL_TOP, call.get_wanted_height()))
             }
         }
     }
@@ -1334,7 +1350,7 @@ impl Student {
         if self.buttons.is_empty() {
             let is_here =
                 |spot: &Spot| self.place_of(*spot).is_some_and(|place| place.contains((x, y)));
-            let windows = [Spot::Call, Spot::Letter, Spot::Shared];
+            let windows = [Spot::Call, Spot::Camera, Spot::Letter, Spot::Shared];
             let over = windows.into_iter().find(is_here).unwrap_or(Spot::Program);
             if over != self.over {
                 self.send(WindowEvent::PointerExited, self.over);
@@ -1381,6 +1397,7 @@ impl Student {
             Spot::Program => self.screen.window().dispatch_event(event),
             Spot::Shared => self.windows.shared().window().dispatch_event(event),
             Spot::Letter => self.windows.letter().window().dispatch_event(event),
+            Spot::Camera => self.windows.camera().window().dispatch_event(event),
             Spot::Call => self.windows.call().window().dispatch_event(event),
         }
     }
@@ -1395,6 +1412,7 @@ impl Student {
             stage.has_changed(self.windows.letter()),
             stage.has_changed(self.windows.banner()),
             stage.has_changed(self.windows.call()),
+            stage.has_changed(self.windows.camera()),
             stage.has_changed(self.windows.notes()),
             covers.iter().any(|cover| stage.has_changed(cover)),
         ];
@@ -1431,9 +1449,11 @@ impl Student {
             let width = banner.get_wanted_width().ceil();
             canvas.draw(stage, banner, (((FULL.0 - width) / 2.0) as u32, 0), (width, 38.0))?;
         }
-        if let Some(Place { left, top, width, height }) = self.place_of(Spot::Call) {
-            let corner = (left as u32, top as u32);
-            canvas.draw(stage, self.windows.call(), corner, (width, height))?;
+        if let Some(place) = self.place_of(Spot::Camera) {
+            draw_in(stage, canvas, self.windows.camera(), place)?;
+        }
+        if let Some(place) = self.place_of(Spot::Call) {
+            draw_in(stage, canvas, self.windows.call(), place)?;
         }
         if let Some(height) = self.notes_height() {
             let left = FULL.0 - NOTES_WIDTH - NOTES_MARGIN;
