@@ -14,6 +14,8 @@ use crate::{
 
 /// The chapter with all shortcuts.
 const KEYS: &str = "keys.md";
+/// Where the website leads to chapters.
+const WEBSITE: &str = "site/src";
 /// What stands between the names of a menu and its item.
 pub const THEN: &str = " → ";
 
@@ -70,9 +72,7 @@ pub fn problems(root: &Path, guide: &Guide) -> Result<Vec<String>> {
         for link in &section.links {
             let there = match link.split_once('#') {
                 _ if link.starts_with("https://") => true,
-                Some(("", place)) => {
-                    chapter.sections.iter().any(|section| section.id == place)
-                }
+                Some(("", place)) => chapter.sections.iter().any(|section| section.id == place),
                 Some((file, place)) => guide
                     .chapters
                     .iter()
@@ -91,6 +91,11 @@ pub fn problems(root: &Path, guide: &Guide) -> Result<Vec<String>> {
         }
     }
 
+    for (file, place) in links_of_the_website(root)? {
+        if !places.contains(place.as_str()) {
+            problems.push(format!("{file} leads to “{place}”, which the guide doesn't have"));
+        }
+    }
     for (feature, state) in &features {
         if state != "Planned" && !explained.contains(feature.as_str()) {
             problems.push(format!("{feature} isn't explained anywhere"));
@@ -128,6 +133,27 @@ pub fn summary(guide: &Guide) -> String {
         count(sections().flat_map(|section| &section.features).map(String::as_str).collect()),
         count(sections().flat_map(|section| &section.pictures).map(|it| it.0.as_str()).collect()),
     )
+}
+
+/// The places in the guide that the website leads to.
+fn links_of_the_website(root: &Path) -> Result<Vec<(String, String)>> {
+    let mut links = Vec::new();
+    for entry in fs::read_dir(root.join(WEBSITE))? {
+        let path = entry?.path();
+        if path.extension().is_none_or(|kind| kind != "ts" && kind != "tsx") {
+            continue;
+        }
+        let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let source = fs::read_to_string(&path)?;
+        for before in ["guide: \"", "${GUIDE}#"] {
+            let places = source.split(before).skip(1).filter_map(|rest| {
+                let place = rest.split(['"', '`', '$']).next()?;
+                (!place.is_empty()).then(|| (file.clone(), place.to_owned()))
+            });
+            links.extend(places);
+        }
+    }
+    Ok(links)
 }
 
 /// Every feature in `FEATURE_PARITY.md`, with its state.
