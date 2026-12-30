@@ -148,9 +148,12 @@ export const explained: Record<string, string> = {
 
   "CON-01": "Several consoles write to one database that you run.",
   "CON-02": "Straight to the school’s file server.",
-  "CON-03": "With your school’s own account. Nothing passes through us.",
-  "CON-04": "For servers that you reach by SSH.",
-  "CON-05": "Let your own scripts know when a hand goes up.",
+  "CON-03":
+    "New recordings go there by themselves, or only those you choose. With your school’s own account, and nothing passes through us.",
+  "CON-04":
+    "With a password or a key file. You confirm the server once, and after that nobody can take its place.",
+  "CON-05":
+    "Let your own scripts know when a hand goes up, a rule stops a program or a part goes missing. Every event is signed.",
   "CON-06": "Plain FTP isn’t offered, because it sends passwords openly.",
 
   "INS-01": "One file for both, with a normal entry for uninstalling it.",
