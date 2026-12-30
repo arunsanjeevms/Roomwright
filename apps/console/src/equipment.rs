@@ -12,6 +12,7 @@ use crate::{
     equipment_words::{self as words, Line, Page, Told},
     room::natural,
     ui::{PartDeed, SheetKind},
+    workplaces,
 };
 
 /// What went missing from one PC.
@@ -161,7 +162,9 @@ impl App {
 
     /// The PCs that the dialog is about.
     fn told(&self) -> Vec<Told> {
-        let only = self.equipment.only.borrow();
+        // Whoever works on a server has its hardware.
+        let only =
+            workplaces::machines(&self.console.settings().pcs, &self.equipment.only.borrow());
         let is_meant = |told: &Told| only.is_empty() || only.contains(&told.pc);
         self.everyone().into_iter().filter(is_meant).collect()
     }
@@ -173,6 +176,7 @@ impl App {
         let mut told: Vec<Told> = settings
             .pcs
             .iter()
+            .filter(|pc| pc.server.is_none())
             .map(|pc| Told {
                 pc: pc.key,
                 label: pc.label().to_owned(),

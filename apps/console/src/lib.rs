@@ -46,5 +46,6 @@ mod text_file;
 mod times;
 mod transfers;
 mod voice;
+mod workplaces;
 
 pub use rw_console_ui as ui;

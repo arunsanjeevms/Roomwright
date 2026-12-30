@@ -23,6 +23,7 @@ use crate::{
     programs::ProgramList,
     room::Room,
     ui::{LeavingView, SheetKind},
+    workplaces,
 };
 
 /// In the order of the dialog.
@@ -96,12 +97,15 @@ impl App {
     /// Asks everyone the action reaches and says how it went. `done` puts success
     /// into words, about whoever was asked.
     fn ask_audience(&self, command: RunCommand, done: impl Fn(&str) -> String) {
-        let audience = self.audience();
-        if audience.is_empty() {
+        self.ask_these(&self.audience(), command, done);
+    }
+
+    fn ask_these(&self, these: &[PublicKey], command: RunCommand, done: impl Fn(&str) -> String) {
+        if these.is_empty() {
             return self.toast(NOBODY);
         }
-        let done = done(&self.in_words(&self.room.borrow(), &audience));
-        self.ask_each(&audience, &Command::Run(command), move |app, failed| {
+        let done = done(&self.in_words(&self.room.borrow(), these));
+        self.ask_each(these, &Command::Run(command), move |app, failed| {
             app.toast(&if failed.is_empty() { done } else { not_done(&failed) });
         });
     }
@@ -223,9 +227,18 @@ impl App {
         let action = usize::try_from(action).ok().and_then(|index| ACTIONS.get(index));
         let seconds = usize::try_from(wait).ok().and_then(|index| WAITS.get(index));
         let (Some(action), Some(seconds)) = (action.copied(), seconds.copied()) else { return };
-        let pcs = pcs_in_words(&self.room.borrow(), &self.audience());
+        let mut audience = self.audience();
+        if !audience.is_empty() && !matches!(action, PowerAction::SignOut | PowerAction::Lock) {
+            // Nobody switches off a server on which others are working.
+            let settings = self.console.settings();
+            audience.retain(|pc| settings.pc(pc).is_none_or(|pc| pc.server.is_none()));
+            if audience.is_empty() {
+                return self.toast(workplaces::ASK_THE_SERVER);
+            }
+        }
+        let pcs = pcs_in_words(&self.room.borrow(), &audience);
         let command = RunCommand::Power(Power { action, seconds, force });
-        self.ask_audience(command, |who| match action {
+        self.ask_these(&audience, command, |who| match action {
             _ if seconds > 0 => format!("The countdown has started for {who}"),
             PowerAction::ShutDown => format!("Shutting down {pcs}"),
             PowerAction::Restart => format!("Restarting {pcs}"),

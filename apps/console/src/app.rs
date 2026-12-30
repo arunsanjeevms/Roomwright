@@ -52,6 +52,7 @@ use crate::{
     terminal::CommandLines,
     ui::{DeskView, LogRow, LookWindow, MainWindow, NeedView, SettingsView, SheetKind, Theme},
     voice::VoiceWork,
+    workplaces,
 };
 
 /// Scrolling and zooming settle for this long before pictures are asked for.
@@ -970,6 +971,7 @@ impl App {
                 let nickname = pc.and_then(|pc| pc.nickname.as_deref()).unwrap_or_default();
                 window.set_chosen_pc_name(name.into());
                 window.set_chosen_name(nickname.into());
+                window.set_remove_note(workplaces::removing(&settings.pcs, &chosen).into());
             }
             SheetKind::Settings => {
                 let settings = self.console.settings();
@@ -1042,7 +1044,8 @@ impl App {
 
     fn remove_chosen(&self) {
         let chosen = self.room.borrow().chosen();
-        for key in &chosen {
+        let all = workplaces::with_theirs(&self.console.settings().pcs, &chosen);
+        for key in &all {
             self.known.borrow_mut().remove(key);
             self.walls.borrow_mut().remove(key);
             self.images.borrow_mut().remove(key);
