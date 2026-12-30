@@ -7,6 +7,7 @@ mod equipment_words;
 mod events;
 pub mod files;
 mod found;
+mod history;
 pub mod kept_secrets;
 mod keys;
 mod leaving;

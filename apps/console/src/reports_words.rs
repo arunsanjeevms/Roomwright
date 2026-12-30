@@ -170,7 +170,7 @@ pub fn sum_in_words(table: &Table, about: About, by: By, zone: &TimeZone) -> (St
 }
 
 /// With a comma after the thousands.
-fn grouped(number: usize) -> String {
+pub fn grouped(number: usize) -> String {
     let digits = number.to_string();
     let mut text = String::new();
     for (index, digit) in digits.chars().enumerate() {
