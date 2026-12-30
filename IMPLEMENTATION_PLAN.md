@@ -57,11 +57,11 @@ small replacement that writes the import libraries itself.
 | 2 | Capture, live seating plan, groups, filters, student notices | A 30-student wall runs within the performance targets | Done with made-up students: [TEST_REPORT.md](TEST_REPORT.md) |
 | 3 | Full view, remote control, input lock, eyes up, clipboard, messages, questions | Works on the second PC, including automatic unlock | Built and tested with made-up students. The second PC is missing |
 | 4 | Screen sharing; sending, collecting and deleting files | One share reaches many students; a broken transfer resumes | Done with made-up students |
-| 5 | App and website rules, device limits, power, time limits, presets, schedules | Rules hold with the console closed and are gone after uninstall | Built and tested with made-up students. The uninstaller comes with milestone 9 |
+| 5 | App and website rules, device limits, power, time limits, presets, schedules | Rules hold with the console closed and are gone after uninstall | Built and tested with made-up students. The uninstaller takes the rules back, tested with a made-up Windows |
 | 6 | Recording, reports, exports | A scheduled recording plays back; exports match the data | Done with made-up students |
 | 7 | Several teachers, roles, roster import and export, an alarm for missing hardware, system report, remote command line, Remote Desktop servers | One teacher holds control at a time; roles are enforced on the student PC | Roles, the command line, name lists, several teachers, their passwords and profiles, the hardware alarm and the system report are done |
 | 8 | Voice, student-started cameras, cloud storage, shared database, event feed | Each works end to end with a test service | Voice and cameras are done with made-up voices and pictures. No real microphone or camera has been used yet. Storage and events are done with made-up servers on this PC, not with a real provider. The shared database is done, and was tried with a real PostgreSQL on this PC |
-| 9 | Installer, illustrated guide, long runs, DPI checks, performance, final documents | Install, upgrade and uninstall pass on the second PC; the guide covers every built feature | The installer has the teacher console so far |
+| 9 | Installer, illustrated guide, long runs, DPI checks, performance, final documents | Install, upgrade and uninstall pass on the second PC; the guide covers every built feature | The installer has both halves and the guide. The student half still needs its checks on a real PC. Pictures to compare with and long runs are missing |
 
 ## Releasing
 
