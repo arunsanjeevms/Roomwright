@@ -100,7 +100,7 @@ fn views(room: &Room) -> Vec<DeskView> {
 }
 
 fn views_at(room: &Room, time: &str) -> Vec<DeskView> {
-    room.views(at(time), &TimeZone::UTC, |_| Image::default())
+    room.views(at(time), &TimeZone::UTC, |_| Image::default(), |_| Image::default())
 }
 
 fn names(room: &Room) -> Vec<String> {
