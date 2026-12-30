@@ -7,14 +7,14 @@ use std::{error::Error, path::PathBuf, rc::Rc, time::Duration};
 
 use jiff::{SignedDuration, Timestamp};
 use roomwright_student::{OnlyDrawn, SceneInbox, StudentWindows, ui};
-use rw_media::TestPattern;
+use rw_media::{TestPattern, camera::Portrait};
 use rw_proto::{
     Blocked, Letter, LetterKind, MessageId, PowerAction, ScreenState, ShareOptions, SiteDetail,
     StreamId, UsageSettings,
 };
 use rw_student::{
-    Deed, Ending, EyesUp, Leaving, News, NotesShown, Received, Refused, RulesShown, Scene,
-    SharedScreen, Showing, SoundLimit, TimeLeft, VoiceHere, VoiceStage,
+    CameraHere, CameraStage, Deed, Ending, EyesUp, Leaving, News, NotesShown, Received, Refused,
+    RulesShown, Scene, SharedScreen, Showing, SoundLimit, TimeLeft, VoiceHere, VoiceStage,
 };
 use rw_ui::offscreen::Stage;
 use slint::{ComponentHandle, Global, language::ColorScheme};
@@ -27,6 +27,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let inbox = SceneInbox::new(|| ());
     let windows: Rc<StudentWindows> =
         StudentWindows::new("LAB-07", inbox.clone(), Box::new(OnlyDrawn), Rc::new(|_| ()))?;
+    let portrait = Portrait::new(4, 640, 480).at(Duration::ZERO);
     let show = |change: &dyn Fn(&mut Scene)| {
         let mut scene = Scene::default();
         scene.watching.connected = vec!["Mr Lind".into(), "Ms Okonkwo".into()];
@@ -44,6 +45,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ui::Theme::get(windows.panel()).invoke_choose(scheme);
         ui::Theme::get(windows.banner()).invoke_choose(scheme);
         ui::Theme::get(windows.call()).invoke_choose(scheme);
+        ui::Theme::get(windows.camera()).invoke_choose(scheme);
         ui::Theme::get(windows.letter()).invoke_choose(scheme);
         ui::Theme::get(windows.shared()).invoke_choose(scheme);
         ui::Theme::get(windows.notes()).invoke_choose(scheme);
@@ -83,6 +85,26 @@ fn main() -> Result<(), Box<dyn Error>> {
         stage.show(windows.banner(), 440.0, 38.0, scale)?.save(&file("banner-talking"))?;
         voice(VoiceStage::Talking, true);
         call("talking-recorded")?;
+
+        let camera = |name: &str, step, trouble: Option<&str>| -> Result<(), Box<dyn Error>> {
+            let trouble = trouble.map(str::to_owned);
+            show(&|scene| {
+                let trouble = trouble.clone();
+                scene.camera = Some(CameraHere { from: "Ms Okonkwo".into(), stage: step, trouble });
+            });
+            inbox.put_own(&portrait);
+            windows.update();
+            let width = if step == CameraStage::On { 272.0 } else { 400.0 };
+            let height = windows.camera().get_wanted_height();
+            let window = stage.show(windows.camera(), width, height, scale)?;
+            stage.wait(Duration::from_millis(300));
+            window.save(&file(name))
+        };
+        camera("camera-asked", CameraStage::Asked, None)?;
+        camera("camera-on", CameraStage::On, None)?;
+        stage.show(windows.banner(), 420.0, 38.0, scale)?.save(&file("banner-camera"))?;
+        let trouble = "another program is using the camera.";
+        camera("camera-trouble", CameraStage::On, Some(trouble))?;
 
         let leaving = |action, seconds| {
             let at = Timestamp::now() + SignedDuration::from_secs(seconds);
