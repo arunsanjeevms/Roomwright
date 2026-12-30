@@ -19,6 +19,7 @@ fn pc(id: u8, name: &str, group: &[&str], place: Option<(f32, f32)>) -> KnownPc 
         cards: vec![HardwareAddress([2, 0, 0, 0, 0, id])],
         group: group.iter().map(|&part| part.into()).collect(),
         place: place.map(|(x, y)| Place { x, y }),
+        server: None,
     }
 }
 

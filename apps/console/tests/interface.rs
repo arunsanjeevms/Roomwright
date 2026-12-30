@@ -37,6 +37,8 @@ mod teachers;
 mod terminal;
 #[path = "interface/voice.rs"]
 mod voice;
+#[path = "interface/workplaces.rs"]
+mod workplaces;
 
 use std::{
     cell::Cell,
@@ -1012,6 +1014,7 @@ fn large_room() -> Vec<KnownPc> {
         cards: Vec::new(),
         group: Vec::new(),
         place: Some(Place { x: f32::from(index % 8), y: f32::from(index / 8) }),
+        server: None,
     };
     (0..40).map(pc).collect()
 }

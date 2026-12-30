@@ -439,6 +439,7 @@ mod tests {
             cards: Vec::new(),
             group: Vec::new(),
             place: None,
+            server: None,
         };
         let lind = profiles.add(&identity, &named("Mr Lind"), Some(PASSWORD)).unwrap();
         std::thread::sleep(Duration::from_millis(20));

@@ -5,7 +5,7 @@ use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 use anyhow::Context;
 use rw_link::Identity;
 use rw_proto::{Capabilities, PowerAction};
-use rw_student::{DeskHandle, Machine, Node, NodeConfig};
+use rw_student::{DeskHandle, Kind, Machine, Node, NodeConfig};
 use tokio::{
     net::UdpSocket,
     sync::{mpsc::UnboundedReceiver, watch},
@@ -44,6 +44,7 @@ impl MadeUpPc {
             listen: Some(self.address),
             media: Capabilities::default(),
             dry_run: true,
+            kind: Kind::Pc,
         };
         let identity = Identity::from_private(Zeroizing::new(*self.identity.private_bytes()))?;
         let machine = Arc::clone(&self.machine) as Arc<dyn Machine>;

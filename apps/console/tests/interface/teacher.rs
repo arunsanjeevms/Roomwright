@@ -37,7 +37,8 @@ use rw_proto::{
 };
 use rw_store::SettingsFile;
 use rw_student::{
-    Desk, DeskHandle, Node, NodeConfig, Pressed, Received, SimulatedPc, StudentSettings, Watching,
+    Desk, DeskHandle, Kind, Node, NodeConfig, Pressed, Received, SimulatedPc, StudentSettings,
+    Watching,
 };
 use rw_ui::offscreen::{Actor, Stage};
 use slint::{ComponentHandle, Model, platform::Key};
@@ -413,6 +414,7 @@ impl Teacher {
             listen: Some(SocketAddr::from(([127, 0, 0, 1], port))),
             media: Capabilities::default(),
             dry_run: true,
+            kind: Kind::Pc,
         };
         let _runtime = self.runtime.enter();
         let desk = Desk::start(pc.clone());

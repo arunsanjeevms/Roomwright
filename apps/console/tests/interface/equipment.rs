@@ -205,6 +205,7 @@ fn what_was_missing_yesterday_is_on_the_desk_but_no_alarm() {
         cards: Vec::new(),
         group: Vec::new(),
         place: None,
+        server: None,
     };
     SettingsFile::new(folder.path().join("console.toml"))
         .save(&ConsoleSettings { pcs: vec![known_pc], ..ConsoleSettings::default() })

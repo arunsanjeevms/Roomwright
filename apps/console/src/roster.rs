@@ -312,6 +312,7 @@ mod tests {
             group: parse_group(group),
             place: None,
             cards: Vec::new(),
+            server: None,
         };
         vec![pc(1, Some("Amira Khan"), "Year 8 / Set 2"), pc(2, None, ""), pc(3, None, "Year 8")]
     }
