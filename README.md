@@ -218,7 +218,7 @@ License.
 ## Screenshots
 
 <!-- screenshots -->
-All 135 of them show the program itself with its practice class, where every student is made up.
+All 143 of them show the program itself with its practice class, where every student is made up.
 Click one to see it in full size, or [turn the pages on the website](https://roomwright.arunsanjeev.dev).
 
 <details open>
@@ -395,7 +395,7 @@ Click one to see it in full size, or [turn the pages on the website](https://roo
 </details>
 
 <details open>
-<summary><b>Run the PCs</b> (15 pictures)</summary>
+<summary><b>Run the PCs</b> (17 pictures)</summary>
 <br>
 
 <table>
@@ -415,12 +415,16 @@ Click one to see it in full size, or [turn the pages on the website](https://roo
 <td width="33%" valign="top"><a href="site/src/shots/programs-student.webp"><img src="site/src/shots/small/programs-student.webp" alt="The program on Amira Khan’s screen asks whether to save before it closes, and a notice says who wants to close it."></a><br><b>Nobody loses an essay</b></td>
 </tr>
 <tr>
+<td width="33%" valign="top"><a href="site/src/shots/desktops.webp"><img src="site/src/shots/small/desktops.webp" alt="Every screen shows the plain desktop. Only a few students have begun to open their programs again."></a><br><b>All windows aside</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/screensaver.webp"><img src="site/src/shots/small/screensaver.webp" alt="All 24 screens are dark, with nothing but the time on them. The list at the side still shows whose hand is up."></a><br><b>A break for everyone</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/open.webp"><img src="site/src/shots/small/open.webp" alt="Type a website, a program, a document or a folder, and it opens on every PC you chose."></a><br><b>Open a page for everyone</b></td>
-<td width="33%" valign="top"><a href="site/src/shots/opened.webp"><img src="site/src/shots/small/opened.webp" alt="A moment later, the page about clouds is on every screen."></a><br><b>23 PCs on the same page</b></td>
-<td width="33%" valign="top"><a href="site/src/shots/open-student.webp"><img src="site/src/shots/small/open-student.webp" alt="The page has opened in Amira’s browser, and a notice says who opened it."></a><br><b>The page on a student’s screen</b></td>
 </tr>
 <tr>
+<td width="33%" valign="top"><a href="site/src/shots/opened.webp"><img src="site/src/shots/small/opened.webp" alt="A moment later, the page about clouds is on every screen."></a><br><b>23 PCs on the same page</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/open-student.webp"><img src="site/src/shots/small/open-student.webp" alt="The page has opened in Amira’s browser, and a notice says who opened it."></a><br><b>The page on a student’s screen</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/sound.webp"><img src="site/src/shots/small/sound.webp" alt="Set the volume of every PC once. Students can still change it afterwards."></a><br><b>Turn the sound down</b></td>
+</tr>
+<tr>
 <td width="33%" valign="top"><a href="site/src/shots/sound-limit.webp"><img src="site/src/shots/small/sound-limit.webp" alt="With a limit, nobody can make it louder until you end it. Then everyone has their own volume back."></a><br><b>Or keep it down</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/sound-silence.webp"><img src="site/src/shots/small/sound-silence.webp" alt="Nothing can be heard until you end it or close Roomwright."></a><br><b>Silence</b></td>
 </tr>
@@ -461,7 +465,7 @@ Click one to see it in full size, or [turn the pages on the website](https://roo
 </details>
 
 <details open>
-<summary><b>Manage</b> (21 pictures)</summary>
+<summary><b>Manage</b> (22 pictures)</summary>
 <br>
 
 <table>
@@ -492,12 +496,15 @@ Click one to see it in full size, or [turn the pages on the website](https://roo
 </tr>
 <tr>
 <td width="33%" valign="top"><a href="site/src/shots/add-pcs.webp"><img src="site/src/shots/small/add-pcs.webp" alt="Save an enrolment file, install it on each PC, and the PC appears by itself. It decides what this console may do there: only look, run lessons, or everything."></a><br><b>Add student PCs</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/add-pcs-found.webp"><img src="site/src/shots/small/add-pcs-found.webp" alt="The enrolment file is saved, and four PCs that were set up with it have appeared in the list. One button adds them all."></a><br><b>New PCs turn up by themselves</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/names.webp"><img src="site/src/shots/small/names.webp" alt="A list from a spreadsheet, with a preview of what would change: five PCs get new names and groups, and one line belongs to none of them."></a><br><b>Names for a new school year</b></td>
-<td width="33%" valign="top"><a href="site/src/shots/regroup.webp"><img src="site/src/shots/small/regroup.webp" alt="A desk moves to “Year 8 / Set 2”. Groups can be shown on their own, and rules can apply to one of them."></a><br><b>Groups inside groups</b></td>
 </tr>
 <tr>
+<td width="33%" valign="top"><a href="site/src/shots/regroup.webp"><img src="site/src/shots/small/regroup.webp" alt="A desk moves to “Year 8 / Set 2”. Groups can be shown on their own, and rules can apply to one of them."></a><br><b>Groups inside groups</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/rename.webp"><img src="site/src/shots/small/rename.webp" alt="The name on the board can be anything. Without one, it is the PC’s own."></a><br><b>A name for every desk</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/action-log.webp"><img src="site/src/shots/small/action-log.webp" alt="What this console asked the student PCs to do, when, and whether it worked. Each PC keeps its own copy."></a><br><b>Everything is written down</b></td>
+</tr>
+<tr>
 <td width="33%" valign="top"><a href="site/src/shots/remove.webp"><img src="site/src/shots/small/remove.webp" alt="The console forgets the PC and can’t see it any more. To bring it back, someone has to install a new enrolment file there."></a><br><b>Let a PC go</b></td>
 </tr>
 </table>
@@ -527,12 +534,21 @@ Click one to see it in full size, or [turn the pages on the website](https://roo
 </details>
 
 <details open>
-<summary><b>Install</b> (2 pictures)</summary>
+<summary><b>Install</b> (7 pictures)</summary>
 <br>
 
 <table>
 <tr>
+<td width="33%" valign="top"><a href="site/src/shots/setup-choose.webp"><img src="site/src/shots/small/setup-choose.webp" alt="The installer asks who uses this PC. A teacher sees and helps the class from here and needs no administrator. Students let a teacher see and help, and that needs one."></a><br><b>One installer for everyone</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/setup-teacher.webp"><img src="site/src/shots/small/setup-teacher.webp" alt="The page before the console is installed: only for your own Windows account, with its size, its folder and a shortcut on the desktop if you like."></a><br><b>For a teacher’s PC</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/setup-teacher-done.webp"><img src="site/src/shots/small/setup-teacher-done.webp" alt="Roomwright is ready. Two buttons open the practice class or your own room, and a text says how to go on with the student PCs."></a><br><b>Ready to look around</b></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="site/src/shots/setup-student.webp"><img src="site/src/shots/small/setup-student.webp" alt="The installer has found the enrolment file of Ms Okonkwo, Room 12. It lists what that console may do on this PC, and Install has a lock, because an administrator has to agree."></a><br><b>For a student’s PC</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/setup-student-done.webp"><img src="site/src/shots/small/setup-student-done.webp" alt="Ms Okonkwo can see this PC from now on. The page has its name and address, and tells students where they find Roomwright."></a><br><b>This PC is ready</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/empty.webp"><img src="site/src/shots/small/empty.webp" alt="The console before the first student PC. It says what to do next, and the list at the side explains what will be there."></a><br><b>A room to fill</b></td>
+</tr>
+<tr>
 <td width="33%" valign="top"><a href="site/src/shots/about.webp"><img src="site/src/shots/small/about.webp" alt="The version, and the console’s own fingerprint. A student PC shows the same code if it trusts this console."></a><br><b>Which version is this?</b></td>
 </tr>
 </table>
