@@ -35,6 +35,7 @@ use crate::{
     equipment::EquipmentWork,
     events::EventsWork,
     files::{AskWhich, FileWork},
+    history::HistoryWork,
     look::Look,
     own_screen::OwnScreen,
     pictures::{CLOSE_UP, Pictures, Signals, WALL},
@@ -63,7 +64,7 @@ pub(crate) const TOAST_TIME: Duration = Duration::from_secs(5);
 /// Failures come in together when a whole class is asked. They are told as one.
 const FAILURE_PAUSE: Duration = Duration::from_millis(300);
 const SEARCH_TIME: Duration = Duration::from_secs(2);
-const LOG_ROWS: usize = 500;
+pub(crate) const LOG_ROWS: usize = 500;
 /// How large the main window opens, in logical pixels.
 const USUAL_SIZE: (f32, f32) = (1280.0, 800.0);
 /// Picture widths on the board. Going up in steps means that zooming a little
@@ -188,7 +189,8 @@ pub struct Surroundings {
     pub screen: Box<dyn OwnScreen>,
     /// Keeps the key of a new password for recordings.
     pub keep_key: KeepKey,
-    /// Keeps a password for the storage, or the address that hears about events.
+    /// Keeps a password for the storage or the shared history, or the address that hears
+    /// about events.
     pub keep_secret: KeepSecret,
     /// Whether this PC can play H.264.
     pub plays_video: Box<dyn Fn() -> bool>,
@@ -249,6 +251,7 @@ pub struct App {
     pub(crate) recording: RecordWork,
     pub(crate) storage: StorageWork,
     pub(crate) events: EventsWork,
+    pub(crate) history: HistoryWork,
     pub(crate) reports: Reports,
     pub(crate) command_lines: CommandLines,
     /// Which PCs didn't do something a moment ago, and why.
@@ -314,6 +317,7 @@ impl App {
             recording: RecordWork::default(),
             storage: StorageWork::default(),
             events: EventsWork::default(),
+            history: HistoryWork::default(),
             reports: Reports::default(),
             command_lines: CommandLines::default(),
             failures: RefCell::default(),
@@ -367,6 +371,7 @@ impl App {
         self.connect_recording();
         self.connect_storage();
         self.connect_events();
+        self.connect_history();
         self.connect_reports();
         self.connect_roster();
         self.connect_equipment();
@@ -749,6 +754,7 @@ impl App {
             ConsoleEvent::RecordingChanged => self.recording_changed(),
             ConsoleEvent::SendingChanged => self.sending_changed(),
             ConsoleEvent::FeedChanged => self.feed_changed(),
+            ConsoleEvent::HistoryChanged => self.history_changed(),
             ConsoleEvent::UsageChanged => return self.usage_changed(),
             ConsoleEvent::Equipment { pc, lost } => self.equipment_changed(*pc, lost),
             // These come in many times a second while files are on their way.
@@ -841,6 +847,7 @@ impl App {
         self.with_look(Look::tick);
         self.recordings_tick();
         self.events_tick();
+        self.history_tick();
         self.voice_tick();
         self.keep_share_in_place();
     }
@@ -980,7 +987,7 @@ impl App {
                     all_monitors: settings.view.all_monitors,
                 });
             }
-            SheetKind::ActionLog => self.fill_action_log(),
+            SheetKind::ActionLog => self.action_log_opening(),
             SheetKind::EyesUp | SheetKind::Write | SheetKind::Ask | SheetKind::Keys => {
                 self.lesson_sheet_opening();
             }
@@ -996,6 +1003,7 @@ impl App {
             }
             SheetKind::Storage => self.storage_sheet_opening(),
             SheetKind::Events => self.events_sheet_opening(),
+            SheetKind::History => self.history_sheet_opening(),
             SheetKind::Equipment => self.equipment_sheet_opening(),
             SheetKind::System => self.system_sheet_opening(),
             SheetKind::Teachers => self.teachers_sheet_opening(),
@@ -1008,21 +1016,6 @@ impl App {
             | SheetKind::Message
             | SheetKind::Sent
             | SheetKind::None => {}
-        }
-    }
-
-    fn fill_action_log(&self) {
-        let now = Timestamp::now();
-        match self.console.actions(Timestamp::MIN, Timestamp::MAX, LOG_ROWS) {
-            Ok(actions) => {
-                let zone = &self.around.zone;
-                let rows = actions.iter().map(|action| log_row(action, now, zone)).collect();
-                self.window.set_action_log(list(rows));
-            }
-            Err(error) => {
-                self.window.set_action_log(list(Vec::new()));
-                self.toast(&format!("The action log could not be read: {error}"));
-            }
         }
     }
 
@@ -1420,7 +1413,7 @@ pub(crate) fn not_done(failures: &[(String, String)]) -> String {
     }
 }
 
-fn log_row(action: &LoggedAction, now: Timestamp, zone: &TimeZone) -> LogRow {
+pub(crate) fn log_row(action: &LoggedAction, now: Timestamp, zone: &TimeZone) -> LogRow {
     let at = action.at.to_zoned_datetime(zone.clone());
     let is_today = at.date() == now.to_zoned_datetime(zone.clone()).date();
     let format = if is_today { "Today %H:%M" } else { "%-d %b %Y %H:%M" };
@@ -1456,6 +1449,7 @@ fn action_in_words(name: &str) -> &str {
         "look.record.send" => "Sent a recording to the storage",
         "look.record.storage" => "Changed the storage for recordings",
         "events.change" => "Changed what other systems hear",
+        "history.change" => "Changed the shared history",
         "help.control.start" => "Took the mouse and keyboard",
         "help.control.end" => "Gave the mouse and keyboard back",
         "help.eyes-up" => "Eyes up",

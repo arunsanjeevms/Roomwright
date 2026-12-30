@@ -342,6 +342,7 @@ impl Room {
             | ConsoleEvent::RecordingChanged
             | ConsoleEvent::SendingChanged
             | ConsoleEvent::FeedChanged
+            | ConsoleEvent::HistoryChanged
             | ConsoleEvent::UsageChanged
             | ConsoleEvent::SharedInput { .. }
             | ConsoleEvent::Refused { .. }
