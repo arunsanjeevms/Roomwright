@@ -23,6 +23,8 @@ mod rules;
 mod run;
 #[path = "interface/share.rs"]
 mod share;
+#[path = "interface/storage.rs"]
+mod storage;
 #[path = "interface/system.rs"]
 mod system;
 #[path = "interface/teacher.rs"]
