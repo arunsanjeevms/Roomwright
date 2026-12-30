@@ -179,6 +179,14 @@ pub enum ConsoleEvent {
         pc: PublicKey,
         why: CallEnd,
     },
+    /// Somebody was asked for their camera, or it went on or off.
+    /// [`ConsoleHandle::cameras`] says how things stand.
+    CamerasChanged,
+    /// A camera is off again or never went on, and the teacher didn't want that.
+    CameraEnded {
+        pc: PublicKey,
+        why: CameraEnd,
+    },
     /// New notes about how PCs are used have arrived, or a PC notes something else now.
     UsageChanged,
     /// A PC has told what hardware it has. [`ConsoleHandle::equipment`] says how things
