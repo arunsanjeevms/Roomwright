@@ -146,7 +146,8 @@ export const explained: Record<string, string> = {
   "MAN-12":
     "An alarm says what is gone, from which PC, since when, and who was signed in. If the part turns up in another PC, its serial number gives it away.",
 
-  "CON-01": "Several consoles write to one database that you run.",
+  "CON-01":
+    "Several consoles write into one PostgreSQL database that you run, and a report can then be about every room. If the database is down, nothing gets lost.",
   "CON-02": "Straight to the school’s file server.",
   "CON-03":
     "New recordings go there by themselves, or only those you choose. With your school’s own account, and nothing passes through us.",
