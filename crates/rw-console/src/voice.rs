@@ -376,19 +376,10 @@ impl Shared {
             CallEnd::NotFree | CallEnd::SignedOut | CallEnd::Lost | CallEnd::Refused(_) => None,
         };
         if let Some(word) = word {
-            self.note_call(pc, word);
+            self.note_student(pc, word);
         }
         self.emit(ConsoleEvent::CallEnded { pc: *pc, why });
         self.emit(ConsoleEvent::VoiceChanged);
-    }
-
-    fn note_call(&self, pc: &PublicKey, action: &str) {
-        let (actor, target) = {
-            let settings = self.settings();
-            let name = settings.pc(pc).map(|pc| pc.name.clone()).unwrap_or_default();
-            (settings.display_name.clone(), name)
-        };
-        self.note(actor, target, action);
     }
 
     pub(crate) fn heard_about_voice(self: &Arc<Self>, pc: &PublicKey, event: VoiceEvent) {
@@ -413,7 +404,7 @@ impl Shared {
                 if let Some(session) = self.sessions().get(pc) {
                     line.connect(pc, session);
                 }
-                self.note_call(pc, "voice.accepted");
+                self.note_student(pc, "voice.accepted");
             }
             VoiceEvent::Ended { call, why } => {
                 let Some(talk) = line.talk_with(pc, call) else { return };
