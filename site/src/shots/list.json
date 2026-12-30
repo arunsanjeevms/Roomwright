@@ -574,6 +574,18 @@
       "shows": ["RUN-05"]
     },
     {
+      "file": "desktops",
+      "title": "All windows aside",
+      "alt": "Every screen shows the plain desktop. Only a few students have begun to open their programs again.",
+      "shows": ["RUN-06"]
+    },
+    {
+      "file": "screensaver",
+      "title": "A break for everyone",
+      "alt": "All 24 screens are dark, with nothing but the time on them. The list at the side still shows whose hand is up.",
+      "shows": ["RUN-06"]
+    },
+    {
       "file": "open",
       "title": "Open a page for everyone",
       "alt": "Type a website, a program, a document or a folder, and it opens on every PC you chose.",
@@ -836,6 +848,13 @@
       "focus": "window"
     },
     {
+      "file": "add-pcs-found",
+      "title": "New PCs turn up by themselves",
+      "alt": "The enrolment file is saved, and four PCs that were set up with it have appeared in the list. One button adds them all.",
+      "shows": ["MAN-01"],
+      "focus": "window"
+    },
+    {
       "file": "names",
       "title": "Names for a new school year",
       "alt": "A list from a spreadsheet, with a preview of what would change: five PCs get new names and groups, and one line belongs to none of them.",
@@ -939,6 +958,51 @@
     }
   ],
   "Install": [
+    {
+      "file": "setup-choose",
+      "from": "setup-choose-light",
+      "title": "One installer for everyone",
+      "alt": "The installer asks who uses this PC. A teacher sees and helps the class from here and needs no administrator. Students let a teacher see and help, and that needs one.",
+      "shows": ["INS-01"],
+      "dark": true,
+      "on": "centre"
+    },
+    {
+      "file": "setup-teacher",
+      "from": "setup-teacher-light",
+      "title": "For a teacher’s PC",
+      "alt": "The page before the console is installed: only for your own Windows account, with its size, its folder and a shortcut on the desktop if you like.",
+      "shows": ["INS-01", "INS-03"],
+      "dark": true,
+      "on": "centre"
+    },
+    {
+      "file": "setup-teacher-done",
+      "from": "setup-teacher-done-light",
+      "title": "Ready to look around",
+      "alt": "Roomwright is ready. Two buttons open the practice class or your own room, and a text says how to go on with the student PCs.",
+      "shows": ["INS-01", "INS-05"],
+      "dark": true,
+      "on": "centre"
+    },
+    {
+      "file": "setup-student",
+      "from": "setup-student-light",
+      "title": "For a student’s PC",
+      "alt": "The installer has found the enrolment file of Ms Okonkwo, Room 12. It lists what that console may do on this PC, and Install has a lock, because an administrator has to agree.",
+      "shows": ["INS-01", "MAN-06"],
+      "dark": true,
+      "on": "centre"
+    },
+    {
+      "file": "setup-student-done",
+      "from": "setup-student-done-light",
+      "title": "This PC is ready",
+      "alt": "Ms Okonkwo can see this PC from now on. The page has its name and address, and tells students where they find Roomwright.",
+      "shows": ["INS-01", "INS-02"],
+      "dark": true,
+      "on": "centre"
+    },
     {
       "file": "empty",
       "title": "A room to fill",
