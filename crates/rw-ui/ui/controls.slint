@@ -1059,6 +1059,11 @@ export component Sheet inherits Rectangle {
     in property <length> sheet-width: 520px;
     callback closed;
     forward-focus: scope;
+    // What is in a dialog says nothing about how large the window may be.
+    min-width: 0px;
+    min-height: 0px;
+    max-width: 100000px;
+    max-height: 100000px;
 
     // Stops clicks from reaching what is behind.
     TouchArea { }
