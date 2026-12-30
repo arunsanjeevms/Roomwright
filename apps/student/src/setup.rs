@@ -12,7 +12,7 @@ use rw_link::EnrolmentFile;
 use rw_store::SettingsFile;
 use rw_student::StudentSettings;
 use rw_win::{
-    accounts, firewall,
+    accounts, firewall, folders,
     services::{self, OwnService},
 };
 
@@ -62,6 +62,13 @@ impl Windows for ThisPc {
     }
 
     fn add(&self, program: &Path) -> anyhow::Result<()> {
+        // It may do anything on this PC, so nobody else may put another in its place.
+        let shared = folders::program_files()?;
+        let own =
+            program.parent().filter(|own| own.parent() == Some(&shared)).with_context(|| {
+                format!("the service can only run from a folder of its own in {}", shared.display())
+            })?;
+        folders::keep_programs(own)?;
         Ok(services::install(&OwnService {
             name: SERVICE_NAME,
             title: TITLE,
