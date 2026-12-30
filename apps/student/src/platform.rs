@@ -8,7 +8,10 @@ use std::{
 };
 
 use jiff::Timestamp;
-use rw_media::{CaptureError, DesktopSource, ScreenSource, TestPattern, monitors};
+use rw_media::{
+    CaptureError, DesktopSource, ScreenSource, TestPattern, monitors,
+    voice::{DefaultMicrophone, DefaultSpeaker, Microphone, SoundError, Speaker},
+};
 use rw_policy::apps::TrustedDirs;
 use rw_proto::{
     InputEvent, KeyStep, MediaPacket, MonitorChoice, Power, PowerAction, Reply, RunCommand,
@@ -16,7 +19,7 @@ use rw_proto::{
 };
 use rw_student::{
     AskAgain, CommandLine, Disk, InFront, InUse, News, OpenPage, OpenProgram, Platform, Player,
-    Scene, SimulatedPc,
+    Scene, SimulatedPc, Sounds,
 };
 use rw_win::{
     WinError, accounts,
@@ -231,6 +234,23 @@ impl Platform for RealPc {
         match &self.stand_in {
             Some(stand_in) => stand_in.open_shell(shell, size),
             None => Ok(Arc::new(RealShell::open(shell, size)?)),
+        }
+    }
+}
+
+impl Sounds for RealPc {
+    fn open_speaker(&self) -> Result<Box<dyn Speaker>, SoundError> {
+        match &self.stand_in {
+            Some(stand_in) => stand_in.open_speaker(),
+            None => Ok(Box::new(DefaultSpeaker::open()?)),
+        }
+    }
+
+    fn open_microphone(&self) -> Result<Box<dyn Microphone>, SoundError> {
+        tracing::info!(practice = self.stand_in.is_some(), "the microphone goes on for a call");
+        match &self.stand_in {
+            Some(stand_in) => stand_in.open_microphone(),
+            None => Ok(Box::new(DefaultMicrophone::open()?)),
         }
     }
 }
