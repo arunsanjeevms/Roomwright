@@ -275,9 +275,17 @@ impl Lesson<'_> {
     }
 
     async fn desktop(&self) -> anyhow::Result<String> {
-        let picture = self.picture("1-desktop").await?;
-        let plain = plain(&picture);
-        ensure!(plain < 99.9, "it shows nothing but one colour");
+        // Windows takes its time when somebody signs in for the first time.
+        let end = Instant::now() + Duration::from_secs(60);
+        let (picture, plain) = loop {
+            let picture = self.picture("1-desktop").await?;
+            let plain = plain(&picture);
+            if plain < 99.9 {
+                break (picture, plain);
+            }
+            ensure!(Instant::now() < end, "it shows nothing but one colour");
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        };
         Ok(format!("{} × {}, {plain:.0}% have one colour", picture.width, picture.height))
     }
 

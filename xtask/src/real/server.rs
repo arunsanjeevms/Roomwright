@@ -4,7 +4,7 @@
 use std::{
     fs,
     process::{Child, Command as Process},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, bail, ensure};
@@ -227,7 +227,14 @@ impl Lesson<'_> {
         };
         ensure!(eventually(20, has_rules).await, "{:?}", policies_of_all()?);
         same(&self.usual, &policies()).context("others notice")?;
-        ensure!(!visit(self, BLOCKED).await?, "their browser still opens it");
+        // This browser was open before there were rules, so it has to notice them.
+        let since = Instant::now();
+        while visit(self, BLOCKED).await? {
+            ensure!(since.elapsed().as_secs() < 60, "their browser still opens it");
+            browsers.forget();
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        }
+        let noticed = since.elapsed().saturating_sub(Duration::from_secs(15));
         ensure!(visit(self, ALLOWED).await?, "their browser opens nothing any more");
         self.picture("7-rules").await?;
 
@@ -238,7 +245,7 @@ impl Lesson<'_> {
         self.pc = guest;
         opened?;
         closed?;
-        Ok(String::new())
+        Ok(format!("their open browser knew after {noticed:.0?}"))
     }
 
     /// Their rules still apply then, and stay for the uninstaller.
