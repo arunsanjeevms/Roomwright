@@ -8,12 +8,13 @@ use std::{
 };
 
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
+use rw_media::Frame;
 use rw_proto::{Answer, LetterKind, MessageId, PowerAction, StreamId};
 use rw_student::{
     Deed, News, Password, Received, Refused, Scene, StudentAction, TimeLeft, VoiceHere, VoiceStage,
 };
 use slint::{
-    CloseRequestResponse, ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer,
+    CloseRequestResponse, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer,
     SharedString, VecModel,
 };
 
@@ -45,6 +46,8 @@ const AMOUNTS: [u16; 5] = [5, 10, 15, 30, 60];
 struct Newest {
     scene: Option<Scene>,
     view: Option<(StreamId, View)>,
+    /// What the student's own camera sees.
+    own: Option<SharedPixelBuffer<Rgba8Pixel>>,
     news: Vec<News>,
 }
 
@@ -71,6 +74,14 @@ impl SceneInbox {
     /// A picture shows only in a scene with this share.
     pub fn put_view(&self, stream: StreamId, view: View) {
         self.newest().view = Some((stream, view));
+        (self.wake)();
+    }
+
+    /// A picture of the student. It shows only while a teacher sees it too.
+    pub fn put_own(&self, picture: &Frame) {
+        let mut own = SharedPixelBuffer::new(picture.width, picture.height);
+        picture.write_rgba(own.make_mut_bytes());
+        self.newest().own = Some(own);
         (self.wake)();
     }
 
@@ -330,7 +341,7 @@ impl StudentWindows {
 
     /// Shows whatever has come in since the last time.
     pub fn update(&self) {
-        let Newest { scene, view, news } = std::mem::take(&mut *self.inbox.newest());
+        let Newest { scene, view, own, news } = std::mem::take(&mut *self.inbox.newest());
         let has_news = !news.is_empty();
         self.remember(news);
         if let Some(scene) = scene
@@ -344,6 +355,9 @@ impl StudentWindows {
         }
         if let Some((stream, view)) = view {
             self.shared.show(stream, view);
+        }
+        if let Some(own) = own.filter(|_| self.camera.get_on()) {
+            self.camera.set_picture(Image::from_rgba8(own));
         }
     }
 
