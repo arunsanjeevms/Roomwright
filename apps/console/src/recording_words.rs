@@ -1,10 +1,13 @@
 //! How recordings are described to the teacher.
 
 use jiff::{Timestamp, tz::TimeZone};
-use rw_console::{Recorded, RecordedAs, RecordingNow};
+use rw_console::{Recorded, RecordedAs, RecordingNow, SendState};
 use rw_proto::files::amount;
 
-use crate::ui::{RecordingRow, TapeState};
+use crate::{
+    storage_form,
+    ui::{RecordingRow, TapeState},
+};
 
 /// How things stand on a desk.
 pub fn state(now: &RecordingNow) -> TapeState {
@@ -85,6 +88,7 @@ fn names(all: &[&(String, RecordingNow)]) -> String {
 pub fn row(
     recorded: &Recorded,
     now: Option<&RecordingNow>,
+    sending: Option<&SendState>,
     chosen: bool,
     at: Timestamp,
     zone: &TimeZone,
@@ -109,13 +113,21 @@ pub fn row(
         RecordedAs::Pictures => Some("pictures".to_owned()),
         RecordedAs::Voices => Some("conversation".to_owned()),
     };
+    let (stored, there) = storage_form::state(sending);
     RecordingRow {
         name: entry.name.as_str().into(),
-        note: parts.into_iter().chain([kind]).flatten().collect::<Vec<_>>().join(" · ").into(),
+        note: parts
+            .into_iter()
+            .chain([kind, there])
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ")
+            .into(),
         size: if bytes == 0 { "".into() } else { amount(bytes).into() },
         chosen,
         running: recorded.is_running,
         sealed: entry.is_sealed,
+        stored,
     }
 }
 
@@ -165,6 +177,7 @@ mod tests {
     use rw_console::RecordingEntry;
 
     use super::*;
+    use crate::ui::StoreState;
 
     fn at(time: &str) -> Timestamp {
         time.parse().unwrap()
@@ -227,16 +240,17 @@ mod tests {
     fn a_line_tells_everything_about_a_recording() {
         let zone = TimeZone::UTC;
         let today = at("2026-09-14T09:00:00Z");
-        let done = row(&recorded(Some(42 * 60_000), false), None, false, today, &zone);
+        let done = row(&recorded(Some(42 * 60_000), false), None, None, false, today, &zone);
         assert_eq!(done.note, "Today 08:15 · 42 minutes · akhan");
         assert_eq!(done.size, "40 MB");
         let running = now(Some("2026-09-14T08:15:00Z"), None);
-        let going = row(&recorded(None, true), Some(&running), true, today, &zone);
+        let going = row(&recorded(None, true), Some(&running), None, true, today, &zone);
         assert_eq!(going.note, "Today 08:15 · 45 minutes so far · akhan");
         assert_eq!((going.size.as_str(), going.running, going.chosen), ("3.0 MB", true, true));
         let later = at("2026-12-01T09:00:00Z");
-        let cut = row(&recorded(None, false), None, false, later, &zone);
-        assert_eq!(cut.note, "14 Sep 2026 08:15 · interrupted · akhan");
+        let cut = row(&recorded(None, false), None, Some(&SendState::Waiting), false, later, &zone);
+        assert_eq!(cut.note, "14 Sep 2026 08:15 · interrupted · akhan · waiting to be sent");
+        assert_eq!((going.stored, cut.stored), (StoreState::None, StoreState::Waiting));
     }
 
     #[test]
