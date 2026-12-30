@@ -49,13 +49,18 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds = 20) {
 
 function Get-ServiceId { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId }
 
+# By number, because some of them have no name that this PC knows.
+function Get-Rules([string]$Path) {
+    (Get-Acl $Path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+}
+
 # Who may do more than look at a folder, apart from Windows and administrators.
 function Get-Writers([string]$Path) {
     $trusted = 'S-1-5-18', 'S-1-5-32-544', 'S-1-3-0',
         'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
     $write = [Security.AccessControl.FileSystemRights]'WriteData, AppendData, Delete, ChangePermissions, TakeOwnership'
-    foreach ($rule in (Get-Acl $Path).Access) {
-        $who = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+    foreach ($rule in Get-Rules $Path) {
+        $who = $rule.IdentityReference.Value
         if ($rule.AccessControlType -eq 'Allow' -and $who -notin $trusted -and ($rule.FileSystemRights -band $write)) { $who }
     }
 }
@@ -87,7 +92,7 @@ try {
     $rule = Get-NetFirewallRule -DisplayName $title -ErrorAction SilentlyContinue
     $program = ($rule | Get-NetFirewallApplicationFilter).Program
     Test-That 'one firewall rule, for this program only' (@($rule).Count -eq 1 -and $program -eq "$folder\roomwright-student.exe") $program
-    $who = @((Get-Acl "$data\Student").Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique)
+    $who = @(Get-Rules "$data\Student" | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique)
     Test-That 'only Windows and administrators can open its data' (($who -join ' ') -eq 'S-1-5-18 S-1-5-32-544') ($who -join ' ')
     Test-That 'the sign beside the clock has its program' (Wait-Until { Get-Process roomwright-agent -ErrorAction SilentlyContinue })
 
