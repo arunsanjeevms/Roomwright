@@ -13,7 +13,7 @@ mod mouth;
 pub use adpcm::{Encoder, PACKET, decode};
 pub use devices::{DefaultMicrophone, DefaultSpeaker};
 pub use ear::Ear;
-pub use made_up::{Listener, Tone, pitch};
+pub use made_up::{Listener, Singer, Tone, pitch};
 pub use mouth::Mouth;
 
 use std::time::Duration;
