@@ -5,6 +5,7 @@
 //! Nothing here depends on the interface, so tests drive exactly the code the
 //! teacher uses.
 
+mod camera;
 mod console;
 mod equipment;
 mod files;
@@ -20,6 +21,7 @@ mod voice;
 mod voice_tape;
 mod wake;
 
+pub use camera::{CAMERA, CameraEnd, CameraStage, CameraState};
 pub use console::{
     AddError, Console, ConsoleConfig, ConsoleError, ConsoleEvent, ConsoleHandle, LinkState,
     MediaHandler, RequestError,
