@@ -69,11 +69,13 @@ small replacement that writes the import libraries itself.
 2. `cargo xtask dist` builds `dist/RoomwrightSetup.exe` and its SHA-256 checksum.
 3. `tools/check-setup.ps1` installs that very file, opens the practice class, updates,
    closes and uninstalls, and checks that nothing is left behind.
-4. Create a GitHub release with both files. The website's download button always
+   `tools/check-student.ps1` does it for a student PC, on one that is for tests.
+4. In `FEATURE_PARITY.md`, change `Next` to `Tested`.
+5. Create a GitHub release with both files. The website's download button always
    leads to the newest release, so its file name has to stay `RoomwrightSetup.exe`.
 
-The website is built from `site/` and published by GitHub Actions whenever it, or
-the feature list it shows, changes on `main`.
+The website is built from `site/` and `guide/`, and published by GitHub Actions whenever
+one of them, or the feature list that it shows, changes on `main`.
 
 ## Technical checks
 
