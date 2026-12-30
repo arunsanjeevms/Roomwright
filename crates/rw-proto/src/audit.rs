@@ -9,9 +9,9 @@ use std::{
 };
 
 use crate::{
-    Command, EquipmentCommand, HelpCommand, LetterKind, LookCommand, PowerAction, Refusal, Reply,
-    RulesCommand, RunCommand, ShareCommand, TalkCommand, TerminalCommand, UsageCommand,
-    VoiceCommand,
+    CameraCommand, Command, EquipmentCommand, HelpCommand, LetterKind, LookCommand, PowerAction,
+    Refusal, Reply, RulesCommand, RunCommand, ShareCommand, TalkCommand, TerminalCommand,
+    UsageCommand, VoiceCommand,
     files::{FileCommand, first_of, summary},
     usage,
 };
@@ -252,6 +252,8 @@ impl Command {
                 VoiceCommand::Record { on: false, .. } => "voice.record.stop",
                 VoiceCommand::End(_) => "voice.end",
             },
+            Command::Camera(CameraCommand::Ask(_)) => "camera.ask",
+            Command::Camera(CameraCommand::End(_)) => "camera.end",
         }
     }
 }
