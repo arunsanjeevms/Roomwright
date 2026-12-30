@@ -46,6 +46,11 @@ number_id!(
     CallId(u32)
 );
 
+number_id!(
+    /// One time that a student is asked to switch their camera on, and what follows.
+    CameraId(u32)
+);
+
 /// A device's long-term public key. This is its identity everywhere: names and
 /// addresses can change or be copied, but the key cannot be faked.
 ///
