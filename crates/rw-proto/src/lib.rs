@@ -5,6 +5,7 @@
 //! they mean.
 
 mod audit;
+mod camera;
 mod equipment;
 pub mod files;
 pub mod frame;
@@ -24,13 +25,15 @@ mod usage;
 mod voice;
 
 pub use audit::{LogFilter, Logged};
+pub use camera::{CameraCommand, CameraEvent, CameraOff, CameraOptions};
 pub use equipment::{
     EquipmentCommand, EquipmentState, LastUser, ListedPart, Loss, MOST_CHANGES, MOST_PARTS, Part,
     PartChange, PartEvent, PartKind, Standing,
 };
 pub use help::{HelpCommand, Hold, InputEvent, KeyStep, Modifiers};
 pub use ids::{
-    CallId, HardwareAddress, MessageId, PublicKey, RequestId, StreamId, TerminalId, TransferId,
+    CallId, CameraId, HardwareAddress, MessageId, PublicKey, RequestId, StreamId, TerminalId,
+    TransferId,
 };
 pub use input::PointerButton;
 pub use media::{
