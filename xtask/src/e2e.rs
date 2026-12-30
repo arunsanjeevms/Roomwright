@@ -23,8 +23,8 @@ use rw_console::{
 };
 use rw_link::Identity;
 use rw_proto::{
-    Command, Hold, Letter, LetterKind, MessageId, MonitorChoice, PublicKey, Role, TalkCommand,
-    TransferId, WallOptions,
+    Command, Hold, Letter, LetterKind, MessageId, MonitorChoice, PublicKey, Role, StudentStatus,
+    TalkCommand, TransferId, WallOptions,
     files::{Afterwards, Folder, IfThere, Location},
 };
 use rw_store::SettingsFile;
@@ -125,17 +125,19 @@ impl Student {
     }
 }
 
-struct Teacher {
-    console: Console,
-    handle: ConsoleHandle,
+pub struct Teacher {
+    pub console: Console,
+    pub handle: ConsoleHandle,
     events: mpsc::UnboundedReceiver<ConsoleEvent>,
     links: HashMap<PublicKey, LinkState>,
+    /// What each PC said about itself last.
+    pub statuses: HashMap<PublicKey, StudentStatus>,
     arrived: Arc<AtomicU64>,
-    pictures: Pictures,
+    pub pictures: Pictures,
 }
 
 impl Teacher {
-    async fn start(folder: PathBuf) -> anyhow::Result<Self> {
+    pub async fn start(folder: PathBuf) -> anyhow::Result<Self> {
         std::fs::create_dir_all(&folder)?;
         SettingsFile::new(folder.join("console.toml")).save(&ConsoleSettings {
             display_name: "Ms Okonkwo".into(),
@@ -153,16 +155,17 @@ impl Teacher {
         let config = ConsoleConfig::new(folder);
         let (console, events) = Console::start(config, Identity::generate()?, media).await?;
         let handle = console.handle();
-        Ok(Self { console, handle, events, links: HashMap::new(), arrived, pictures })
+        let (links, statuses) = (HashMap::new(), HashMap::new());
+        Ok(Self { console, handle, events, links, statuses, arrived, pictures })
     }
 
-    fn online(&self) -> Vec<PublicKey> {
+    pub fn online(&self) -> Vec<PublicKey> {
         let online = self.links.iter().filter(|(_, state)| **state == LinkState::Online);
         online.map(|(pc, _)| *pc).collect()
     }
 
     /// Follows events until something is true.
-    async fn until(
+    pub async fn until(
         &mut self,
         what: &str,
         mut check: impl FnMut(&Self, Option<&ConsoleEvent>) -> bool,
@@ -176,6 +179,9 @@ impl Teacher {
             if let ConsoleEvent::Link { pc, state, connection } = &event {
                 self.links.insert(*pc, *state);
                 self.pictures.link(*pc, *connection, *state == LinkState::Online);
+            }
+            if let ConsoleEvent::Status { pc, status } = &event {
+                self.statuses.insert(*pc, status.clone());
             }
             if check(self, Some(&event)) {
                 break;
@@ -378,7 +384,7 @@ impl Teacher {
 }
 
 /// Waits until every PC has its part of a transfer, and says how long that took.
-async fn moved(handle: ConsoleHandle, id: TransferId) -> anyhow::Result<Duration> {
+pub async fn moved(handle: ConsoleHandle, id: TransferId) -> anyhow::Result<Duration> {
     let since = Instant::now();
     loop {
         let transfer = handle.transfers().into_iter().find(|transfer| transfer.id == id);
