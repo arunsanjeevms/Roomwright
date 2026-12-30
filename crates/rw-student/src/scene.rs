@@ -247,6 +247,8 @@ pub enum Deed {
     OpenedCommandLine,
     /// Wanted to talk, but the student didn't answer in time.
     WantedToTalk,
+    /// Asked for the camera, but the student didn't answer in time.
+    WantedToSee,
     /// Asked the PC what it is and has.
     LookedUpPc {
         /// Also who uses it, and which networks it knows.
