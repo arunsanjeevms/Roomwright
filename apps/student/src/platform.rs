@@ -27,7 +27,7 @@ use rw_win::{
     WinError, accounts,
     browsers::{self, Browsers},
     clipboard, desktop, folders,
-    input::{self, Injector, InputLock},
+    input::{self, Injector, InputLock, InputQueue},
     launch,
     running::{self, WindowWatcher},
     sound::{self, SoundLimit},
@@ -62,7 +62,7 @@ pub struct RealPc {
     /// Where this PC keeps Windows and Roomwright.
     trusted: TrustedDirs,
     lock: Mutex<Option<InputLock>>,
-    injector: Mutex<Injector>,
+    input: InputQueue,
     /// Decodes a shared screen, for as long as there is one.
     player: Mutex<Option<Player>>,
     sound: Mutex<SoundLimit>,
@@ -85,6 +85,14 @@ fn trusted_folders() -> Option<TrustedDirs> {
     TrustedDirs::new(&folders::windows().to_string_lossy(), &own.parent()?.to_string_lossy())
 }
 
+fn pass_on(injector: &mut Injector, event: InputEvent, monitor: MonitorChoice) {
+    let monitors = monitors().unwrap_or_default();
+    if let Err(error) = injector.apply(event, monitor, &monitors) {
+        // Windows shields programs that run with more rights than this one.
+        tracing::debug!(%error, "input could not be passed on");
+    }
+}
+
 impl RealPc {
     pub fn new(practice: Practice, windows: SceneInbox) -> Self {
         Self {
@@ -95,7 +103,7 @@ impl RealPc {
             open: Mutex::default(),
             trusted: trusted_folders().expect("programs have a full path"),
             lock: Mutex::default(),
-            injector: Mutex::default(),
+            input: InputQueue::new(pass_on).expect("Windows can start a thread"),
             player: Mutex::default(),
             sound: Mutex::default(),
             stand_in: (practice.careful || practice.test_picture).then(|| SimulatedPc::new(1)),
@@ -176,11 +184,7 @@ impl Platform for RealPc {
             tracing::debug!(?event, "input while practising");
             return stand_in.input(event, monitor);
         }
-        let monitors = monitors().unwrap_or_default();
-        if let Err(error) = lock(&self.injector).apply(event, monitor, &monitors) {
-            // Windows shields programs that run with more rights than this one.
-            tracing::debug!(%error, "input could not be passed on");
-        }
+        self.input.add(event, monitor);
     }
 
     fn press_keys(&self, steps: &[KeyStep]) -> Result<(), String> {
