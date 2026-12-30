@@ -30,7 +30,7 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 | SEE-11 | Zoom one screen to its actual size | 3 | Tested | In the close-up window. [interface tests](apps/console/tests/interface.rs) |
 | SEE-12 | PC name, signed-in user and connection state on every desk | 2 | Tested | [room tests](apps/console/src/room_tests.rs), [interface tests](apps/console/tests/interface.rs) |
 | SEE-13 | Follow whoever is signed in when users switch | 2 | Tested | [agent tests](crates/rw-console/tests/agent.rs) |
-| SEE-14 | Student cameras beside their screens | 8 | Planned | Differs: The student switches the camera on. The console can ask, never start it. Off unless allowed at install |
+| SEE-14 | Student cameras beside their screens | 8 | Next | Differs: The student switches the camera on. The console can ask, never start it. Off unless allowed at install. The student sees the same picture, which is left out of recordings and shared screens. [camera tests](crates/rw-console/tests/camera.rs), [interface tests](apps/console/tests/interface/camera.rs). Only made-up cameras so far, no real one |
 
 ## Help a student
 
