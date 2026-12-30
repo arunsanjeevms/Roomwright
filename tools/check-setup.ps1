@@ -1,6 +1,9 @@
 # Installs, updates, closes and removes the teacher console with the real installer,
 # and checks that nothing is left behind. It opens a few windows for a moment.
 #
+# A student's PC needs an administrator. Without one, this checks that nothing happens.
+# The rest is in STUDENT_PC_CHECKS.md, for a PC that may be changed.
+#
 # Use: powershell -ExecutionPolicy Bypass -File tools/check-setup.ps1 [installer]
 #
 # It stops without touching anything if Roomwright is installed or open already.
@@ -93,6 +96,8 @@ if ((Test-Path $entry) -or (Test-Path $console)) { throw 'Roomwright is installe
 if (Get-Process roomwright-console -ErrorAction SilentlyContinue) { throw 'Roomwright is open. Close it first.' }
 $dataBefore = Get-DataList
 $desktopBefore = Test-Path "$desktop\Roomwright.lnk"
+$identity = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+$isAdministrator = $identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
 $running = @()
 try {
@@ -104,7 +109,23 @@ try {
     Test-That 'no shortcut on the desktop' ((Test-Path "$desktop\Roomwright.lnk") -eq $desktopBefore)
     $listed = Get-ItemProperty $entry
     Test-That 'listed under installed apps' ($listed.DisplayName -eq 'Roomwright teacher console') $listed.DisplayVersion
-    Test-That 'an unknown option is refused' ((Invoke-Silently $Setup @('--silent', '--quick')) -eq 1)
+    Test-That 'an unknown option is refused' ((Invoke-Silently $Setup @('--silent', '--quick')) -eq 2)
+
+    '--- Nothing for students without an administrator'
+    if ($isAdministrator) {
+        'skip  this runs as an administrator, so it would really happen'
+    } else {
+        Test-That 'the installer says so' ((Invoke-Silently $Setup @('--student', '--silent')) -eq 3)
+        Test-That 'a file needs --student' ((Invoke-Silently $Setup @('--silent', '--enrol', 'x')) -eq 2)
+        Test-That 'the uninstaller says so' ((Invoke-Silently "$folder\roomwright-uninstall.exe" @('--student', '--silent')) -eq 3)
+        $student = "$PSScriptRoot\..\dist\payload\roomwright-student.exe"
+        foreach ($command in 'install', 'check', 'remove') {
+            Test-That "the student program refuses to $command" ((Invoke-Silently $student $command) -eq 1)
+        }
+        Test-That 'no service' (-not (Get-Service RoomwrightStudent -ErrorAction SilentlyContinue))
+        Test-That 'no folders' (-not ((Test-Path "$env:ProgramFiles\Roomwright", "$env:ProgramData\Roomwright") -contains $true))
+        Test-That 'not listed' (-not (Test-Path $entry.Replace('HKCU:', 'HKLM:').Replace('\Roomwright', '\RoomwrightStudent')))
+    }
 
     '--- The practice class'
     $practice = Start-Process $console '--practice' -PassThru
