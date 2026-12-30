@@ -5,7 +5,11 @@ use std::{
     cell::RefCell,
     path::PathBuf,
     rc::Rc,
-    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU8, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -18,7 +22,9 @@ use rw_proto::{
     InputEvent, LetterKind, MessageId, Modifiers, PointerButton, Power, PowerAction, Reply,
     RunCommand, ScreenState, StreamId, StudentStatus,
 };
-use rw_student::{Deed, DeskHandle, InFront, News, OpenPage, OpenProgram, ProcessCost, Scene};
+use rw_student::{
+    Deed, DeskHandle, InFront, News, OpenPage, OpenProgram, ProcessCost, Scene, VoiceStage,
+};
 use rw_ui::{
     hands,
     offscreen::{Canvas, Stage},
@@ -34,6 +40,7 @@ use super::{
     programs::{self, PAGES, Programs},
     share::ClassShare,
     texts::{CODE, ESSAYS, REMARKS},
+    voice::Attention,
 };
 use crate::ui::{Dot, PracticeCaption, PracticeScreen, Program, Unsaved};
 
@@ -49,6 +56,11 @@ const CLOSE_BUTTON: f32 = 46.0;
 const NOTES_WIDTH: f32 = 380.0;
 /// Between the notes and the edge of the screen.
 const NOTES_MARGIN: f32 = 12.0;
+const CALL_WIDTH: f32 = 400.0;
+/// How far below the banner a call begins.
+const CALL_TOP: f32 = 48.0;
+/// Who has the sound switched off.
+pub const SILENT: usize = 18;
 const MONTHS: i32 = 12;
 const MOST_DOTS: usize = 400;
 
@@ -133,6 +145,9 @@ pub enum Switched {
 pub struct Facts {
     pub status: Mutex<StudentStatus>,
     pub copied: Mutex<String>,
+    /// How loud the PC is, in percent.
+    pub volume: AtomicU8,
+    pub attention: Mutex<Attention>,
 }
 
 pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -276,7 +291,7 @@ impl Class {
             }),
             Job::Limit(seat, loudest) => self.with(seat, |student| {
                 student.sound.limit(loudest);
-                student.screen.set_volume(i32::from(student.sound.volume));
+                student.show_volume();
             }),
             Job::Tell(seat, news) => self.with(seat, |student| student.hear(news)),
             Job::InUse(seat, reply) => {
@@ -405,6 +420,7 @@ enum Spot {
     Program,
     Shared,
     Letter,
+    Call,
 }
 
 /// Where a window is, without its title bar.
@@ -468,6 +484,8 @@ struct Student {
     reading: Option<Reading>,
     /// The shared screen that this student has had enough of, and since when.
     bored: Option<(StreamId, Instant)>,
+    /// When they answer a call that is ringing.
+    ringing: Option<Instant>,
     /// When they get around to Writer's question.
     asked: Option<Instant>,
     /// When they move the mouse, so that the screensaver ends.
@@ -515,7 +533,11 @@ impl Student {
         let programs = Rc::new(Programs::new(&screen, Arc::clone(&facts), files));
         lock(&facts.status).monitors = vec![monitor()];
         // Everyone likes it at a different volume, and the player likes it loud.
-        let volume = if work.program == Program::Game { 90 } else { 20 + (seat * 13 % 50) as u8 };
+        let volume = match work.program {
+            Program::Game => 90,
+            _ if seat == SILENT => 0,
+            _ => 20 + (seat * 13 % 50) as u8,
+        };
         let now = Instant::now();
         let mut student = Self {
             seat,
@@ -537,6 +559,7 @@ impl Student {
             target: 0.0,
             reading: None,
             bored: None,
+            ringing: None,
             asked: None,
             resting: None,
             back: None,
@@ -562,7 +585,7 @@ impl Student {
         self.screen.set_dots(ModelRc::from(Rc::clone(&self.dots)));
         let page = self.work.number % PAGES.len();
         self.screen.set_page(page as i32);
-        self.screen.set_volume(i32::from(self.sound.volume));
+        self.show_volume();
         self.screen.set_essay_title("New document".into());
         self.screen.set_filled_rows((self.work.done * MONTHS as f32) as i32);
         self.screen.set_beat(self.seat as i32 * 37);
@@ -664,7 +687,7 @@ impl Student {
         }
         // Something may have appeared or gone, which no single window notices.
         self.number += 1;
-        for spot in [Spot::Letter, Spot::Shared] {
+        for spot in [Spot::Call, Spot::Letter, Spot::Shared] {
             if self.place_of(spot).is_none() {
                 let is_gone = |used: &mut Spot| {
                     if *used == spot {
@@ -720,6 +743,7 @@ impl Student {
         }
         self.read(now);
         self.watch(now);
+        self.answer_call(now);
         self.decide(now);
         if self.has_to_wait() {
             // They pick up where they left off, but not at once.
@@ -740,6 +764,7 @@ impl Student {
         let shared = self.scene.shared.as_ref();
         !self.is_free()
             || shared.is_some_and(|shared| shared.options.full_screen)
+            || self.is_talking()
             || !self.scene.letters.is_empty()
             || self.screen.get_screensaver()
             || self.screen.get_asks_to_save()
@@ -751,6 +776,10 @@ impl Student {
         self.scene.locked_by.is_none()
             && self.scene.eyes_up.is_none()
             && self.scene.watching.control.is_none()
+    }
+
+    fn is_talking(&self) -> bool {
+        self.scene.voice.as_ref().is_some_and(|voice| voice.stage == VoiceStage::Talking)
     }
 
     /// Someone may have closed what this student was working with.
@@ -1077,6 +1106,31 @@ impl Student {
         }
     }
 
+    /// Everyone likes to talk with the teacher, except in the middle of a game.
+    fn answer_call(&mut self, now: Instant) {
+        let voice = self.scene.voice.as_ref();
+        if voice.is_none_or(|voice| voice.stage != VoiceStage::Ringing) {
+            self.ringing = None;
+            return;
+        }
+        let due = match self.ringing {
+            Some(due) => due,
+            None => {
+                let due = now + self.takes(2_000, 4_500);
+                *self.ringing.insert(due)
+            }
+        };
+        if now < due || !self.is_free() {
+            return;
+        }
+        // Asked again in case it got lost.
+        self.ringing = Some(now + Duration::from_secs(2));
+        match self.screen.get_program() {
+            Program::Game => self.windows.call().invoke_hang_up(),
+            _ => self.windows.call().invoke_accept(),
+        }
+    }
+
     /// Fills in an answer. Most agree, and a few don't.
     fn think(&mut self, choices: usize, several: bool, own_words: bool) {
         let letter = self.windows.letter();
@@ -1110,7 +1164,7 @@ impl Student {
             RunCommand::Close { file, force } => return self.programs.close(file, *force),
             RunCommand::Volume(percent) => {
                 self.sound.set(*percent);
-                self.screen.set_volume(i32::from(self.sound.volume));
+                self.show_volume();
             }
             RunCommand::ShowDesktop => self.programs.show(Program::Desktop),
             RunCommand::Screensaver(on) => self.rest(*on),
@@ -1124,6 +1178,11 @@ impl Student {
             }
         }
         Ok(Reply::Done)
+    }
+
+    fn show_volume(&self) {
+        self.screen.set_volume(i32::from(self.sound.volume));
+        self.facts.volume.store(self.sound.volume, Ordering::Relaxed);
     }
 
     /// Starts or ends the screensaver.
@@ -1181,6 +1240,14 @@ impl Student {
                 let height = self.windows.letter().get_wanted_height().round();
                 Place::centred(LETTER_WIDTH, height)
             }),
+            Spot::Call => {
+                let call = self.windows.call();
+                call.window().is_visible().then(|| {
+                    let height = call.get_wanted_height().round();
+                    let left = ((FULL.0 - CALL_WIDTH) / 2.0).round();
+                    Place { left, top: CALL_TOP, width: CALL_WIDTH, height }
+                })
+            }
         }
     }
 
@@ -1275,8 +1342,8 @@ impl Student {
         if self.buttons.is_empty() {
             let is_here =
                 |spot: &Spot| self.place_of(*spot).is_some_and(|place| place.contains((x, y)));
-            let over =
-                [Spot::Letter, Spot::Shared].into_iter().find(is_here).unwrap_or(Spot::Program);
+            let windows = [Spot::Call, Spot::Letter, Spot::Shared];
+            let over = windows.into_iter().find(is_here).unwrap_or(Spot::Program);
             if over != self.over {
                 self.send(WindowEvent::PointerExited, self.over);
                 self.over = over;
@@ -1322,6 +1389,7 @@ impl Student {
             Spot::Program => self.screen.window().dispatch_event(event),
             Spot::Shared => self.windows.shared().window().dispatch_event(event),
             Spot::Letter => self.windows.letter().window().dispatch_event(event),
+            Spot::Call => self.windows.call().window().dispatch_event(event),
         }
     }
 
@@ -1334,6 +1402,7 @@ impl Student {
             stage.has_changed(self.windows.shared()),
             stage.has_changed(self.windows.letter()),
             stage.has_changed(self.windows.banner()),
+            stage.has_changed(self.windows.call()),
             stage.has_changed(self.windows.notes()),
             covers.iter().any(|cover| stage.has_changed(cover)),
         ];
@@ -1369,6 +1438,10 @@ impl Student {
         if banner.window().is_visible() {
             let width = banner.get_wanted_width().ceil();
             canvas.draw(stage, banner, (((FULL.0 - width) / 2.0) as u32, 0), (width, 38.0))?;
+        }
+        if let Some(Place { left, top, width, height }) = self.place_of(Spot::Call) {
+            let corner = (left as u32, top as u32);
+            canvas.draw(stage, self.windows.call(), corner, (width, height))?;
         }
         if let Some(height) = self.notes_height() {
             let left = FULL.0 - NOTES_WIDTH - NOTES_MARGIN;
