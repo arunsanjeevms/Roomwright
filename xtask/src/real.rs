@@ -28,9 +28,9 @@ use rw_policy::{
 };
 use rw_proto::{
     Blocked, Command, HelpCommand, Hold, InputEvent, Launch, Letter, LetterKind, LookCommand,
-    MessageId, MonitorChoice, Power, PowerAction, PowerState, PublicKey, Reply, Role, RunCommand,
-    ScreenState, Shell, StudentStatus, TalkCommand, TerminalCommand, TerminalEvent, TerminalId,
-    TerminalSize, WallOptions,
+    MessageId, MonitorChoice, PointerButton, Power, PowerAction, PowerState, PublicKey, Reply,
+    Role, RunCommand, ScreenState, Shell, SiteDetail, StudentStatus, TalkCommand, TerminalCommand,
+    TerminalEvent, TerminalId, TerminalSize, UsageSettings, WallOptions,
     files::{Afterwards, Folder, IfThere, Location},
 };
 use rw_win::accounts;
@@ -195,12 +195,16 @@ impl Lesson<'_> {
         notes.say("the small picture on the desk", self.wall().await);
         notes.say("eyes up covers the screen", self.eyes_up().await);
         notes.say("a message is on the screen", self.message().await);
+        notes.say("windows go away for the desktop", self.no_windows().await);
+        notes.say("the screensaver", self.screensaver().await);
+        notes.say("notes for reports begin", self.begin_notes());
         notes.say("a program opens", self.open("notepad.exe").await);
         notes.say("typing for the student, and the clipboard", self.help().await);
         notes.say("a program closes", self.close("notepad.exe").await);
         notes.say("the command line", self.command_line().await);
         notes.say("handing out, collecting and deleting", self.files().await);
         notes.say("recording", self.record().await);
+        notes.say("the notes have arrived", self.read_notes().await);
         notes.say("the PC report", self.report().await);
         notes.say("the equipment", self.equipment());
         notes.say("the sound", self.sound().await);
@@ -214,6 +218,8 @@ impl Lesson<'_> {
         let browsers = Browsers::find();
         notes.say("browsers know that", browsers.and_then(|all| all.open_pages(true)));
         notes.say("rules outlive the service", self.rules_after_a_crash().await);
+        // Nobody can sign in here again, so this comes last.
+        notes.say("Windows is locked, and that screen stays private", self.lock().await);
     }
 
     fn status(&self) -> StudentStatus {
@@ -360,16 +366,31 @@ impl Lesson<'_> {
     }
 
     /// Types into the program in front, copies it there, and reads the clipboard.
-    async fn help(&self) -> anyhow::Result<String> {
-        let input = |event| self.teacher.handle.send_input(&self.pc, event);
-        let clipboard = async || match self.ask(Command::Help(HelpCommand::GetClipboard)).await? {
-            Reply::Clipboard(text) => Ok(text),
-            other => bail!("that isn't a clipboard: {other:?}"),
-        };
+    async fn help(&mut self) -> anyhow::Result<String> {
+        let (handle, pc) = (self.teacher.handle.clone(), self.pc);
+        let input = |event| handle.send_input(&pc, event);
+        let clipboard =
+            async || match handle.request(&pc, Command::Help(HelpCommand::GetClipboard)).await? {
+                Reply::Clipboard(text) => Ok(text),
+                other => bail!("that isn't a clipboard: {other:?}"),
+            };
         self.ask(Command::Help(HelpCommand::SetClipboard("nothing yet".into()))).await?;
         ensure!(clipboard().await? == "nothing yet", "the clipboard doesn't keep anything");
         self.ask(Command::Help(HelpCommand::TakeControl(MonitorChoice::Primary))).await?;
         tokio::time::sleep(Duration::from_secs(2)).await;
+        // All other windows are out of the way, but this one need not have the keyboard.
+        let (x, y) = (u16::MAX / 2, u16::MAX / 2);
+        for down in [true, false] {
+            input(InputEvent::Button { button: PointerButton::Left, down, x, y });
+        }
+        let is_in_front = |status: &StudentStatus| {
+            status.active_app.as_ref().is_some_and(|app| app.to_lowercase().contains("notepad"))
+        };
+        let in_front = self
+            .teacher
+            .until("the program is in front", |t, _| t.statuses.get(&pc).is_some_and(is_in_front));
+        let in_front = in_front.await;
+        let front = self.status().active_app;
         TYPED.chars().for_each(|letter| input(InputEvent::Text(letter)));
         tokio::time::sleep(Duration::from_secs(1)).await;
         let picture = self.picture("4-helping").await;
@@ -384,15 +405,80 @@ impl Lesson<'_> {
         self.ask(Command::Help(HelpCommand::EndControl)).await?;
         picture?;
         let copied = copied?;
-        ensure!(copied.trim_end() == TYPED, "“{copied}” arrived");
+        in_front
+            .with_context(|| format!("{front:?} was there, and got {} letters", copied.len()))?;
+        let short: String = copied.chars().take(200).collect();
+        ensure!(copied.trim_end() == TYPED, "{front:?} was in front, and “{short}” arrived");
         Ok(copied)
+    }
+
+    async fn no_windows(&self) -> anyhow::Result<String> {
+        self.ask(Command::Run(RunCommand::ShowDesktop)).await?;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        self.picture("3-no-windows").await?;
+        Ok(String::new())
+    }
+
+    /// Not every PC has one that may be used. Then it has to say so.
+    async fn screensaver(&self) -> anyhow::Result<String> {
+        match self.ask(Command::Run(RunCommand::Screensaver(true))).await {
+            Ok(_) => {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                self.picture("3-screensaver").await?;
+                self.ask(Command::Run(RunCommand::Screensaver(false))).await?;
+                Ok("began and ended".into())
+            }
+            Err(problem) => Ok(format!("refused, because {problem}")),
+        }
+    }
+
+    fn begin_notes(&self) -> anyhow::Result<String> {
+        let settings = UsageSettings {
+            programs: true,
+            sites: SiteDetail::Names,
+            processes: true,
+            keep_days: 1,
+        };
+        self.teacher.handle.set_usage(settings, 1)?;
+        Ok(String::new())
+    }
+
+    async fn read_notes(&self) -> anyhow::Result<String> {
+        let handle = &self.teacher.handle;
+        let read = || {
+            handle.collect_usage();
+            let mut seen = Vec::new();
+            let _ =
+                handle.read_usage(0..i64::MAX, |note| seen.push(format!("{:?}", note.note.used)));
+            seen
+        };
+        let has_it = || read().iter().any(|used| used.to_lowercase().contains("notepad"));
+        // They are complete whenever five minutes are over.
+        let seen = eventually(330, has_it).await;
+        ensure!(seen, "{:?}, but {:?}", handle.usage_state(&self.pc), read());
+        Ok(format!("{} of them", read().len()))
+    }
+
+    async fn lock(&mut self) -> anyhow::Result<String> {
+        let lock = Power { action: PowerAction::Lock, seconds: 0, force: false };
+        self.ask(Command::Run(RunCommand::Power(lock))).await?;
+        let pc = self.pc;
+        let time = self
+            .teacher
+            .until("the PC says that it is locked", |t, _| {
+                t.statuses.get(&pc).is_some_and(|status| status.screen == ScreenState::Protected)
+            })
+            .await?;
+        let picture = self.picture("8-locked").await;
+        ensure!(picture.is_err(), "there is a picture of the screen for signing in");
+        Ok(format!("after {time:.0?}"))
     }
 
     async fn command_line(&mut self) -> anyhow::Result<String> {
         let (id, shell) = (TERMINAL, Shell::CommandPrompt);
         let open = TerminalCommand::Open { id, shell, size: TerminalSize::new(100, 30) };
         self.ask(Command::Terminal(open)).await?;
-        let keys = "echo %USERNAME%_%SESSIONNAME%_works\r".to_owned();
+        let keys = "echo %USERNAME%_%OS%_works\r".to_owned();
         self.ask(Command::Terminal(TerminalCommand::Type { id, keys })).await?;
         let (handle, pc, mut seen) = (self.teacher.handle.clone(), self.pc, Vec::new());
         let has = |seen: &[u8]| {
@@ -574,7 +660,9 @@ impl Lesson<'_> {
 
     /// Ends the service without warning while rules apply. They stay for the uninstaller.
     async fn rules_after_a_crash(&mut self) -> anyhow::Result<String> {
-        self.use_rules(strict("Quiet", false)?).await?;
+        let mut rules = strict("Quiet", false)?;
+        rules.screen.no_lock = false;
+        self.use_rules(rules).await?;
         let while_on = settled().await;
         ensure!(while_on != self.usual, "Windows knows nothing about them");
         output("taskkill", &["/f", "/im", "roomwright-student.exe"])?;
