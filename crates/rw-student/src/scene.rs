@@ -84,6 +84,23 @@ pub struct VoiceHere {
     pub is_recorded: bool,
 }
 
+/// How far a teacher's wish to see the student has got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CameraStage {
+    /// The student hasn't said yet, and the camera is off.
+    Asked,
+    On,
+}
+
+/// The student's camera, as far as it concerns a teacher.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CameraHere {
+    pub from: String,
+    pub stage: CameraStage,
+    /// Why there are no pictures although it is on.
+    pub trouble: Option<String>,
+}
+
 /// A countdown to the moment when the PC is switched off or the student signed out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Leaving {
@@ -177,6 +194,7 @@ pub struct Scene {
     pub hand_up: bool,
     pub sound: Option<SoundLimit>,
     pub voice: Option<VoiceHere>,
+    pub camera: Option<CameraHere>,
     /// The rules that apply right now.
     pub rules: Option<RulesShown>,
     pub time: Option<TimeLeft>,
