@@ -79,6 +79,12 @@ fn main() -> ExitCode {
                          student is told."
                     );
                 }
+                if console.may_ask_for_camera {
+                    println!(
+                        "It may ask students to switch their camera on. Only the student can \
+                         do that."
+                    );
+                }
             })
         }
         Command::Undo => installed_folder().and_then(|folder| {
