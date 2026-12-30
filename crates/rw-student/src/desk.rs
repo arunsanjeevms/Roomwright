@@ -809,16 +809,7 @@ impl Desk {
             }
             VoiceCommand::Call(call) => {
                 self.clear_line(session)?;
-                if self.locked {
-                    let reason = "the keyboard and mouse are locked there, so nobody could accept";
-                    return Err(Refusal::Failed(reason.into()));
-                }
-                // Or whoever has the mouse could accept in the student's place.
-                if self.control.is_some() {
-                    let reason = "a teacher is using the mouse and keyboard there, so the \
-                                  student couldn't accept by themselves";
-                    return Err(Refusal::Failed(reason.into()));
-                }
+                self.can_agree()?;
                 self.attached(session)?.line = Some(Line::ringing(call));
             }
             VoiceCommand::Record { call, on } => {
@@ -838,6 +829,20 @@ impl Desk {
             }
         }
         Ok(Reply::Done)
+    }
+
+    /// Whether the student could say yes, and nobody else in their place.
+    fn can_agree(&self) -> Result<(), Refusal> {
+        if self.locked {
+            let reason = "the keyboard and mouse are locked there, so nobody could accept";
+            return Err(Refusal::Failed(reason.into()));
+        }
+        if self.control.is_some() {
+            let reason = "a teacher is using the mouse and keyboard there, so the student \
+                          couldn't accept by themselves";
+            return Err(Refusal::Failed(reason.into()));
+        }
+        Ok(())
     }
 
     /// Makes sure that nobody else speaks here. Two voices at once would help no one.
