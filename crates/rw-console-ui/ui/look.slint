@@ -229,6 +229,45 @@ export component LookWindow inherits Window {
                     Heading { horizontal-alignment: center; text: States.label(root.state); }
                 }
 
+                if root.camera == CameraLook.seen || root.camera == CameraLook.broken: Inset {
+                    x: root.face-left ? 16px : parent.width - self.width - 16px;
+                    y: parent.height - self.height - 16px;
+                    width: min(parent.width * 0.3, 280px);
+                    height: self.width * 0.75;
+                    border-width: 2px;
+                    border-radius: 8px;
+                    picture: root.face;
+                    accessible-role: button;
+                    accessible-label: root.camera == CameraLook.broken
+                        ? @tr("Nothing comes from the camera: {}", root.camera-trouble)
+                        : @tr("The student's camera. Move it to the other side");
+                    accessible-action-default => { root.face-left = !root.face-left; }
+
+                    if root.camera == CameraLook.broken: Rectangle {
+                        background: Theme.panel;
+                        VerticalLayout {
+                            alignment: center;
+                            padding: 12px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                alignment: center;
+                                Glyph { source: Icons.camera-off; size: 24px; colorize: Theme.orange; }
+                            }
+                            Fine {
+                                text: @tr("Nothing comes from the camera: {}", root.camera-trouble);
+                                wrap: word-wrap;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+
+                    // What lies under it on the student's screen can be reached this way.
+                    TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { root.face-left = !root.face-left; }
+                    }
+                }
+
                 if root.toast != "": Toast {
                     y: parent.height - self.height - 16px;
                     width: min(parent.width - 80px, self.preferred-width);
