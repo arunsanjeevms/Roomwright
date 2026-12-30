@@ -34,6 +34,7 @@ import { TeacherRow, TeachersSheet } from "teachers.slint";
 import { RecordChip, RecordForm, RecordingRow, RecordingsSheet, RecordSettingsSheet } from "recording.slint";
 import { StorageForm, StorageSheet } from "storage.slint";
 import { EventsForm, EventsSheet } from "events.slint";
+import { HistoryForm, HistorySheet } from "history.slint";
 
 export component MainWindow inherits Window {
     // The room
@@ -202,6 +203,13 @@ export component MainWindow inherits Window {
     in property <bool> events-warns;
     in property <bool> events-trying;
     in property <string> events-note;
+    in-out property <HistoryForm> history-form;
+    in property <[string]> history-terms;
+    in property <bool> history-password;
+    in property <string> history-now;
+    in property <bool> history-warns;
+    in property <bool> history-trying;
+    in property <string> history-note;
     // What has just gone missing, in a sentence. Empty once somebody has seen it.
     in property <string> alarm;
     in property <[EquipmentRow]> equipment;
@@ -359,6 +367,11 @@ export component MainWindow inherits Window {
     callback copy-events-secret;
     callback try-events;
     callback save-events;
+    callback history-form-changed;
+    callback share-history-now;
+    callback try-history(password: string);
+    callback save-history(password: string);
+    callback action-log-other-from;
     callback look;
     callback take-control;
     callback command-line;
@@ -466,6 +479,7 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Settings…"); enabled: root.free; shortcut: @keys(Control + ","); activated => { root.open(SheetKind.settings); } }
             MenuItem { title: @tr("Action log…"); enabled: root.free; activated => { root.open(SheetKind.action-log); } }
             MenuItem { title: @tr("Events for other systems…"); enabled: root.free; activated => { root.open(SheetKind.events); } }
+            MenuItem { title: @tr("Shared history…"); enabled: root.free; activated => { root.open(SheetKind.history); } }
             if root.has-teachers: MenuItem { title: @tr("Teachers…"); enabled: root.free; activated => { root.open(SheetKind.teachers); } }
             MenuSeparator { }
             if root.can-sign-out: MenuItem { title: @tr("Sign out"); enabled: root.free; activated => { root.sign-out(); } }
@@ -1362,6 +1376,23 @@ export component MainWindow inherits Window {
         copy-secret => { root.copy-events-secret(); }
         try-out => { root.try-events(); }
         save => { root.save-events(); }
+        closed => { root.close-sheet(); }
+    }
+
+    if root.sheet == SheetKind.history: HistorySheet {
+        form <=> root.history-form;
+        terms: root.history-terms;
+        has-password: root.history-password;
+        practice: root.practice;
+        now: root.history-now;
+        warns: root.history-warns;
+        trying: root.history-trying;
+        note: root.history-note;
+        problem: root.problem;
+        form-changed => { root.history-form-changed(); }
+        again => { root.share-history-now(); }
+        try-out(password) => { root.try-history(password); }
+        save(password) => { root.save-history(password); }
         closed => { root.close-sheet(); }
     }
 
