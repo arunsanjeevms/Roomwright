@@ -18,11 +18,11 @@ use std::{
 };
 
 use rw_proto::{
-    CallId, Command, HelpCommand, Hold, HungUp, InputEvent, Letter, LookCommand, MediaPacket,
-    RecordOptions, Refusal, Reply, RunCommand, ScreenState, SealedCommand, ShareCommand,
-    ShareEvent, ShareOptions, StreamId, StudentEvent, StudentStatus, TalkCommand, TerminalCommand,
-    TerminalEvent, TerminalId, ViewOptions, VoiceCommand, VoiceEvent, VoicePacket, WallOptions,
-    decode, encode,
+    CallId, CameraCommand, CameraEvent, CameraId, CameraOff, Command, HelpCommand, Hold, HungUp,
+    InputEvent, Letter, LookCommand, MediaPacket, RecordOptions, Refusal, Reply, RunCommand,
+    ScreenState, SealedCommand, ShareCommand, ShareEvent, ShareOptions, StreamId, StudentEvent,
+    StudentStatus, TalkCommand, TerminalCommand, TerminalEvent, TerminalId, ViewOptions,
+    VoiceCommand, VoiceEvent, VoicePacket, WallOptions, decode, encode,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::{
@@ -525,11 +525,13 @@ impl Board {
             Order::CatchUp(done) => {
                 let _ = done.send(());
             }
-            // The student's windows and the guard belong to the agent.
+            // The student's windows, the guard and the camera belong to the agent.
             Order::Student(_)
             | Order::Caught(_)
             | Order::RefreshShare
-            | Order::TerminalEnded(..) => {}
+            | Order::TerminalEnded(..)
+            | Order::CameraFound { .. }
+            | Order::CameraTrouble { .. } => {}
         }
     }
 
