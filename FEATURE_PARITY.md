@@ -60,21 +60,21 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 
 | ID | Feature | Milestone | Status | Evidence and notes |
 |---|---|---|---|---|
-| SHR-01 | Show the teacher's screen to all or some students | 4 | Next | Roomwright itself is left out of the picture. [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs) |
-| SHR-02 | Show one student's screen to the others | 4 | Next | The student is told as long as the class can see it. [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs) |
-| SHR-03 | Full screen or window, closable or not | 4 | Next | [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs), [student window tests](apps/student/tests/windows.rs) |
-| SHR-04 | Lock input during a share | 4 | Next | [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs). Not tried on a real keyboard yet |
-| SHR-05 | Let a student save a picture of the share, or take control | 4 | Next | The teacher allows each. A student who may use the teacher's mouse can't click in Roomwright itself. [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs), [student window tests](apps/student/tests/windows.rs) |
+| SHR-01 | Show the teacher's screen to all or some students | 4 | Tested | Roomwright itself is left out of the picture. [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs) |
+| SHR-02 | Show one student's screen to the others | 4 | Tested | The student is told as long as the class can see it. [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs) |
+| SHR-03 | Full screen or window, closable or not | 4 | Tested | [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs), [student window tests](apps/student/tests/windows.rs) |
+| SHR-04 | Lock input during a share | 4 | Tested | [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs). Not tried on a real keyboard yet |
+| SHR-05 | Let a student save a picture of the share, or take control | 4 | Tested | The teacher allows each. A student who may use the teacher's mouse can't click in Roomwright itself. [interface tests](apps/console/tests/interface/share.rs), [share tests](crates/rw-console/tests/share.rs), [student window tests](apps/student/tests/windows.rs) |
 
 ## Files
 
 | ID | Feature | Milestone | Status | Evidence and notes |
 |---|---|---|---|---|
-| FIL-01 | Send files to a chosen folder, with conflict handling | 4 | Next | Drop them on a desk or on the whole class. [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs). Not tried on a real student PC yet |
-| FIL-02 | Open or run a file after sending | 4 | Next | Running needs the Admin role. [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs). Not tried on a real student PC yet |
-| FIL-03 | Collect files by name or pattern, sorted by PC or student | 4 | Next | [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs). Not tried on a real student PC yet |
-| FIL-04 | Resume after a dropout; speed limit; cancel | 4 | Next | A PC that was away gets its files when it is back. [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs), `cargo xtask e2e --students 30` |
-| FIL-05 | Find, then copy or delete files on student PCs | 4 | Next | Deleting needs the Admin role, and files go to the Recycle Bin. Students are told. [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs). Not tried on a real student PC yet |
+| FIL-01 | Send files to a chosen folder, with conflict handling | 4 | Tested | Drop them on a desk or on the whole class. [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs). Not tried on a real student PC yet |
+| FIL-02 | Open or run a file after sending | 4 | Tested | Running needs the Admin role. [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs). Not tried on a real student PC yet |
+| FIL-03 | Collect files by name or pattern, sorted by PC or student | 4 | Tested | [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs). Not tried on a real student PC yet |
+| FIL-04 | Resume after a dropout; speed limit; cancel | 4 | Tested | A PC that was away gets its files when it is back. [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs), `cargo xtask e2e --students 30` |
+| FIL-05 | Find, then copy or delete files on student PCs | 4 | Tested | Deleting needs the Admin role, and files go to the Recycle Bin. Students are told. [interface tests](apps/console/tests/interface/files.rs), [file tests](crates/rw-console/tests/files.rs). Not tried on a real student PC yet |
 
 ## Rules
 
