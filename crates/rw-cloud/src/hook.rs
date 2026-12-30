@@ -111,4 +111,15 @@ mod tests {
         assert_eq!(problem("", "whsec_AAAA"), Some(Problem::NoAddress));
         assert_eq!(problem("school.example/hook", "whsec_AAAA"), None);
     }
+
+    /// Tells one event to whoever listens there, such as the receiver in `EVENTS.md`.
+    #[test]
+    #[ignore = "needs a receiver"]
+    fn what_a_receiver_says() {
+        let [address, secret] = ["ROOMWRIGHT_HOOK", "ROOMWRIGHT_SECRET"]
+            .map(|name| std::env::var(name).expect("set both variables"));
+        let event = r#"{"at":"now","type":"test","pc":{"label":"Léa"},"details":{}}"#;
+        let told = Hook::new(&address, &Secret::new(secret)).unwrap().send("evt_1", event);
+        println!("{told:?}");
+    }
 }
