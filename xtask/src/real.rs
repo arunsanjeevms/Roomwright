@@ -1,0 +1,648 @@
+//! Tries the half for student PCs on a real Windows: the finished installer puts it
+//! there, a console uses it as a teacher would, and the uninstaller takes it away again.
+//!
+//! It adds a service and a firewall rule, locks the keyboard for moments and sets rules.
+//! So it only runs on a PC that is there for tests, such as the ones that GitHub lends
+//! out and throws away afterwards.
+
+use std::{
+    collections::HashSet,
+    fs,
+    net::{SocketAddr, TcpStream},
+    path::{Path, PathBuf},
+    process::Command as Process,
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, bail, ensure};
+use rw_console::{
+    Collection, ConsoleEvent, HandOut, Pickup, RecordingSettings, RulesOrder, Sorting,
+};
+use rw_policy::{
+    apps::{AppPattern, AppPolicy, ListMode},
+    ruleset::{DeviceRules, RuleSet, ScreenRules},
+    sites::{SitePattern, SitePolicy},
+};
+use rw_proto::{
+    Blocked, Command, HelpCommand, Hold, InputEvent, Launch, Letter, LetterKind, LookCommand,
+    MessageId, MonitorChoice, Power, PowerAction, PowerState, PublicKey, Reply, Role, RunCommand,
+    ScreenState, Shell, StudentStatus, TalkCommand, TerminalCommand, TerminalEvent, TerminalId,
+    TerminalSize, WallOptions,
+    files::{Afterwards, Folder, IfThere, Location},
+};
+use rw_win::accounts;
+use tempfile::TempDir;
+
+use crate::e2e::{Teacher, moved};
+use roomwright_console::pictures::WALL;
+
+/// Installs, repairs and removes everything without a console.
+const SCRIPT: &str = include_str!("../../tools/check-student.ps1");
+const PORT: u16 = 47800;
+/// Where Windows and browsers read what is allowed. Afterwards everything here has to be
+/// as it was.
+const POLICIES: [&str; 5] = [
+    r"HKLM\SOFTWARE\Policies",
+    r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies",
+    r"HKCU\SOFTWARE\Policies",
+    r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies",
+    r"HKLM\SYSTEM\CurrentControlSet\Services\Spooler",
+];
+const TERMINAL: TerminalId = TerminalId(1);
+/// What a teacher types for the student. Every keyboard layout lacks some of it.
+const TYPED: &str = "Grüße, 10 € für Zoë!";
+
+#[derive(clap::Args)]
+pub struct Options {
+    /// The finished installer.
+    setup: PathBuf,
+    /// Where pictures of the screen go, to look at them afterwards.
+    #[arg(long)]
+    pictures: PathBuf,
+    /// Agrees to all of this.
+    #[arg(long)]
+    this_pc_is_for_tests: bool,
+}
+
+pub fn run(options: Options) -> anyhow::Result<()> {
+    ensure!(
+        options.this_pc_is_for_tests,
+        "this changes the PC. Add --this-pc-is-for-tests if that is all right"
+    );
+    ensure!(accounts::is_elevated(), "this needs an administrator");
+    fs::create_dir_all(&options.pictures)?;
+    let runtime =
+        tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
+    runtime.block_on(check(&options))
+}
+
+/// Says how each thing went, and goes on after a failure.
+#[derive(Default)]
+struct Notes {
+    failed: u32,
+}
+
+impl Notes {
+    fn say(&mut self, what: &str, went: anyhow::Result<String>) {
+        match went {
+            Ok(detail) if detail.is_empty() => println!("ok    {what}"),
+            Ok(detail) => println!("ok    {what}: {detail}"),
+            Err(problem) => {
+                self.failed += 1;
+                println!("FAIL  {what}: {problem:#}");
+            }
+        }
+    }
+}
+
+struct Lesson<'a> {
+    teacher: Teacher,
+    pc: PublicKey,
+    pictures: &'a Path,
+    folder: &'a Path,
+}
+
+async fn check(options: &Options) -> anyhow::Result<()> {
+    let place = TempDir::new()?;
+    let teacher = Teacher::start(place.path().join("console")).await?;
+    let enrolment = place.path().join("room.rwenrol");
+    let file = teacher.handle.create_enrolment(Role::Admin, 1, vec![])?;
+    fs::write(&enrolment, file.to_text()?)?;
+    for (program, arguments) in [("cmd", &["/c", "ver"][..]), ("query", &["session"])] {
+        println!("{}", output(program, arguments).unwrap_or_default().trim());
+    }
+    let mut notes = Notes::default();
+
+    println!("\n=== Installing and removing, by script");
+    let script = place.path().join("check-student.ps1");
+    fs::write(&script, SCRIPT)?;
+    let went = Process::new("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script)
+        .arg("-Setup")
+        .arg(&options.setup)
+        .arg("-Enrolment")
+        .arg(&enrolment)
+        .arg("-ThisPcIsForTests")
+        .status()?;
+    notes.say(
+        "the script finds nothing wrong",
+        went.success().then(String::new).context("see above"),
+    );
+
+    println!("\n=== A lesson");
+    let before = policies();
+    let installed = Process::new(&options.setup)
+        .args(["--student", "--silent", "--enrol"])
+        .arg(&enrolment)
+        .status()?;
+    ensure!(installed.success(), "it could not be installed: {installed}");
+    let address = SocketAddr::from(([127, 0, 0, 1], PORT));
+    let mut lesson = Lesson {
+        teacher,
+        pc: PublicKey([0; 32]),
+        pictures: &options.pictures,
+        folder: place.path(),
+    };
+    let joined = lesson.join(address).await;
+    let is_there = joined.is_ok();
+    notes.say("the console finds the PC", joined);
+    if is_there {
+        lesson.teach(&mut notes, &before).await;
+    }
+
+    println!("\n=== Removing it while rules apply");
+    let program = Path::new(&std::env::var("ProgramFiles")?).join("Roomwright");
+    let removed = Process::new(program.join("roomwright-uninstall.exe"))
+        .args(["--student", "--silent"])
+        .status()?;
+    notes.say("it succeeds", removed.success().then(String::new).context("it did not"));
+    let gone = eventually(20, || !program.exists()).await;
+    notes.say("its folder is gone", gone.then(String::new).context("it is still there"));
+    notes.say("Windows is as it was before", same(&before, &policies()));
+    notes.say("the internet can be reached", internet().map(|time| format!("{time:.0?}")));
+
+    let Lesson { teacher, .. } = lesson;
+    let Teacher { console, handle, .. } = teacher;
+    drop(handle);
+    console.stop().await;
+    ensure!(notes.failed == 0, "{} checks failed", notes.failed);
+    println!("\nEverything is fine");
+    Ok(())
+}
+
+impl Lesson<'_> {
+    async fn join(&mut self, address: SocketAddr) -> anyhow::Result<String> {
+        self.teacher.handle.add_by_address(address.to_string()).await?;
+        self.teacher.until("the PC is connected", |t, _| !t.online().is_empty()).await?;
+        self.pc = self.teacher.online()[0];
+        let known = self.teacher.handle.settings().pcs;
+        Ok(known.first().map(|pc| pc.name.clone()).unwrap_or_default())
+    }
+
+    async fn teach(&mut self, notes: &mut Notes, before: &str) {
+        notes.say("somebody is signed in, and the screen is live", self.see_who_is_there().await);
+        notes.say("a picture of the screen", self.picture("1-desktop").await);
+        notes.say("the small picture on the desk", self.wall().await);
+        notes.say("eyes up covers the screen", self.eyes_up().await);
+        notes.say("a message is on the screen", self.message().await);
+        notes.say("a program opens", self.open("notepad.exe").await);
+        notes.say("typing for the student, and the clipboard", self.help().await);
+        notes.say("a program closes", self.close("notepad.exe").await);
+        notes.say("the command line", self.command_line().await);
+        notes.say("handing out, collecting and deleting", self.files().await);
+        notes.say("recording", self.record().await);
+        notes.say("the PC report", self.report().await);
+        notes.say("the equipment", self.equipment());
+        notes.say("the sound", self.sound().await);
+        notes.say("a countdown that is called off", self.countdown().await);
+        notes.say("rules hold", self.rules(before).await);
+        notes.say("rules end", self.no_rules(before).await);
+        notes.say("rules outlive the service", self.rules_after_a_crash(before).await);
+    }
+
+    fn status(&self) -> StudentStatus {
+        self.teacher.statuses.get(&self.pc).cloned().unwrap_or_default()
+    }
+
+    async fn ask(&self, command: Command) -> anyhow::Result<Reply> {
+        Ok(self.teacher.handle.request(&self.pc, command).await?)
+    }
+
+    async fn see_who_is_there(&mut self) -> anyhow::Result<String> {
+        let pc = self.pc;
+        self.teacher
+            .until("the screen is live", |t, _| {
+                t.statuses.get(&pc).is_some_and(|status| {
+                    status.user.is_some()
+                        && status.screen == ScreenState::Live
+                        && !status.monitors.is_empty()
+                })
+            })
+            .await
+            .with_context(|| format!("{:?}", self.status()))?;
+        let status = self.status();
+        let user = status.user.unwrap_or_default();
+        Ok(format!("{user}, administrator: {}, {:?}", status.is_admin, status.monitors))
+    }
+
+    /// Keeps a picture of the screen for people to look at.
+    async fn picture(&self, name: &str) -> anyhow::Result<String> {
+        let command = Command::Look(LookCommand::Snapshot(MonitorChoice::Primary));
+        let Reply::Snapshot(picture) = self.ask(command).await? else { bail!("no picture came") };
+        ensure!(picture.starts_with(&[0xff, 0xd8]), "that isn't a picture");
+        fs::write(self.pictures.join(format!("{name}.jpg")), &picture)?;
+        Ok(format!("{} KB", picture.len() / 1024))
+    }
+
+    async fn wall(&self) -> anyhow::Result<String> {
+        let wall = WallOptions {
+            stream: WALL,
+            monitor: MonitorChoice::Primary,
+            interval_ms: 500,
+            max_width: 320,
+            max_height: 200,
+            quality: 60,
+        };
+        self.teacher.handle.set_wall(&self.pc, Some(wall));
+        let since = Instant::now();
+        loop {
+            let shown = self.teacher.pictures.take().into_values().find_map(|shown| shown.picture);
+            if let Some(picture) = shown {
+                let (width, height) = (picture.width(), picture.height());
+                return Ok(format!("{width} × {height} after {:.0?}", since.elapsed()));
+            }
+            ensure!(since.elapsed() < Duration::from_secs(10), "none came");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    async fn hold(&mut self, hold: Hold) -> anyhow::Result<Duration> {
+        let (pc, wanted) = (self.pc, (hold.lock_input, hold.eyes_up.is_some()));
+        self.teacher.handle.set_hold(&pc, hold);
+        self.teacher
+            .until("the PC is held or free", |t, _| {
+                let status = t.statuses.get(&pc);
+                status.is_some_and(|status| (status.locked, status.eyes_up) == wanted)
+            })
+            .await
+    }
+
+    async fn eyes_up(&mut self) -> anyhow::Result<String> {
+        let words = Some("Eyes up, please".to_owned());
+        let held = self.hold(Hold { lock_input: true, eyes_up: words }).await?;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let picture = self.picture("2-eyes-up").await;
+        let free = self.hold(Hold::default()).await?;
+        picture?;
+        Ok(format!("after {held:.0?}, and gone after {free:.0?}"))
+    }
+
+    async fn message(&self) -> anyhow::Result<String> {
+        let (id, text) = (MessageId(1), "Five more minutes.".to_owned());
+        let kind = LetterKind::Message { keep_open: true, lock_input: false };
+        self.ask(Command::Talk(TalkCommand::Send(Letter { id, text, kind }))).await?;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let picture = self.picture("3-message").await;
+        self.ask(Command::Talk(TalkCommand::Withdraw(id))).await?;
+        picture
+    }
+
+    async fn programs(&self) -> anyhow::Result<Vec<rw_proto::RunningProgram>> {
+        match self.ask(Command::Run(RunCommand::Programs)).await? {
+            Reply::Programs(programs) => Ok(programs),
+            other => bail!("that isn't a list of programs: {other:?}"),
+        }
+    }
+
+    /// Whether a program is there within some seconds, with a window.
+    async fn runs(&self, file: &str, wanted: bool) -> anyhow::Result<()> {
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            let programs = self.programs().await?;
+            let is_it = |program: &rw_proto::RunningProgram| {
+                program.file.eq_ignore_ascii_case(file) && !program.windows.is_empty()
+            };
+            if programs.iter().any(is_it) == wanted {
+                return Ok(());
+            }
+            let names: Vec<_> = programs.iter().map(|program| program.file.as_str()).collect();
+            ensure!(Instant::now() < end, "{file} there: {}. {names:?}", !wanted);
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+
+    async fn open(&self, file: &str) -> anyhow::Result<String> {
+        let launch = Launch { what: file.into(), arguments: String::new() };
+        self.ask(Command::Run(RunCommand::Open(launch))).await?;
+        self.runs(file, true).await?;
+        Ok(format!("{} programs are open", self.programs().await?.len()))
+    }
+
+    async fn close(&self, file: &str) -> anyhow::Result<String> {
+        let close = RunCommand::Close { file: file.into(), force: true };
+        self.ask(Command::Run(close)).await?;
+        self.runs(file, false).await?;
+        Ok(String::new())
+    }
+
+    /// Types into the program in front, copies it there, and reads the clipboard.
+    async fn help(&self) -> anyhow::Result<String> {
+        let input = |event| self.teacher.handle.send_input(&self.pc, event);
+        let clipboard = async || match self.ask(Command::Help(HelpCommand::GetClipboard)).await? {
+            Reply::Clipboard(text) => Ok(text),
+            other => bail!("that isn't a clipboard: {other:?}"),
+        };
+        self.ask(Command::Help(HelpCommand::SetClipboard("nothing yet".into()))).await?;
+        ensure!(clipboard().await? == "nothing yet", "the clipboard doesn't keep anything");
+        self.ask(Command::Help(HelpCommand::TakeControl(MonitorChoice::Primary))).await?;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        TYPED.chars().for_each(|letter| input(InputEvent::Text(letter)));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let picture = self.picture("4-helping").await;
+        // Ctrl+A and Ctrl+C.
+        for key in [0x41, 0x43] {
+            for (key, down) in [(0x11, true), (key, true), (key, false), (0x11, false)] {
+                input(InputEvent::Key { key, down });
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        let copied = clipboard().await;
+        self.ask(Command::Help(HelpCommand::EndControl)).await?;
+        picture?;
+        let copied = copied?;
+        ensure!(copied.trim_end() == TYPED, "“{copied}” arrived");
+        Ok(copied)
+    }
+
+    async fn command_line(&mut self) -> anyhow::Result<String> {
+        let (id, shell) = (TERMINAL, Shell::CommandPrompt);
+        let open = TerminalCommand::Open { id, shell, size: TerminalSize::new(100, 30) };
+        self.ask(Command::Terminal(open)).await?;
+        let keys = "echo %USERNAME%_%SESSIONNAME%_works\r".to_owned();
+        self.ask(Command::Terminal(TerminalCommand::Type { id, keys })).await?;
+        let (handle, pc, mut seen) = (self.teacher.handle.clone(), self.pc, Vec::new());
+        let has = |seen: &[u8]| {
+            let text = String::from_utf8_lossy(seen);
+            text.lines().map(str::trim).find(|line| line.ends_with("_works")).map(str::to_owned)
+        };
+        let said = self.teacher.until("the command line answers", |_, event| {
+            if let Some(ConsoleEvent::Terminal {
+                event: TerminalEvent::Output { piece, .. }, ..
+            }) = event
+            {
+                seen.extend_from_slice(piece);
+                handle.send(&pc, &Command::Terminal(TerminalCommand::Seen { id, pieces: 1 }));
+            }
+            has(&seen).is_some()
+        });
+        let took = said.await;
+        self.ask(Command::Terminal(TerminalCommand::Close(id))).await?;
+        let took = took.with_context(|| String::from_utf8_lossy(&seen).into_owned())?;
+        Ok(format!("{} after {took:.0?}", has(&seen).unwrap_or_default()))
+    }
+
+    async fn files(&self) -> anyhow::Result<String> {
+        let (handle, pc, name) = (&self.teacher.handle, self.pc, "Roomwright test.txt");
+        let (content, item) = ("Work ".repeat(100_000), self.folder.join(name));
+        fs::write(&item, &content)?;
+        let place = Location { folder: Folder::Documents, below: "Roomwright test".into() };
+        let (to, items) = (place.clone(), vec![item]);
+        let wanted = HandOut { items, to, if_there: IfThere::Replace, then: Afterwards::Nothing };
+        let there = moved(handle.clone(), handle.hand_out(wanted, &[pc])).await?;
+
+        let mut files = Vec::new();
+        let found = |new| files.extend(new);
+        let user =
+            handle.find_files(&pc, place.clone(), vec![name.into()], false, found).await?.user;
+        ensure!(files.len() == 1, "{} files were found", files.len());
+        let into = self.folder.join("collected");
+        let pickup = Pickup { pc, label: "Student".into(), user: user.clone(), files };
+        let wanted = Collection {
+            from: place.clone(),
+            pickups: vec![pickup],
+            into: into.clone(),
+            sorting: Sorting::Together,
+        };
+        let back = moved(handle.clone(), handle.collect(wanted)).await?;
+        let copy = fs::read_dir(&into)?.next().context("nothing came back")??.path();
+        ensure!(fs::read_to_string(&copy)? == content, "{copy:?} is damaged");
+
+        let (gone, problems) = handle.delete_files(&pc, &user, place, &[name.into()]).await?;
+        ensure!(gone == 1, "it could not be deleted: {problems:?}");
+        Ok(format!("there after {there:.0?}, back after {back:.0?}"))
+    }
+
+    async fn record(&mut self) -> anyhow::Result<String> {
+        let handle = self.teacher.handle.clone();
+        handle.set_recording(RecordingSettings { interval_ms: 1000, ..Default::default() })?;
+        handle.record(&[self.pc], true);
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        let picture = self.picture("5-recording").await;
+        handle.record(&[self.pc], false);
+        let done = || handle.recordings().is_ok_and(|all| all.iter().any(|one| !one.is_running));
+        ensure!(eventually(10, done).await, "there is no recording");
+        picture?;
+        let recorded = handle.recordings()?.remove(0).entry;
+        let length = recorded.length.context("nobody finished it")?;
+        ensure!(length > 2000, "it is only {length} ms long");
+        let end = recorded.path.extension().context("no kind of file")?.to_owned();
+        fs::copy(&recorded.path, self.pictures.join("5-recording").with_extension(end))?;
+        Ok(format!("{length} ms, {} KB", recorded.bytes / 1024))
+    }
+
+    async fn report(&self) -> anyhow::Result<String> {
+        let Reply::System(report) = self.ask(Command::System).await? else {
+            bail!("no report came")
+        };
+        ensure!(!report.programs.is_empty(), "no programs are installed");
+        ensure!(!report.connections.is_empty(), "there is no network");
+        ensure!(report.people.is_some(), "an administrator should see accounts");
+        ensure!(report.unread.is_empty(), "Windows didn't tell {:?}", report.unread);
+        Ok(format!(
+            "{:?}, {:?}, {} programs",
+            report.computer,
+            report.windows,
+            report.programs.len()
+        ))
+    }
+
+    fn equipment(&self) -> anyhow::Result<String> {
+        let known = self.teacher.handle.equipment(&self.pc).context("nothing is known")?;
+        let parts: Vec<_> = known.state.parts.iter().map(|listed| &listed.part).collect();
+        ensure!(!parts.is_empty(), "it has no parts");
+        let names: Vec<_> =
+            parts.iter().map(|part| format!("{}: {}", part.kind.label(), part.name)).collect();
+        Ok(names.join(", "))
+    }
+
+    /// Many PCs in data centres have no loudspeakers. Then it has to say so.
+    async fn sound(&self) -> anyhow::Result<String> {
+        match self.ask(Command::Run(RunCommand::Volume(30))).await {
+            Ok(_) => Ok("30%".into()),
+            Err(problem) => Ok(format!("refused, because {problem}")),
+        }
+    }
+
+    async fn countdown(&mut self) -> anyhow::Result<String> {
+        let lock = Power { action: PowerAction::Lock, seconds: 60, force: false };
+        self.ask(Command::Run(RunCommand::Power(lock))).await?;
+        let is = |event: Option<&ConsoleEvent>, wanted: fn(&PowerState) -> bool| matches!(event, Some(ConsoleEvent::Power { state, .. }) if wanted(state));
+        let began = self
+            .teacher
+            .until("it counts down", |_, event| {
+                is(event, |state| matches!(state, PowerState::Leaving { .. }))
+            })
+            .await;
+        let picture = self.picture("6-countdown").await;
+        self.ask(Command::Run(RunCommand::StayOn)).await?;
+        began?;
+        self.teacher
+            .until("it is called off", |_, event| {
+                is(event, |state| matches!(state, PowerState::Staying))
+            })
+            .await?;
+        picture
+    }
+
+    async fn use_rules(&mut self, set: RuleSet) -> anyhow::Result<()> {
+        let (handle, pc) = (self.teacher.handle.clone(), self.pc);
+        let set = handle.save_rules(set)?;
+        // In case that something goes wrong here: this PC needs its network.
+        let until = jiff::Timestamp::now().as_second() + 300;
+        handle.order_rules(&pc, RulesOrder::Use { set, until: Some(until) }).await?;
+        let on =
+            || handle.rules(&pc).rules.is_some_and(|rules| rules.on && rules.version.id == set);
+        ensure!(eventually(20, on).await, "they don't apply: {:?}", handle.rules(&pc));
+        let problems = handle.rules(&pc).problems;
+        ensure!(problems.is_empty(), "{problems:?}");
+        Ok(())
+    }
+
+    async fn rules(&mut self, before: &str) -> anyhow::Result<String> {
+        let reached = internet()?;
+        self.use_rules(strict("Exam", true)?).await?;
+        let changed = differences(before, &policies());
+        println!("      {}", changed.join("\n      "));
+        ensure!(changed.len() >= 5, "Windows knows nothing about them");
+        if let Ok(time) = internet() {
+            bail!("the internet can still be reached after {time:.0?}, and {reached:.0?} before");
+        }
+        let launch = Launch { what: "notepad.exe".into(), arguments: String::new() };
+        let opened = self.ask(Command::Run(RunCommand::Open(launch))).await;
+        let told = self
+            .teacher
+            .until("the blocked program is noticed", |_, event| {
+                matches!(event, Some(ConsoleEvent::Blocked { what: Blocked::Program(_), .. }))
+            })
+            .await
+            .with_context(|| format!("opening it: {opened:?}"))?;
+        self.picture("7-rules").await?;
+        // Its window may stay for a minute, so that work can be saved.
+        self.close("notepad.exe").await?;
+        Ok(format!("{} policies, the program was noticed after {told:.0?}", changed.len()))
+    }
+
+    async fn no_rules(&mut self, before: &str) -> anyhow::Result<String> {
+        self.teacher.handle.order_rules(&self.pc, RulesOrder::TakeAway).await?;
+        let (handle, pc) = (self.teacher.handle.clone(), self.pc);
+        let gone = || handle.rules(&pc).rules.is_none() && policies() == before;
+        if !eventually(20, gone).await {
+            same(before, &policies())?;
+            bail!("the PC still has rules: {:?}", handle.rules(&pc));
+        }
+        let time = internet()?;
+        self.open("notepad.exe").await?;
+        self.close("notepad.exe").await?;
+        Ok(format!("everything is as before, and the internet is back after {time:.0?}"))
+    }
+
+    /// Ends the service without warning while rules apply. They stay for the uninstaller.
+    async fn rules_after_a_crash(&mut self, before: &str) -> anyhow::Result<String> {
+        self.use_rules(strict("Quiet", false)?).await?;
+        let while_on = policies();
+        ensure!(while_on != before, "Windows knows nothing about them");
+        output("taskkill", &["/f", "/im", "roomwright-student.exe"])?;
+        let since = Instant::now();
+        self.teacher.until("the PC is missed", |t, _| t.online().is_empty()).await?;
+        self.teacher.until("it is back", |t, _| !t.online().is_empty()).await?;
+        let time = since.elapsed();
+        let (handle, pc) = (self.teacher.handle.clone(), self.pc);
+        let on = || handle.rules(&pc).rules.is_some_and(|rules| rules.on);
+        ensure!(eventually(20, on).await, "they are gone: {:?}", handle.rules(&pc));
+        ensure!(eventually(20, || policies() == while_on).await, "Windows forgot them");
+        Ok(format!("the PC was back after {time:.1?}"))
+    }
+}
+
+/// Everything that Windows can be asked for.
+fn strict(name: &str, block_internet: bool) -> anyhow::Result<RuleSet> {
+    Ok(RuleSet {
+        name: name.into(),
+        block_internet,
+        apps: AppPolicy {
+            mode: ListMode::BlockListed,
+            patterns: vec![AppPattern::parse("notepad.exe")?],
+        },
+        sites: SitePolicy {
+            mode: ListMode::BlockListed,
+            patterns: vec![SitePattern::parse("games.example")?],
+            ..SitePolicy::default()
+        },
+        devices: DeviceRules {
+            block_usb_storage: true,
+            block_optical: true,
+            block_printing: true,
+            block_task_manager: true,
+        },
+        screen: ScreenRules {
+            no_lock: true,
+            no_password_change: true,
+            no_sign_out: true,
+            no_switch_user: true,
+        },
+        ..RuleSet::default()
+    })
+}
+
+fn output(program: &str, arguments: &[&str]) -> anyhow::Result<String> {
+    let output = Process::new(program).args(arguments).output()?;
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// What is in the registry about what is allowed, and whether PCs can print.
+fn policies() -> String {
+    let mut all = String::new();
+    for place in POLICIES {
+        all += &output("reg", &["query", place, "/s"]).unwrap_or_default();
+    }
+    let spooler = output("sc", &["query", "Spooler"]).unwrap_or_default();
+    let state = spooler.lines().find(|line| line.contains("STATE")).unwrap_or("no spooler");
+    all + "Spooler" + state
+}
+
+/// The lines that only one of them has, below the place they belong to.
+fn differences(before: &str, after: &str) -> Vec<String> {
+    let lines = |text: &str| -> Vec<String> {
+        let mut place = String::new();
+        let mut all = Vec::new();
+        for line in text.lines().map(str::trim_end).filter(|line| !line.is_empty()) {
+            if line.starts_with("HKEY") {
+                place = line.to_owned();
+                all.push(place.clone());
+            } else {
+                all.push(format!("{place}: {}", line.trim()));
+            }
+        }
+        all
+    };
+    let (before, after) = (lines(before), lines(after));
+    let (old, new): (HashSet<_>, HashSet<_>) = (before.iter().collect(), after.iter().collect());
+    let gone = before.iter().filter(|line| !new.contains(line)).map(|line| format!("- {line}"));
+    let come = after.iter().filter(|line| !old.contains(line)).map(|line| format!("+ {line}"));
+    gone.chain(come).collect()
+}
+
+fn same(before: &str, after: &str) -> anyhow::Result<String> {
+    let differences = differences(before, after);
+    ensure!(differences.is_empty(), "\n      {}", differences.join("\n      "));
+    Ok(String::new())
+}
+
+/// How long it takes to reach somebody outside, by an address that needs no name server.
+fn internet() -> anyhow::Result<Duration> {
+    let since = Instant::now();
+    TcpStream::connect_timeout(&SocketAddr::from(([1, 1, 1, 1], 443)), Duration::from_secs(5))?;
+    Ok(since.elapsed())
+}
+
+async fn eventually(seconds: u64, check: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(seconds);
+    while !check() {
+        if Instant::now() > end {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    true
+}

@@ -13,10 +13,12 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+jiff.workspace = true
 roomwright-console.workspace = true
 roomwright-setup.workspace = true
 rw-console.workspace = true
 rw-link.workspace = true
+rw-policy.workspace = true
 rw-proto.workspace = true
 rw-store.workspace = true
 rw-win.workspace = true

@@ -2,6 +2,7 @@
 
 mod dist;
 mod e2e;
+mod real;
 
 use std::{path::Path, process::Command as Process};
 
@@ -18,6 +19,9 @@ struct Cli {
 enum Command {
     /// Runs a console against real student processes on this PC.
     E2e(e2e::Options),
+    /// Installs a student PC's half on this PC, tries it and removes it. Only for PCs
+    /// that are there for tests.
+    Real(real::Options),
     /// Builds the installer, `dist/RoomwrightSetup.exe`.
     Dist,
 }
@@ -46,6 +50,7 @@ fn build(bins: &[&str], release: bool, payload: Option<&Path>) -> anyhow::Result
 fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::E2e(options) => e2e::run(options),
+        Command::Real(options) => real::run(options),
         Command::Dist => dist::run(),
     }
 }
