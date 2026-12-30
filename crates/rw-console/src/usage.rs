@@ -64,6 +64,10 @@ impl UsageDesk {
     pub(crate) fn forget(&self, pc: &PublicKey) {
         lock(&self.states).remove(pc);
     }
+
+    pub(crate) fn history(&self) -> &UsageHistory {
+        &self.history
+    }
 }
 
 impl Shared {
@@ -265,7 +269,7 @@ impl ConsoleHandle {
     }
 
     /// Deletes every note here, and on the PCs as soon as they hear of it. They go on
-    /// keeping new ones.
+    /// keeping new ones. In a shared history, the notes of these PCs go as well.
     pub fn forget_usage(&self) -> Result<(), StoreError> {
         let shared = &self.shared;
         // First, so that nothing comes back from a PC in the meantime.
@@ -273,6 +277,7 @@ impl ConsoleHandle {
             settings.reports.to_forget = settings.pcs.iter().map(|pc| pc.key).collect();
         })?;
         shared.usage.history.delete_all()?;
+        shared.forget_shared_usage()?;
         let connected: Vec<PublicKey> = shared.sessions().keys().copied().collect();
         for pc in &connected {
             shared.ask_for_usage(pc);

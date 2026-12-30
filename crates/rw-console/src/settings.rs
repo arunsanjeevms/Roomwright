@@ -9,8 +9,8 @@ use rw_proto::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    FeedSettings, RecordingSettings, ReportSettings, RulesSettings, SendingSettings, ShareLook,
-    Sorting,
+    FeedSettings, HistorySettings, RecordingSettings, ReportSettings, RulesSettings,
+    SendingSettings, ShareLook, Sorting,
 };
 
 /// Where a desk stands on a room's plan, in desk-sized units.
@@ -244,6 +244,7 @@ pub struct ConsoleSettings {
     pub sending: SendingSettings,
     pub feed: FeedSettings,
     pub reports: ReportSettings,
+    pub history: HistorySettings,
     pub enrolments: Vec<Enrolment>,
     pub pcs: Vec<KnownPc>,
     /// PCs that were taken off the board on purpose.

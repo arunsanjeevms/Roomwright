@@ -34,6 +34,7 @@ use crate::{
     equipment::Stockroom,
     feed::Feed,
     files::Moves,
+    history::HistoryDesk,
     recording::{Recordings, Room},
     sending::SendingDesk,
     session::{self, Ended, Session},
@@ -166,6 +167,8 @@ pub enum ConsoleEvent {
     /// Another system can be told about events again, or no longer.
     /// [`ConsoleHandle::feed`] says how things stand.
     FeedChanged,
+    /// How things stand with the history that several consoles share has changed.
+    HistoryChanged,
     /// Someone joined or left the shared screen, or it ended.
     /// [`ConsoleHandle::sharing`] says how things stand.
     ShareChanged,
@@ -300,6 +303,7 @@ pub(crate) struct Shared {
     pub(crate) sending: SendingDesk,
     pub(crate) feed: Feed,
     pub(crate) usage: UsageDesk,
+    pub(crate) history: HistoryDesk,
     pub(crate) stockroom: Stockroom,
     dialling: Mutex<HashMap<PublicKey, AbortHandle>>,
     waking: Mutex<HashMap<PublicKey, AbortHandle>>,
@@ -779,6 +783,7 @@ impl Console {
         let events_waiting = config.folder.join("events.redb");
         let feed = Feed::open(&events_waiting, settings.feed.clone(), Arc::clone(&whole))?;
         let usage = UsageDesk::open(&config.folder.join("history.redb"))?;
+        let history = HistoryDesk::new(settings.history.clone());
         let stockroom = Stockroom::open(&config.folder.join("equipment.redb"))?;
 
         let wanted = config
@@ -815,6 +820,7 @@ impl Console {
             sending,
             feed,
             usage,
+            history,
             stockroom,
             dialling: Mutex::default(),
             waking: Mutex::default(),
@@ -832,6 +838,7 @@ impl Console {
         }
         shared.keep_feed();
         shared.keep_usage();
+        shared.keep_history();
         shared.keep_equipment();
         let console = Self { shared };
         if let Err(error) = console.handle().listen_on(wanted) {
