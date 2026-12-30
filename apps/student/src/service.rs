@@ -136,7 +136,6 @@ impl Service {
             let (tell, told) = watch::channel(Vec::new());
             kind = Kind::Server(told);
             let server = workplaces::Server {
-                name: name.clone(),
                 folder: folder.clone(),
                 consoles: settings.consoles,
                 media,

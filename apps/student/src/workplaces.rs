@@ -50,7 +50,6 @@ pub(crate) trait Host: Send + 'static {
 
 /// How the server itself is on the network.
 pub(crate) struct Server {
-    pub name: String,
     pub folder: PathBuf,
     /// All that may see the server may see whoever works on it as well.
     pub consoles: Vec<EnrolledConsole>,
@@ -77,18 +76,13 @@ impl Open {
         self.node.stop().await;
     }
 
-    fn told(&self, server: &str) -> Workplace {
+    fn told(&self) -> Workplace {
         Workplace {
             key: self.node.public_key(),
-            name: name_of(&self.person, server),
+            name: self.person.name.clone(),
             port: self.node.address().port(),
         }
     }
-}
-
-/// The same person may work on several servers.
-fn name_of(person: &Person, server: &str) -> String {
-    format!("{} ({server})", person.name)
 }
 
 /// Opens a place for everybody who comes and closes it when they leave, until `changes`
@@ -119,7 +113,7 @@ pub(crate) async fn keep(
                 }
             }
         }
-        let mut told: Vec<_> = open.values().map(|open| open.told(&server.name)).collect();
+        let mut told: Vec<_> = open.values().map(|open| open.told()).collect();
         told.sort_by(|one, other| one.name.cmp(&other.name));
         tell.send_if_modified(|before| {
             let is_new = *before != told;
@@ -154,7 +148,7 @@ async fn begin(server: &Server, host: &impl Host, person: Person) -> anyhow::Res
     let here = watch::Sender::new(0);
     let hands = host.hands(&person, &folder, here.subscribe());
     let config = NodeConfig {
-        name: name_of(&person, &server.name),
+        name: person.name.clone(),
         folder,
         listen: None,
         media: server.media,
@@ -218,7 +212,6 @@ mod tests {
         let console = Identity::generate().unwrap().public();
         let file = EnrolmentFile::new("Hill Road", "Library", console, Role::Teacher, expires);
         let server = Server {
-            name: "TS-01".into(),
             folder: folder.path().into(),
             consoles: vec![file.unwrap().into()],
             media: Capabilities::default(),
@@ -240,7 +233,7 @@ mod tests {
         };
 
         let first = now(&[(3, "hugo"), (2, "amira")]).await;
-        assert_eq!(names(&first), ["amira (TS-01)", "hugo (TS-01)"]);
+        assert_eq!(names(&first), ["amira", "hugo"]);
         assert!(first[0].key != first[1].key && first[0].port != first[1].port);
         // Each has the consoles of the server, and nothing left to prove.
         let own = &folders(folder.path())[0];
