@@ -62,13 +62,15 @@ export component AddPcsSheet inherits Sheet {
     in property <bool> searching;
     in property <string> saved-to;
     in property <string> problem;
-    // Whether the PCs may note every page, and not only names of websites.
-    callback create-file(role: int, hours: int, pages: bool);
+    // Whether the PCs may note every page, and not only names of websites, and whether
+    // teachers may ask for cameras.
+    callback create-file(role: int, hours: int, pages: bool, cameras: bool);
     callback add-address(address: string);
     callback search;
 
     property <[int]> hours: [1, 24, 168, 720];
     property <bool> pages;
+    property <bool> cameras;
 
     title: @tr("Add student PCs");
     sheet-width: 600px;
@@ -108,7 +110,9 @@ export component AddPcsSheet inherits Sheet {
                 PushButton {
                     text: @tr("Save file…");
                     tone: Tone.primary;
-                    clicked => { root.create-file(role.current, root.hours[period.current], role.current == 2 && root.pages); }
+                    clicked => {
+                        root.create-file(role.current, root.hours[period.current], role.current == 2 && root.pages, role.current > 0 && root.cameras);
+                    }
                 }
             }
         }
@@ -119,6 +123,13 @@ export component AddPcsSheet inherits Sheet {
             note: @tr("PCs with this file can be told to note the address and title of each page. Without it they note no more than names of websites.");
             checked: root.pages;
             toggled(checked) => { root.pages = checked; }
+        }
+
+        if role.current > 0: CheckRow {
+            text: @tr("Teachers may ask students to switch their camera on");
+            note: @tr("Only the student can switch it on, and off again at any time. They see the same picture as the teacher.");
+            checked: root.cameras;
+            toggled(checked) => { root.cameras = checked; }
         }
 
         if root.saved-to != "": Notice {
