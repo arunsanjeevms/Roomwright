@@ -20,7 +20,9 @@ pub const STUDENT: &str = "roomwright-student.exe";
 pub const AGENT: &str = "roomwright-agent.exe";
 pub const UNINSTALLER: &str = "roomwright-uninstall.exe";
 pub const LICENCE: &str = "LICENSE.txt";
-pub const ALL_FILES: [&str; 5] = [CONSOLE, STUDENT, AGENT, UNINSTALLER, LICENCE];
+/// The console opens it from its Help menu.
+pub const GUIDE: &str = "guide.html";
+pub const ALL_FILES: [&str; 6] = [CONSOLE, STUDENT, AGENT, UNINSTALLER, LICENCE, GUIDE];
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const WEBSITE: &str = "https://roomwright.arunsanjeev.dev/";
 const PUBLISHER: &str = "The Roomwright project";

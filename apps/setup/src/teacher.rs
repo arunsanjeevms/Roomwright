@@ -12,14 +12,14 @@ use rw_win::{
 };
 
 use crate::{
-    CONSOLE, LICENCE, PUBLISHER, SetupError, UNINSTALLER, VERSION, WEBSITE,
+    CONSOLE, GUIDE, LICENCE, PUBLISHER, SetupError, UNINSTALLER, VERSION, WEBSITE,
     files::{Files, Swap, clear_up, remove, remove_if_empty},
 };
 
 /// What the list of installed apps calls the entry.
 const ID: &str = "Roomwright";
 /// Everything that belongs in the folder. The uninstaller removes only these.
-pub const FILES: [&str; 3] = [CONSOLE, UNINSTALLER, LICENCE];
+pub const FILES: [&str; 4] = [CONSOLE, UNINSTALLER, LICENCE, GUIDE];
 
 /// Where everything goes.
 #[derive(Clone, Debug)]
@@ -131,7 +131,8 @@ mod tests {
     use crate::testing::Pc;
 
     fn payload(console: &[u8]) -> Files {
-        vec![(CONSOLE, console.to_vec()), (UNINSTALLER, b"u".to_vec()), (LICENCE, b"l".to_vec())]
+        let others = [UNINSTALLER, LICENCE, GUIDE].map(|name| (name, name.into()));
+        [(CONSOLE, console.to_vec())].into_iter().chain(others).collect()
     }
 
     #[test]
@@ -144,6 +145,7 @@ mod tests {
             "LICENSE.txt",
             "Roomwright practice class.lnk",
             "Roomwright.lnk",
+            GUIDE,
             CONSOLE,
             UNINSTALLER,
         ];
