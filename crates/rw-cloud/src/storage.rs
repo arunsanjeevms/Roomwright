@@ -217,6 +217,8 @@ pub enum Problem {
     NoBucket,
     #[error("A bucket can't have this name.")]
     BadBucket,
+    #[error("The name of the database is missing.")]
+    NoDatabase,
     #[error("The account or key ID is missing.")]
     NoUser,
     #[error("The name of the account can't have this in it: {0}")]
