@@ -14,10 +14,10 @@ use jiff::{Timestamp, ToSpan, tz::TimeZone};
 use rw_link::{Backoff, EnrolmentFile, Identity, LinkError};
 use rw_policy::password::PasswordError;
 use rw_proto::{
-    Answer, Blocked, CallId, Capabilities, Command, HardwareAddress, HelpCommand, Hold, InputEvent,
-    Letter, LookCommand, Loss, MediaPacket, MessageId, Part, PowerState, PublicKey, Refusal, Reply,
-    Role, RulesState, RunCommand, ShareCommand, ShareEvent, StreamId, StudentStatus, TalkCommand,
-    TerminalEvent, WallOptions,
+    Answer, Blocked, CallId, CameraId, Capabilities, Command, HardwareAddress, HelpCommand, Hold,
+    InputEvent, Letter, LookCommand, Loss, MediaPacket, MessageId, Part, PowerState, PublicKey,
+    Refusal, Reply, Role, RulesState, RunCommand, ShareCommand, ShareEvent, StreamId,
+    StudentStatus, TalkCommand, TerminalEvent, WallOptions,
 };
 use rw_store::{ActionRecord, ActionWriter, LoggedAction, Outcome, SettingsFile, StoreError};
 use tokio::{
@@ -30,6 +30,7 @@ use tokio::{
 
 use crate::{
     CallEnd, ConsoleSettings, Enrolment, KnownPc, Seat, ShareLook, ShareSource, Sharing, Sound,
+    camera::{CameraEnd, Lens},
     equipment::Stockroom,
     files::Moves,
     recording::{Recordings, Room},
@@ -276,6 +277,9 @@ pub(crate) struct Shared {
     next_share: AtomicU32,
     /// The teacher's voice. It goes one way at a time too.
     pub(crate) voice: Mutex<Option<Line>>,
+    /// The students who are seen, or have been asked.
+    pub(crate) cameras: Mutex<HashMap<PublicKey, Lens>>,
+    next_camera: AtomicU32,
     next_call: AtomicU32,
     pub(crate) levels: Arc<Levels>,
     pub(crate) sound: Sound,
@@ -624,6 +628,20 @@ impl Shared {
         CallId(self.next_call.fetch_add(1, Ordering::Relaxed))
     }
 
+    pub(crate) fn next_camera(&self) -> CameraId {
+        CameraId(self.next_camera.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// Puts something into the log that a student did.
+    pub(crate) fn note_student(&self, pc: &PublicKey, action: &str) {
+        let (actor, target) = {
+            let settings = self.settings();
+            let name = settings.pc(pc).map(|pc| pc.name.clone()).unwrap_or_default();
+            (settings.display_name.clone(), name)
+        };
+        self.note(actor, target, action);
+    }
+
     /// Puts something into the log that no command did.
     pub(crate) fn note(&self, actor: String, target: String, action: &str) {
         let (action, detail) = (action.to_owned(), String::new());
@@ -753,6 +771,8 @@ impl Console {
             share: Mutex::default(),
             next_share: AtomicU32::new(FIRST_SHARE),
             voice: Mutex::default(),
+            cameras: Mutex::default(),
+            next_camera: AtomicU32::new(1),
             next_call: AtomicU32::new(1),
             levels: Arc::default(),
             sound: config.sound,
@@ -981,6 +1001,7 @@ impl ConsoleHandle {
         lock(&self.shared.letters).remove(pc);
         lock(&self.shared.limits).remove(pc);
         lock(&self.shared.in_place).remove(pc);
+        lock(&self.shared.cameras).remove(pc);
         self.shared.moves.forget(pc);
         self.shared.recordings.forget(pc);
         self.shared.usage.forget(pc);
