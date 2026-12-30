@@ -524,9 +524,13 @@ impl ConsoleHandle {
     /// Sends these recordings too, whenever they were made. If something went wrong
     /// before, it is tried again right away.
     pub fn send_recordings(&self, ids: &[u64]) -> Result<(), StoreError> {
+        let here = lock(&self.shared.sending.desk).settings.storage.place();
         for id in ids {
-            let is_there =
-                matches!(self.shared.sending.book.marks().get(id), Some(SentMark::Sent { .. }));
+            // What another storage has, this one may want as well.
+            let is_there = matches!(
+                self.shared.sending.book.marks().get(id),
+                Some(SentMark::Sent { place, .. }) if *place == here
+            );
             if !is_there {
                 self.shared.sending.book.mark(*id, SentMark::Wanted)?;
             }
