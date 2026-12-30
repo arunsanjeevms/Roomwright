@@ -1,6 +1,7 @@
 //! Puts Roomwright on a PC and takes it away again: the console for a teacher, or the
 //! program that lets a teacher see and help on a student's PC.
 
+pub mod archive;
 pub mod files;
 pub mod student;
 pub mod teacher;
@@ -71,23 +72,6 @@ pub const FAILED: u8 = 1;
 pub const MISUSED: u8 = 2;
 pub const NEEDS_ADMINISTRATOR: u8 = 3;
 
-/// A program inside the installer.
-pub struct Packed {
-    pub name: &'static str,
-    pub length: usize,
-    pub bytes: &'static [u8],
-}
-
-impl Packed {
-    /// Unpacks it. A checksum inside shows whether the installer is whole.
-    pub fn unpack(&self) -> Result<Vec<u8>, SetupError> {
-        miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(self.bytes, self.length)
-            .ok()
-            .filter(|bytes| bytes.len() == self.length)
-            .ok_or(SetupError::Damaged)
-    }
-}
-
 #[cfg(test)]
 mod testing {
     use std::{fs, path::Path};
@@ -152,22 +136,5 @@ mod testing {
     pub fn program_that_waits() -> Vec<u8> {
         let windows = std::env::var_os("SystemRoot").unwrap();
         fs::read(Path::new(&windows).join(r"System32\more.com")).unwrap()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_damaged_installer_is_noticed() {
-        let whole = miniz_oxide::deflate::compress_to_vec_zlib(b"a program", 9);
-        let packed = |bytes: Vec<u8>, length| Packed { name: "x", length, bytes: bytes.leak() };
-        assert_eq!(packed(whole.clone(), 9).unpack().unwrap(), b"a program");
-        assert!(packed(whole.clone(), 8).unpack().is_err());
-        assert!(packed(whole.clone(), 10).unpack().is_err());
-        let mut damaged = whole;
-        *damaged.last_mut().unwrap() ^= 1;
-        assert!(packed(damaged, 9).unpack().is_err());
     }
 }

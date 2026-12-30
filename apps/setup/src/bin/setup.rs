@@ -12,7 +12,8 @@ use std::{
 };
 
 use roomwright_setup::{
-    CONSOLE, FAILED, MISUSED, Packed, SetupError,
+    CONSOLE, FAILED, MISUSED, SetupError,
+    archive::Archive,
     files::Files,
     student::{self, ENROLMENT, When},
     teacher,
@@ -25,7 +26,8 @@ use rw_win::{
 };
 use slint::ComponentHandle;
 
-include!(concat!(env!("OUT_DIR"), "/payload.rs"));
+/// Everything that this can install. Empty unless `cargo xtask dist` built it.
+static PROGRAMS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/programs.pack"));
 
 const HELP: &str = "It knows --silent, --desktop-shortcut, --student and --enrol <file>";
 
@@ -103,15 +105,8 @@ fn fail(silent: bool, problem: &str, code: u8) -> ExitCode {
     code.into()
 }
 
-fn packed(names: &'static [&'static str]) -> impl Iterator<Item = &'static Packed> {
-    PAYLOAD.iter().filter(|packed| names.contains(&packed.name))
-}
-
-fn unpack(names: &'static [&'static str]) -> Result<Files, SetupError> {
-    let files = packed(names).map(|packed| Ok((packed.name, packed.unpack()?)));
-    let files = files.collect::<Result<Files, SetupError>>()?;
-    // It was built without “cargo xtask dist”.
-    if files.len() == names.len() { Ok(files) } else { Err(SetupError::Damaged) }
+fn unpack(names: &[&'static str]) -> Result<Files, SetupError> {
+    Archive::read(PROGRAMS)?.unpack(names)
 }
 
 fn install_teacher(on_desktop: bool) -> Result<(), SetupError> {
@@ -132,8 +127,8 @@ struct ThisPc {
     student: student::Places,
 }
 
-fn half(installed: Option<String>, names: &'static [&'static str]) -> Half {
-    let size: usize = packed(names).map(|packed| packed.length).sum();
+fn half(installed: Option<String>, names: &[&str]) -> Half {
+    let size = Archive::read(PROGRAMS).map(|archive| archive.size(names)).unwrap_or_default();
     Half { installed, megabytes: size.div_ceil(1_000_000) }
 }
 
