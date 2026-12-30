@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use serde::{Deserialize, Serialize};
 
-use crate::StoreError;
+use crate::{StoreError, Waiting, waiting};
 
 /// Keyed by time in milliseconds, then by a counter for actions that share one.
 const ACTIONS: TableDefinition<(i64, u32), &[u8]> = TableDefinition::new("actions-1");
@@ -49,6 +49,7 @@ impl ActionLog {
         // Create the table now, so reading an empty log isn't an error.
         let write = db.begin_write().map_err(redb::Error::from)?;
         write.open_table(ACTIONS).map_err(redb::Error::from)?;
+        waiting::prepare(&write)?;
         write.commit().map_err(redb::Error::from)?;
         Ok(Self { db: Arc::new(db) })
     }
@@ -60,6 +61,7 @@ impl ActionLog {
     /// Stores several actions in one go, which costs no more than storing one.
     pub fn append_all(&self, actions: &[LoggedAction]) -> Result<(), StoreError> {
         let write = self.db.begin_write().map_err(redb::Error::from)?;
+        let mut places = Vec::with_capacity(actions.len());
         {
             let mut table = write.open_table(ACTIONS).map_err(redb::Error::from)?;
             for LoggedAction { at, record } in actions {
@@ -74,8 +76,10 @@ impl ActionLog {
                     .map(|(key, _)| key.value().1);
                 let next = last.map_or(0, |n| n.saturating_add(1));
                 table.insert((ms, next), bytes.as_slice()).map_err(redb::Error::from)?;
+                places.push((ms, next));
             }
         }
+        waiting::put(&write, places)?;
         write.commit().map_err(redb::Error::from)?;
         Ok(())
     }
@@ -100,6 +104,44 @@ impl ActionLog {
             found.push(LoggedAction { at, record: postcard::from_bytes(value.value())? });
         }
         Ok(found)
+    }
+
+    /// Whether actions have to wait here until they have gone to the history that several
+    /// consoles share. When it is switched on, all that are here do.
+    pub fn share(&self, is_on: bool) -> Result<(), StoreError> {
+        waiting::switch(&self.db, is_on, |write| {
+            let table = write.open_table(ACTIONS).map_err(redb::Error::from)?;
+            let places = table.iter().map_err(redb::Error::from)?;
+            places.map(|entry| Ok(entry.map_err(redb::Error::from)?.0.value())).collect()
+        })
+    }
+
+    /// The first few actions that wait, each with what tells it apart from others at the
+    /// same time.
+    pub fn to_share(
+        &self,
+        most: usize,
+    ) -> Result<Option<Waiting<(u32, LoggedAction)>>, StoreError> {
+        let read = self.db.begin_read().map_err(redb::Error::from)?;
+        let table = read.open_table(ACTIONS).map_err(redb::Error::from)?;
+        waiting::first(&read, most, |place: (i64, u32)| {
+            let Some(record) = table.get(place).map_err(redb::Error::from)? else {
+                return Ok(None);
+            };
+            let at = Timestamp::from_millisecond(place.0).unwrap_or(Timestamp::UNIX_EPOCH);
+            // One that can't be read would keep all others from going.
+            let record = postcard::from_bytes(record.value()).ok();
+            Ok(record.map(|record| (place.1, LoggedAction { at, record })))
+        })
+    }
+
+    pub fn shared(&self, until: u64) -> Result<(), StoreError> {
+        waiting::done(&self.db, until)
+    }
+
+    /// How many actions wait.
+    pub fn count_to_share(&self) -> Result<u64, StoreError> {
+        waiting::count(&self.db)
     }
 
     /// Deletes actions older than `before` and returns how many there were.
@@ -150,6 +192,11 @@ impl ActionWriter {
 
     pub fn write(&self, at: Timestamp, record: ActionRecord) {
         self.order(Order::Write(LoggedAction { at, record }));
+    }
+
+    /// The log itself, for whoever reads it. What was written a moment ago may be missing.
+    pub fn log(&self) -> &ActionLog {
+        &self.log
     }
 
     /// Waits until everything written so far is on the disk.
@@ -266,6 +313,31 @@ mod tests {
         drop(writer);
         let log = ActionLog::open(&path).unwrap();
         assert_eq!(names(&log.between(start(), start() + 1.hour(), 1).unwrap()), ["last"]);
+    }
+
+    #[test]
+    fn actions_wait_until_they_are_shared() {
+        let folder = tempfile::tempdir().unwrap();
+        let writer = ActionWriter::open(folder.path().join("actions.redb")).unwrap();
+        writer.write(start(), record("a"));
+        writer.write(start(), record("b"));
+        writer.flush();
+        let log = writer.log();
+        assert_eq!(log.to_share(9).unwrap(), None);
+        log.share(true).unwrap();
+        writer.write(start() + 1.minute(), record("c"));
+        writer.flush();
+        let waiting = log.to_share(9).unwrap().unwrap();
+        let found: Vec<_> = waiting
+            .entries
+            .iter()
+            .map(|(number, it)| (*number, it.record.action.as_str()))
+            .collect();
+        assert_eq!((waiting.until, found), (2, vec![(0, "a"), (1, "b"), (0, "c")]));
+        log.shared(waiting.until).unwrap();
+        assert_eq!((log.count_to_share().unwrap(), log.to_share(9).unwrap()), (0, None));
+        // Everything is still in the log itself.
+        assert_eq!(writer.between(start(), start() + 1.hour(), 9).unwrap().len(), 3);
     }
 
     #[test]
