@@ -1,4 +1,4 @@
-//! Recordings as files: MP4, MKV and folders of pictures, open or encrypted.
+//! Recordings as files: MP4, MKV, WAV and folders of pictures, open or encrypted.
 //!
 //! The pictures arrive as H.264 from the student PCs and go into the files as they are,
 //! which costs next to nothing. A file that nobody got to finish, because the PC was
@@ -14,12 +14,14 @@ mod lock;
 mod mkv;
 mod mp4;
 mod pictures;
+mod sound;
 mod vault;
 
 pub use avc::Parameters;
 pub use film::{Film, FilmFile, FilmWriter, Kind};
 pub use lock::{KeyError, LockedKey, SHORTEST_PASSWORD};
 pub use pictures::{PictureFolder, is_picture_name, picture_name};
+pub use sound::{Pair, Sound, SoundWriter};
 pub use vault::{PasswordLock, RecordingKey, Vault};
 
 use std::{
