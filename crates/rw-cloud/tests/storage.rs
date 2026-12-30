@@ -1,6 +1,11 @@
 //! Sends files to a made-up server on this PC, in the way each kind of storage wants it.
 
-use std::{fs, path::PathBuf, sync::Arc};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use rw_cloud::{
     PretendServer, Secret, SendError, Storage, StorageKind, StorageSettings, open_storage,
@@ -21,6 +26,10 @@ struct Case {
 
 impl Case {
     fn new(kind: StorageKind) -> Self {
+        Self::with_speed(kind, None)
+    }
+
+    fn with_speed(kind: StorageKind, fastest: Option<u32>) -> Self {
         let server = PretendServer::start();
         let secret = match kind {
             StorageKind::Azure => "sv=2024-11-04&sr=c&sp=cw&sig=ab%2Fc%3D",
@@ -38,12 +47,14 @@ impl Case {
             bucket: "hill-school".into(),
             user: "léa".into(),
             folder: "Roomwright".into(),
+            fastest,
+            ..StorageSettings::default()
         };
         let settings = match kind {
             StorageKind::S3 => StorageSettings { user: "KEY1".into(), ..settings },
             _ => settings,
         };
-        let storage = open_storage(&settings, &Secret::new(secret)).unwrap();
+        let storage = open_storage(&settings, &Secret::new(secret), Path::new("")).unwrap();
         if kind == StorageKind::S3 {
             server.check_signatures("KEY1", &Secret::new(secret), "eu-west-2");
         }
@@ -128,6 +139,16 @@ fn stopping_throws_the_parts_away() {
     assert!(error.was_stopped(), "{error}");
     let (names, parts) = (case.server.names(), case.server.loose_parts());
     assert!(names.is_empty() && parts == 0, "{names:?} {parts}");
+}
+
+#[test]
+fn others_keep_some_of_the_line() {
+    let case = Case::with_speed(StorageKind::WebDav, Some(1000));
+    let (file, bytes) = case.write(500_000);
+    let start = Instant::now();
+    case.storage.send(&file, &to("a.mp4"), &|_| true).unwrap();
+    assert!(start.elapsed() > Duration::from_millis(400), "{:?}", start.elapsed());
+    assert!(case.server.file(&case.server.names()[0]) == Some(bytes));
 }
 
 #[test]
