@@ -15,7 +15,7 @@ use windows::{
             Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW},
             DACL_SECURITY_INFORMATION, InitializeAcl, UNPROTECTED_DACL_SECURITY_INFORMATION,
         },
-        Storage::FileSystem::GetDiskFreeSpaceExW,
+        Storage::FileSystem::{GetDiskFreeSpaceExW, MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW},
         System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
         UI::Shell::{
             FOF_ALLOWUNDO, FOF_NO_UI, FOFX_RECYCLEONDELETE, FileOperation, IFileOperation,
@@ -53,6 +53,15 @@ pub fn inherit_permissions(file: &Path) -> Result<(), WinError> {
             })
             .doing("giving a file the rights of its folder")
     }
+}
+
+/// Has Windows delete a file when it starts the next time, such as a program that is
+/// still running. Needs an administrator.
+pub fn delete_at_next_start(file: &Path) -> Result<(), WinError> {
+    let name = wide(file);
+    // SAFETY: the name ends in a zero.
+    unsafe { MoveFileExW(PCWSTR(name.as_ptr()), None, MOVEFILE_DELAY_UNTIL_REBOOT) }
+        .doing("having Windows delete a file later")
 }
 
 /// Every message is the end of a sentence about this PC.
