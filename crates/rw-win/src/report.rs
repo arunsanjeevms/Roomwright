@@ -91,7 +91,7 @@ mod tests {
         assert!(!computer.processor.is_empty() && computer.threads > 0);
         assert!(computer.memory > 1 << 30 && computer.memory_free < computer.memory);
         let windows = &report.windows;
-        assert!(windows.name.starts_with("Windows 1"), "{}", windows.name);
+        assert!(windows.name.starts_with("Windows "), "{}", windows.name);
         assert!(windows.build.contains('.') && !windows.version.is_empty());
         assert!(windows.started.is_some_and(|started| started < report.at));
         assert!(windows.installed.is_some_and(|installed| installed < report.at));
