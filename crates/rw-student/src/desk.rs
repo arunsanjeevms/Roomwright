@@ -1154,6 +1154,14 @@ impl Desk {
             letters: self.received(),
             hand_up: self.hand_up,
             sound: limits.chain(by_the_rules).min_by_key(|limit| limit.loudest),
+            voice: consoles.iter().find_map(|(_, console)| {
+                let line = console.line.as_ref()?;
+                Some(VoiceHere {
+                    from: console.viewer.name.clone(),
+                    stage: line.stage,
+                    is_recorded: line.is_recorded,
+                })
+            }),
             rules: self.rules.as_ref().map(|rules| rules.shown.clone()),
             time: self.time.clone(),
             notes: self.notes.clone(),
