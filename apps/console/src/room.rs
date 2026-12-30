@@ -373,10 +373,12 @@ impl Room {
         is_news
     }
 
-    pub fn set_has_picture(&mut self, key: &PublicKey, has_picture: bool) {
-        if let Some(desk) = self.desks.iter_mut().find(|desk| desk.pc.key == *key) {
-            desk.has_picture = has_picture;
-        }
+    /// Returns whether that is news.
+    pub fn set_has_picture(&mut self, key: &PublicKey, has_picture: bool) -> bool {
+        let desk = self.desks.iter_mut().find(|desk| desk.pc.key == *key);
+        desk.is_some_and(|desk| {
+            std::mem::replace(&mut desk.has_picture, has_picture) != has_picture
+        })
     }
 
     pub fn set_paused(&mut self, paused: bool) {
