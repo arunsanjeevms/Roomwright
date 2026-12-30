@@ -159,21 +159,31 @@ pub fn opening(usual: (f32, f32), before: Option<Area>) -> Result<Opening, WinEr
     }
 }
 
-/// Where a small window of this size is least in the way: in the lower right corner
-/// of the main monitor, above the taskbar.
-pub fn corner(size: (i32, i32)) -> Result<Area, WinError> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// Where a small window of this size is least in the way: in one of the lower corners of
+/// the main monitor, above the taskbar.
+pub fn corner(size: (i32, i32), side: Side) -> Result<Area, WinError> {
     let (mut dpi, mut same) = (96, 96);
     // SAFETY: the pointers are to local values, and Windows checks the monitor.
     unsafe {
         let monitor = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
         GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same)
             .doing("reading a monitor's scale")?;
-        Ok(in_corner(work_area(monitor)?, size, (12 * dpi / 96) as i32))
+        Ok(in_corner(work_area(monitor)?, size, (12 * dpi / 96) as i32, side))
     }
 }
 
-fn in_corner(room: Area, (width, height): (i32, i32), gap: i32) -> Area {
-    let left = room.left + (room.width - width - gap).max(0);
+fn in_corner(room: Area, (width, height): (i32, i32), gap: i32, side: Side) -> Area {
+    let left = room.left
+        + match side {
+            Side::Left => gap,
+            Side::Right => (room.width - width - gap).max(0),
+        };
     let top = room.top + (room.height - height - gap).max(0);
     Area { left, top, width, height }
 }
