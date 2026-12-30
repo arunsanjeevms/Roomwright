@@ -6,7 +6,7 @@ use roomwright_console::{
     files::Wanted,
     ui::{DeskState, PlayerState, PlayerWindow, SheetKind, TapeState},
 };
-use rw_console::{RecordWhen, RecordingFormat, RecordingSettings};
+use rw_console::{RecordWhen, RecordedAs, RecordingFormat, RecordingSettings};
 use rw_media::h264::probe;
 use rw_record::Film;
 use slint::{ComponentHandle, Model, platform::Key};
@@ -50,7 +50,7 @@ impl Teacher {
     }
 
     /// The recordings in the open dialog, by name.
-    fn listed(&self) -> Vec<String> {
+    pub fn listed(&self) -> Vec<String> {
         self.app.window().get_recordings().iter().map(|row| row.name.into()).collect()
     }
 
@@ -80,7 +80,7 @@ impl Teacher {
         format!("{what} {}, {}", row.name, row.note)
     }
 
-    fn watch(&self, row: usize) -> PlayerWindow {
+    pub fn watch(&self, row: usize) -> PlayerWindow {
         self.click(&self.about("Watch", row));
         self.player()
     }
@@ -93,19 +93,19 @@ impl Teacher {
         player
     }
 
-    fn press_in(&self, player: &PlayerWindow, label: &str) {
+    pub fn press_in(&self, player: &PlayerWindow, label: &str) {
         let (x, y) = centre(player, label);
         self.stage.on(player).click(x, y);
         self.breathe();
     }
 
-    fn key_in(&self, player: &PlayerWindow, key: impl Into<slint::SharedString>) {
+    pub fn key_in(&self, player: &PlayerWindow, key: impl Into<slint::SharedString>) {
         let key: slint::SharedString = key.into();
         self.stage.on(player).key(key.as_str());
         self.breathe();
     }
 
-    fn shows_recordings(&self) {
+    pub fn shows_recordings(&self) {
         self.app.window().invoke_open(SheetKind::Recordings);
         assert_eq!(self.sheet(), SheetKind::Recordings);
     }
@@ -268,8 +268,8 @@ fn recordings_are_found_copied_and_deleted() {
     let folder = teacher.folder.path().join("For the parents' evening");
     fs::create_dir(&folder).unwrap();
     teacher.picks.replace(vec![folder.clone()]);
-    teacher.click("Save as MP4…");
-    let text = format!("Saved 2 films in {}", folder.display());
+    teacher.click("Save copies…");
+    let text = format!("Saved 2 recordings in {}", folder.display());
     teacher.until("both are saved", || teacher.toast() == text);
     assert_eq!(teacher.asked_for.borrow().as_slice(), [Wanted::Copies]);
     assert_eq!((teacher.record_note(), teacher.problem()), (String::new(), String::new()));
@@ -413,7 +413,9 @@ fn the_teacher_chooses_how_recordings_are_made() {
     let pictures = || {
         let all = teacher.handle().recordings().unwrap();
         let count = |path: &PathBuf| fs::read_dir(path).map_or(0, Iterator::count);
-        all.iter().filter(|it| it.entry.is_folder && count(&it.entry.path) > 1).count()
+        all.iter()
+            .filter(|it| it.entry.what == RecordedAs::Pictures && count(&it.entry.path) > 1)
+            .count()
     };
     teacher.until("there are pictures of both", || pictures() == 2);
     assert!(teacher.path_of(0).starts_with(&folder));
