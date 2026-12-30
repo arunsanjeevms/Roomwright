@@ -12,7 +12,7 @@ use std::{
 };
 
 use i_slint_backend_testing::ElementHandle;
-use jiff::tz::TimeZone;
+use jiff::{Timestamp, tz::TimeZone};
 use roomwright_console::{
     app::{App, Mailbox, Surroundings},
     files::Wanted,
@@ -26,13 +26,14 @@ use roomwright_console::{
         SheetKind, SignInWindow, TerminalWindow, Theme,
     },
 };
-use rw_cloud::PretendServer;
+use rw_cloud::{PretendDatabase, PretendServer, SharedAction, SharedHistory, SharedNote};
 use rw_console::{
-    Console, ConsoleConfig, ConsoleSettings, EventGroup, FeedSettings, Secret, SendingSettings,
-    Sound, StorageKind, StorageSettings,
+    Console, ConsoleConfig, ConsoleSettings, DatabaseSettings, EventGroup, FeedSettings,
+    HistorySettings, Secret, SendingSettings, SharedPc, Sound, StorageKind, StorageSettings,
 };
 use rw_link::Identity;
 use rw_media::voice::{Listener, Singer, Tone};
+use rw_proto::{PublicKey, UsageNote, Used};
 use rw_ui::offscreen::{Actor, Stage};
 use slint::{
     ComponentHandle, Global, Model, ModelRc, SharedString,
@@ -67,6 +68,65 @@ const PICTURE: &str = "The water cycle.png";
 const PASSWORD: &str = "blue whale 7";
 
 type Done = Result<(), Box<dyn Error>>;
+
+/// What Mr Diaz did with his class in the art room, and what they did.
+fn colleague(history: &mut SharedHistory) -> Done {
+    const MINUTE: i64 = 60_000;
+    let began = Timestamp::now().as_millisecond() - 55 * MINUTE;
+    let class = ["Aisha Rahman", "Elif Demir", "Jack Murray", "Luca Bianchi", "Sofia Lind"];
+    let key = |seat: usize| PublicKey([200 + seat as u8; 32]);
+    let pcs: Vec<SharedPc> = class
+        .iter()
+        .enumerate()
+        .map(|(seat, name)| SharedPc {
+            pc: key(seat),
+            name: format!("ART-{:02}", seat + 1),
+            desk: (*name).into(),
+            room: "Art room".into(),
+        })
+        .collect();
+    history.tell_pcs(&pcs)?;
+    let mut notes = Vec::new();
+    for (seat, name) in class.iter().enumerate() {
+        let user = name.split(' ').next().unwrap_or(name).to_lowercase();
+        for part in 0..9 {
+            let (began, long) = (began + part * 5 * MINUTE, 5 * MINUTE as u32);
+            let used = match (part as usize + seat) % 4 {
+                0 => ("Browser", "browser.exe"),
+                _ => ("Draw", "draw.exe"),
+            };
+            let active = long - 20_000 * (seat as u32 + 1);
+            let (name, file) = (used.0.into(), used.1.into());
+            let used = Used::Program { name, file, front: long, active };
+            let note = UsageNote { user: user.clone(), began, ended: began + 5 * MINUTE, used };
+            notes.push(SharedNote { pc: key(seat), number: part as u64 + 1, note });
+        }
+    }
+    history.add_notes(&notes)?;
+    let done = [
+        (1, "ART-03", "look.wall.start", ""),
+        (4, "ART-03", "look.view.open", ""),
+        (6, "ART-03", "look.view.close", ""),
+        (9, "ART-05", "help.lock", ""),
+        (12, "ART-05", "help.release", ""),
+    ];
+    let actions: Vec<SharedAction> = done
+        .iter()
+        .enumerate()
+        .map(|(number, (minute, pc, action, detail))| SharedAction {
+            // So late that they are at the top of the log.
+            at: Timestamp::now().as_millisecond() - (12 - minute) * 100,
+            number: number as u32,
+            teacher: "Mr Diaz".into(),
+            target: (*pc).into(),
+            action: (*action).into(),
+            detail: (*detail).into(),
+            refused: None,
+        })
+        .collect();
+    history.add_actions(&PublicKey([199; 32]), &actions)?;
+    Ok(())
+}
 
 /// A teacher who says something now and then. Nothing is recorded or played.
 fn made_up_sound() -> Sound {
@@ -273,6 +333,7 @@ impl Show {
             "Action log…" => SheetKind::ActionLog,
             "PC report…" => SheetKind::System,
             "Events for other systems…" => SheetKind::Events,
+            "Shared history…" => SheetKind::History,
             "About Roomwright" => SheetKind::About,
             "Eyes up in other words…" => SheetKind::EyesUp,
             other => panic!("there is no menu entry {other:?}"),
@@ -452,6 +513,47 @@ impl Show {
 
     pub fn no_events(&self) -> Done {
         self.console.handle().set_feed(FeedSettings::default(), "", None)?;
+        self.wait(Duration::from_millis(200));
+        Ok(())
+    }
+
+    /// From now on, this console shares its history with the made-up one of a colleague.
+    pub fn history(&self) -> Result<PretendDatabase, Box<dyn Error>> {
+        let password = Secret::new("made up");
+        let database = PretendDatabase::start(&password);
+        colleague(&mut SharedHistory::open(&database.settings(), &password)?)?;
+        let settings = HistorySettings {
+            is_on: true,
+            database: database.settings(),
+            ..HistorySettings::default()
+        };
+        let console = self.console.handle();
+        console.set_history(settings, Some(password))?;
+        let is_there = || {
+            let state = console.history();
+            state.arrived.is_some() && state.waiting == 0
+        };
+        self.until("everything is there", is_there);
+        Ok(database)
+    }
+
+    /// Settings for a server that has shown a certificate, with nothing shared yet.
+    pub fn unknown_server(&self, address: &str) -> Done {
+        let database = DatabaseSettings {
+            address: address.into(),
+            database: "roomwright".into(),
+            user: "room4".into(),
+            certificate: "3F:9A:51:C0:7E:24:B8:6D:1C:F3:88:0A:E5:47:92:BD:\
+                          60:2B:D4:19:7C:AE:35:F8:03:9E:6B:51:C7:2D:84:FA"
+                .into(),
+        };
+        let settings = HistorySettings { database, ..HistorySettings::default() };
+        self.console.handle().set_history(settings, Some(Secret::new("made up")))?;
+        Ok(())
+    }
+
+    pub fn no_history(&self) -> Done {
+        self.console.handle().set_history(HistorySettings::default(), None)?;
         self.wait(Duration::from_millis(200));
         Ok(())
     }
@@ -692,6 +794,11 @@ impl Reports<'_> {
         window.invoke_ask();
         self.show.wait(Duration::from_millis(400));
         self.show.until("the report is there", || !window.get_busy());
+    }
+
+    /// Counts the notes of every console, or only of this one again.
+    pub fn everywhere(&self, is_everywhere: bool) {
+        self.window.set_from_where(i32::from(is_everywhere));
     }
 
     pub fn point_at_the_chart(&self) {
