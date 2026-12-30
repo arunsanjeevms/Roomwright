@@ -1,7 +1,12 @@
 //! Presses keys and moves the mouse for a teacher who is helping, and keeps the
 //! student's own keyboard and mouse still while a teacher asks for that.
 
-use std::{collections::HashSet, sync::mpsc, thread::JoinHandle, time::Duration};
+use std::{
+    collections::HashSet,
+    sync::mpsc,
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
 
 use rw_proto::{InputEvent, KeyStep, Modifiers, MonitorChoice, MonitorInfo, PointerButton};
 use windows::Win32::{
@@ -33,22 +38,33 @@ const WINDOWS: u16 = 0x5B;
 const RETURN: u16 = 0x0D;
 /// Between the keys of a saved sequence, so that slow programs keep up.
 const KEY_GAP: Duration = Duration::from_millis(12);
+/// Between two letters. Some programs, such as the editor of Windows 11, only look up
+/// which letter it was when they get to it, and find the one that came last.
+const LETTER_GAP: Duration = Duration::from_millis(20);
 
 /// Turns a teacher's input into Windows input, and remembers what is held down.
 #[derive(Default)]
 pub struct Injector {
     keys: HashSet<u16>,
     buttons: HashSet<PointerButton>,
+    /// When the last letter was typed.
+    typed: Option<Instant>,
 }
 
 impl Injector {
-    /// Carries out one event on the monitor that the teacher sees.
+    /// Carries out one event on the monitor that the teacher sees. Letters that a slow
+    /// network brings all at once are typed one after the other.
     pub fn apply(
         &mut self,
         event: InputEvent,
         choice: MonitorChoice,
         monitors: &[MonitorInfo],
     ) -> Result<(), WinError> {
+        if matches!(event, InputEvent::Text(_)) {
+            let gap = self.typed.map(|typed| LETTER_GAP.saturating_sub(typed.elapsed()));
+            std::thread::sleep(gap.unwrap_or_default());
+            self.typed = Some(Instant::now());
+        }
         send(&self.plan(event, choice, monitors))
     }
 
@@ -106,7 +122,7 @@ pub fn press_keys(steps: &[KeyStep]) -> Result<(), WinError> {
             KeyStep::Text(text) => {
                 for letter in text.chars() {
                     send(&type_letter(letter))?;
-                    std::thread::sleep(KEY_GAP);
+                    std::thread::sleep(LETTER_GAP);
                 }
             }
             KeyStep::Pause { milliseconds } => {
