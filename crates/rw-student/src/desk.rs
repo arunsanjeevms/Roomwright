@@ -7,10 +7,11 @@ use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
 
 use rw_media::{CaptureError, Grab, ScreenSource, jpeg};
 use rw_proto::{
-    Command, HelpCommand, Hold, InputEvent, KeyStep, LONGEST_TEXT, Letter, LetterKind, LookCommand,
-    MediaPacket, MessageId, MonitorChoice, PublicKey, Refusal, Reply, RunCommand, ScreenState,
-    ShareCommand, ShareEvent, ShareOptions, Shell, StreamId, StudentEvent, StudentStatus,
-    TalkCommand, TeacherHere, TerminalCommand, TerminalId, TerminalSize,
+    Command, HelpCommand, Hold, HungUp, InputEvent, KeyStep, LONGEST_TEXT, Letter, LetterKind,
+    LookCommand, MediaPacket, MessageId, MonitorChoice, PublicKey, Refusal, Reply, RunCommand,
+    ScreenState, ShareCommand, ShareEvent, ShareOptions, Shell, StreamId, StudentEvent,
+    StudentStatus, TalkCommand, TeacherHere, TerminalCommand, TerminalId, TerminalSize,
+    VoiceCommand, VoiceEvent, VoicePacket,
 };
 use tokio::{
     sync::{Notify, mpsc, oneshot, watch},
@@ -20,14 +21,15 @@ use tokio::{
 
 use crate::{
     AskAgain, CommandLine, Deed, Disk, EyesUp, InUse, Leaving, News, NotesShown, Received,
-    RulesHere, Scene, SessionId, SharedScreen, SoundLimit, StudentAction, TimeLeft, Viewer,
-    Watching,
+    RulesHere, Scene, SessionId, SharedScreen, SoundLimit, Sounds, StudentAction, TimeLeft, Viewer,
+    VoiceHere, VoiceStage, Watching,
     files::Files,
     guard::{Caught, Guard, Guarded},
     observer::Observer,
     streams::{self, Hub},
     tally::Glance,
     terminals::Terminal,
+    voice::Line,
     warden::ToWarden,
 };
 
@@ -45,7 +47,7 @@ const MOST_TERMINALS: usize = 4;
 
 /// What the desk needs from Windows, or from a stand-in during tests. Every
 /// error is a sentence for the teacher.
-pub trait Platform: InUse {
+pub trait Platform: InUse + Sounds {
     fn open_screen(&self) -> Result<Box<dyn ScreenSource>, CaptureError>;
     fn status(&self) -> StudentStatus;
     /// Draws what the student should see from now on.
@@ -75,6 +77,8 @@ pub trait ConsolePort: Send + Sync + 'static {
     fn has_room(&self) -> bool;
     /// Returns whether the packet was accepted.
     fn send_media(&self, packet: MediaPacket) -> bool;
+    /// Never waits. What finds no room is left out.
+    fn send_voice(&self, packet: VoicePacket);
     fn send_event(&self, event: StudentEvent);
 }
 
@@ -99,6 +103,10 @@ pub(crate) enum Order {
     Picture {
         session: SessionId,
         packet: MediaPacket,
+    },
+    Voice {
+        session: SessionId,
+        packet: VoicePacket,
     },
     Student(StudentAction),
     /// The shared screen can't be shown without a complete picture.
@@ -167,6 +175,13 @@ impl DeskHandle {
     pub fn picture(&self, session: SessionId, packet: MediaPacket) {
         if self.orders.try_send(Order::Picture { session, packet }).is_err() {
             tracing::debug!("skipped a shared picture because the desk is behind");
+        }
+    }
+
+    /// Passes on a moment of the teacher's voice. It never waits, like `picture`.
+    pub fn voice(&self, session: SessionId, packet: VoicePacket) {
+        if self.orders.try_send(Order::Voice { session, packet }).is_err() {
+            tracing::debug!("skipped a moment of a voice because the desk is behind");
         }
     }
 
@@ -257,6 +272,7 @@ struct Attached {
     share: Option<ShareOptions>,
     loudest: Option<u8>,
     terminals: HashMap<TerminalId, Terminal>,
+    line: Option<Line>,
 }
 
 impl Attached {
@@ -380,6 +396,7 @@ impl Desk {
                     share: None,
                     loudest: None,
                     terminals: HashMap::new(),
+                    line: None,
                 };
                 self.attached.insert(session, console);
             }
@@ -404,6 +421,13 @@ impl Desk {
                 let share = self.attached.get(&session).and_then(|console| console.share.as_ref());
                 if share.is_some_and(|share| share.stream == packet.stream) {
                     self.platform.show_shared(packet, &self.again);
+                }
+                return;
+            }
+            Order::Voice { session, packet } => {
+                let line = self.attached.get(&session).and_then(|console| console.line.as_ref());
+                if let Some(line) = line {
+                    line.hear(&packet);
                 }
                 return;
             }
