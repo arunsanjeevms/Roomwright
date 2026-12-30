@@ -871,7 +871,8 @@ mod tests {
     const NOW: SessionId = SessionId(1);
 
     fn teacher(role: Role) -> Viewer {
-        Viewer { key: PublicKey([1; 32]), name: "Ms Rivera".into(), role }
+        let (key, name) = (PublicKey([1; 32]), "Ms Rivera".into());
+        Viewer { key, name, role, may_ask_for_camera: false }
     }
 
     fn at(folder: Folder, below: &str) -> Location {
