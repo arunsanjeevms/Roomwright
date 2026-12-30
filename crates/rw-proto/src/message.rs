@@ -19,6 +19,9 @@ pub struct Capabilities {
     pub h264_decode: bool,
     /// Disruptive actions are logged instead of carried out.
     pub dry_run: bool,
+    /// The console may ask the student to switch the camera on. Whoever enrolled the PC
+    /// allowed that.
+    pub camera: bool,
 }
 
 /// The first message each way on a new connection.
