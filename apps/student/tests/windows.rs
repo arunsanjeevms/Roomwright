@@ -11,17 +11,19 @@ use jiff::{SignedDuration, Timestamp};
 use roomwright_student::{
     SceneInbox, StudentWindows, Surroundings, View,
     ui::{
-        BannerKind, BannerWindow, CallWindow, EyesUpWindow, LetterWindow, MoreTimeWindow, NoteKind,
-        NotesWindow, ShareWindow,
+        BannerKind, BannerWindow, CallWindow, CameraWindow, EyesUpWindow, LetterWindow,
+        MoreTimeWindow, NoteKind, NotesWindow, ShareWindow,
     },
 };
+use rw_media::Frame;
 use rw_proto::{
     Answer, Blocked, InputEvent, Letter, LetterKind, MessageId, PointerButton, PowerAction,
     ScreenState, ShareOptions, StreamId, UsageSettings,
 };
 use rw_student::{
-    Deed, Ending, EyesUp, Leaving, News, NotesShown, Password, Received, Refused, RulesShown,
-    Scene, SharedScreen, SoundLimit, StudentAction, TimeLeft, VoiceHere, VoiceStage,
+    CameraHere, CameraStage, Deed, Ending, EyesUp, Leaving, News, NotesShown, Password, Received,
+    Refused, RulesShown, Scene, SharedScreen, SoundLimit, StudentAction, TimeLeft, VoiceHere,
+    VoiceStage,
 };
 use rw_ui::offscreen::Stage;
 use slint::{ComponentHandle, Model, Rgba8Pixel, SharedPixelBuffer, platform::Key};
@@ -43,6 +45,11 @@ impl Surroundings for NoScreen {
 
     fn call(&self, _window: &CallWindow) {
         self.placed.borrow_mut().push("call".into());
+    }
+
+    fn camera(&self, window: &CameraWindow, below: f32) {
+        let place = if window.get_on() { "corner" } else { "top" };
+        self.placed.borrow_mut().push(format!("camera {place} {below}"));
     }
 
     fn notes(&self, _window: &NotesWindow) {
@@ -697,6 +704,69 @@ fn a_call_is_up_to_the_student() {
     assert_eq!(pupil.done.take(), [StudentAction::EndCall]);
     pupil.sees(|_| ());
     assert!(!call.window().is_visible() && !banner.window().is_visible());
+}
+
+#[test]
+fn a_camera_goes_on_and_off_with_the_student() {
+    let pupil = Pupil::new();
+    let (camera, banner) = (pupil.windows.camera(), pupil.windows.banner());
+    let sees = |stage, trouble: Option<&str>, is_called: bool| {
+        pupil.sees(|scene| {
+            let from = || "Ms Okonkwo".to_owned();
+            scene.watching.connected = vec![from()];
+            scene.camera =
+                Some(CameraHere { from: from(), stage, trouble: trouble.map(Into::into) });
+            let (stage, is_recorded) = (VoiceStage::Ringing, false);
+            scene.voice = is_called.then(|| VoiceHere { from: from(), stage, is_recorded });
+        });
+    };
+    let lay_out = |width| {
+        pupil.stage.show(camera, width, camera.get_wanted_height(), 1.0).unwrap();
+    };
+    let seen = Frame::filled(64, 48, [90, 120, 150, 255]).unwrap();
+    let width_seen = || {
+        pupil.windows.update();
+        camera.get_picture().size().width
+    };
+    pupil.placed();
+    sees(CameraStage::Asked, None, false);
+    assert!(camera.window().is_visible() && !camera.get_on() && !banner.window().is_visible());
+    assert_eq!(pupil.placed(), ["camera top 0"]);
+    lay_out(400.0);
+    pupil.click(camera, "Not now");
+    pupil.click(camera, "Switch my camera on");
+    assert_eq!(pupil.done.take(), [StudentAction::CameraOff, StudentAction::CameraOn]);
+    camera.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+    assert!(camera.window().is_visible());
+    pupil.inbox.put_own(&seen);
+    assert_eq!(width_seen(), 0, "it isn't on yet");
+
+    // A call and the question don't cover each other.
+    sees(CameraStage::Asked, None, true);
+    let call = pupil.windows.call();
+    let below = call.get_wanted_height() + 8.0;
+    assert_eq!(pupil.placed(), ["call".to_owned(), format!("camera top {below}")]);
+
+    sees(CameraStage::On, None, false);
+    assert_eq!(pupil.placed(), ["banner", "camera corner 0"]);
+    assert_eq!(banner.get_kind(), BannerKind::Camera);
+    assert_eq!(banner.get_text(), "Ms Okonkwo sees you through your camera");
+    pupil.inbox.put_own(&seen);
+    assert_eq!(width_seen(), 64);
+    lay_out(272.0);
+    let says = |text: &str| ElementHandle::find_by_accessible_label(camera, text).next().is_some();
+    assert!(says("What Ms Okonkwo sees") && says("Ms Okonkwo sees you"));
+    let trouble = "another program is using the camera.";
+    sees(CameraStage::On, Some(trouble), false);
+    lay_out(272.0);
+    assert!(says(&format!("Nothing can be seen: {trouble}")) && !says("What Ms Okonkwo sees"));
+    pupil.windows.keep_in_place();
+    pupil.click(camera, "Switch my camera off");
+    assert_eq!(pupil.done.take(), [StudentAction::CameraOff]);
+
+    pupil.sees(|_| ());
+    assert!(!camera.window().is_visible() && !banner.window().is_visible());
+    assert_eq!(width_seen(), 0, "the last picture doesn't stay");
 }
 
 #[test]
