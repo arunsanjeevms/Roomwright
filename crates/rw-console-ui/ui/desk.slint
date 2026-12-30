@@ -6,6 +6,7 @@ import { Words, Fine, Glyph, FocusRing } from "@rw/controls.slint";
 import { DeskView, DeskState, States, TapeState } from "types.slint";
 import { TapeMark } from "recording.slint";
 import { VoiceState } from "voice.slint";
+import { CameraLook, Inset } from "camera.slint";
 
 component Badge {
     in property <image> icon;
@@ -62,8 +63,14 @@ export component DeskTile inherits Rectangle {
     callback dropped(dx: length, dy: length);
     callback wheel(event: PointerScrollEvent) -> EventResult;
 
-    property <bool> has-picture: root.desk.picture.width > 0
+    property <bool> has-screen: root.desk.picture.width > 0
         && (root.desk.state == DeskState.live || root.desk.state == DeskState.paused);
+    property <bool> is-seen: root.desk.camera == CameraLook.seen;
+    property <bool> face-large: root.faces-first && root.is-seen && root.desk.face.width > 0;
+    property <bool> has-picture: root.has-screen || root.face-large;
+    // Smaller beside a face, which it mustn't cover.
+    property <length> inset-width: min(root.width * (root.face-large ? 0.29 : 0.36), 150px);
+    property <bool> has-inset: root.is-seen && root.width > 118px && (!root.face-large || root.has-screen);
     // What is wrong stands in place of the picture, unless there isn't enough room.
     property <bool> names-state: !root.compact && !root.has-picture && root.width > 118px;
     property <length> caption-height: 40px;
@@ -151,6 +158,14 @@ export component DeskTile inherits Rectangle {
                 text: @tr("Paused");
                 wash: Theme.panel;
                 marker: Theme.ink;
+            }
+
+            if root.has-inset: Inset {
+                x: parent.width - self.width - 4px;
+                y: parent.height - self.height - 4px;
+                width: root.inset-width;
+                height: self.width * (root.face-large ? 0.64 : 0.75);
+                picture: root.face-large ? root.desk.picture : root.desk.face;
             }
 
             // Beside the name they would leave too little room for that.
