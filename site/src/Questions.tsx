@@ -1,15 +1,24 @@
 import type { ReactNode } from "react";
 
 import { Title } from "./Title";
-import { REPOSITORY } from "./links";
+import { GUIDE, REPOSITORY } from "./links";
 
 const questions: [question: string, answer: ReactNode][] = [
   [
     "Can I use it with my class now?",
     <>
-      Not yet. Version 0.2 is for trying the console with its practice class. The student program
-      still has to be tested on real student PCs, and Roomwright hasn’t been through an independent
-      security review.
+      Not for a lesson that has to go well. Everything is tested with made-up students, but the
+      program for student PCs hasn’t been used in a real lab yet, and Roomwright hasn’t been through
+      an independent security review. Start with the practice class and one spare PC.
+    </>,
+  ],
+  [
+    "How do I set up the student PCs?",
+    <>
+      The console makes an enrolment file. Put it on a USB stick beside the installer, choose
+      “Students” on each PC, and it turns up in your room by itself. For a whole lab, the same
+      installer runs from Group Policy or Intune without a window.{" "}
+      <a href={`${GUIDE}#set-up-a-student-pc`}>The guide has the steps.</a>
     </>,
   ],
   [
