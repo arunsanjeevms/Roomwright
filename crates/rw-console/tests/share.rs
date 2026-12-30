@@ -368,7 +368,7 @@ async fn a_film_is_sent_as_video_and_rests_sharp() {
         println!("skipped, because this PC has no H.264");
         return;
     }
-    let can = Capabilities { h264_encode: true, h264_decode: true, dry_run: true };
+    let can = Capabilities { h264_encode: true, h264_decode: true, ..Capabilities::default() };
     let (teacher, students, keys) = class_with(2, can).await;
     let film = Film::new();
     let open: OpenScreen = Arc::new({
