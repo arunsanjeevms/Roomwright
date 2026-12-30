@@ -300,9 +300,20 @@ impl Teacher {
 
     /// The same, with more or fewer rights.
     pub fn with_class_as(role: Role, size: u32) -> (Self, Vec<Student>) {
+        Self::with_class_from(role, size, |_| ())
+    }
+
+    /// With something else in the enrolment files.
+    pub fn with_class_from(
+        role: Role,
+        size: u32,
+        change: impl Fn(&mut EnrolmentFile),
+    ) -> (Self, Vec<Student>) {
         let teacher = Self::new();
         let enrol = |seed| {
-            teacher.start_student(seed, teacher.handle().create_enrolment(role, 1, vec![]).unwrap())
+            let mut file = teacher.handle().create_enrolment(role, 1, vec![]).unwrap();
+            change(&mut file);
+            teacher.start_student(seed, file)
         };
         let students: Vec<Student> = (1..=size).map(enrol).collect();
         let handle = teacher.handle();
