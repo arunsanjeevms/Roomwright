@@ -24,7 +24,7 @@ use crate::{
     ConsoleEvent, ConsoleHandle, KnownPc, RequestError,
     console::{Shared, lock},
     recorder::{Job, Order, Recorder, UnderWay},
-    recording_copy::save_as_mp4,
+    recording_copy::{save_as_mp4, save_as_wav},
 };
 
 /// The stream that is recorded. It is neither one the teacher looks at nor one for the
@@ -503,17 +503,17 @@ impl Shared {
         });
     }
 
-    fn start_recorder(
-        self: &Arc<Self>,
+    /// What somebody has to know who records something from this PC.
+    pub(crate) fn recording_order(
+        &self,
         pc: &KnownPc,
         user: &str,
         settings: &RecordingSettings,
-    ) -> io::Result<Recorder> {
+        must_seal: bool,
+    ) -> Order {
         let recordings = &self.recordings;
         let key = lock(&recordings.keys).current.clone();
-        // Pictures are ordinary files, which only a film can hide.
-        let must_seal = settings.encrypt && settings.format != RecordingFormat::Pictures;
-        let order = Order {
+        Order {
             pc: pc.key.0,
             name: pc.label().to_owned(),
             user: (!user.is_empty()).then(|| user.to_owned()),
@@ -527,7 +527,18 @@ impl Shared {
             index: recordings.index.clone(),
             under_way: Arc::clone(&recordings.under_way),
             room: Arc::clone(&recordings.room),
-        };
+        }
+    }
+
+    fn start_recorder(
+        self: &Arc<Self>,
+        pc: &KnownPc,
+        user: &str,
+        settings: &RecordingSettings,
+    ) -> io::Result<Recorder> {
+        // Pictures are ordinary files, which only a film can hide.
+        let must_seal = settings.encrypt && settings.format != RecordingFormat::Pictures;
+        let order = self.recording_order(pc, user, settings, must_seal);
         let (weak, again_pc) = (Arc::downgrade(self), pc.key);
         let again = move || {
             if let Some(shared) = weak.upgrade() {
