@@ -280,12 +280,14 @@ export component RegroupSheet inherits Sheet {
 export component RemoveSheet inherits Sheet {
     in property <int> count;
     in property <string> pc-name;
+    /// What becomes of them.
+    in property <string> note;
     callback confirm;
     title: root.count == 1 ? @tr("Remove {}?", root.pc-name) : @tr("Remove {} PCs?", root.count);
     sheet-width: 440px;
 
     Words {
-        text: @tr("This console forgets them and can't see them any more. To bring one back, install a new enrolment file on it.");
+        text: root.note;
         wrap: word-wrap;
     }
 

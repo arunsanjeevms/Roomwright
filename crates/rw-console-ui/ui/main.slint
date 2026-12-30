@@ -112,6 +112,7 @@ export component MainWindow inherits Window {
     in property <string> problem;
     in property <[string]> groups;
     in property <string> chosen-pc-name;
+    in property <string> remove-note;
     in property <string> chosen-name;
     in property <SettingsView> settings;
     in property <[LogRow]> action-log;
@@ -1098,6 +1099,7 @@ export component MainWindow inherits Window {
     if root.sheet == SheetKind.remove: RemoveSheet {
         count: root.selection.count;
         pc-name: root.chosen-name != "" ? root.chosen-name : root.chosen-pc-name;
+        note: root.remove-note;
         confirm => { root.remove(); root.close-sheet(); }
         closed => { root.close-sheet(); }
     }
