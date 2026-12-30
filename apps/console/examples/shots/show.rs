@@ -26,7 +26,11 @@ use roomwright_console::{
         SheetKind, SignInWindow, TerminalWindow, Theme,
     },
 };
-use rw_console::{Console, ConsoleConfig, ConsoleSettings, Sound};
+use rw_cloud::PretendServer;
+use rw_console::{
+    Console, ConsoleConfig, ConsoleSettings, EventGroup, FeedSettings, Secret, SendingSettings,
+    Sound, StorageKind, StorageSettings,
+};
 use rw_link::Identity;
 use rw_media::voice::{Listener, Singer, Tone};
 use rw_ui::offscreen::{Actor, Stage};
@@ -150,6 +154,7 @@ impl Show {
             open_practice: None,
             screen: Box::new(MadeUpScreen::new(&stage)?),
             keep_key: Box::new(|_| Ok(())),
+            keep_secret: Box::new(|_, _| Ok(())),
             plays_video: Box::new(|| true),
             sound_alarm: Box::new(|| {}),
             zone: TimeZone::system(),
@@ -267,6 +272,7 @@ impl Show {
             "Settings…" => SheetKind::Settings,
             "Action log…" => SheetKind::ActionLog,
             "PC report…" => SheetKind::System,
+            "Events for other systems…" => SheetKind::Events,
             "About Roomwright" => SheetKind::About,
             "Eyes up in other words…" => SheetKind::EyesUp,
             other => panic!("there is no menu entry {other:?}"),
@@ -407,6 +413,47 @@ impl Show {
     pub fn choose_recording(&self, name: &str) {
         self.window().invoke_choose_recording(self.recording_of(name));
         self.wait(Duration::from_millis(50));
+    }
+
+    /// From now on, recordings can be sent to a made-up storage on this PC, at most this
+    /// many kilobytes a second.
+    pub fn storage(&self, fastest: Option<u32>) -> Result<PretendServer, Box<dyn Error>> {
+        let server = PretendServer::start();
+        let storage = StorageSettings {
+            kind: Some(StorageKind::S3),
+            address: server.address(""),
+            region: "eu-west-2".into(),
+            bucket: "hill-school-recordings".into(),
+            user: "ROOM4".into(),
+            fastest,
+            ..StorageSettings::default()
+        };
+        let settings = SendingSettings { since: None, storage };
+        self.console.handle().set_sending(settings, Some(Secret::new("made up")))?;
+        Ok(server)
+    }
+
+    pub fn no_storage(&self) -> Done {
+        self.console.handle().set_sending(SendingSettings::default(), None)?;
+        self.wait(Duration::from_millis(200));
+        Ok(())
+    }
+
+    /// From now on, a made-up system on this PC hears about most of what happens.
+    pub fn events(&self) -> Result<PretendServer, Box<dyn Error>> {
+        let server = PretendServer::start();
+        let groups = [EventGroup::Presence, EventGroup::Equipment, EventGroup::Actions];
+        let settings = FeedSettings { is_on: true, groups: groups.to_vec() };
+        let secret = Secret::new("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw");
+        self.console.handle().set_feed(settings, &server.address("/room-4"), Some(secret))?;
+        self.console.handle().note("events.change", "", "");
+        Ok(server)
+    }
+
+    pub fn no_events(&self) -> Done {
+        self.console.handle().set_feed(FeedSettings::default(), "", None)?;
+        self.wait(Duration::from_millis(200));
+        Ok(())
     }
 
     /// Watches the newest recording of a student for a while.
