@@ -10,7 +10,9 @@ use std::{
 
 use windows::{
     Win32::{
-        Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0},
+        Foundation::{
+            ERROR_OLD_WIN_VERSION, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0,
+        },
         Security::SECURITY_ATTRIBUTES,
         Storage::FileSystem::{FILE_TYPE_PIPE, GetFileType},
         System::{
@@ -18,8 +20,12 @@ use windows::{
             Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock},
             Pipes::CreatePipe,
             RemoteDesktop::{
-                WTSActive, WTSEnumerateSessionsW, WTSFreeMemory, WTSGetActiveConsoleSessionId,
-                WTSQueryUserToken,
+                ProcessIdToSessionId, WTSActive, WTSEnumerateSessionsW, WTSFreeMemory,
+                WTSGetActiveConsoleSessionId, WTSQuerySessionInformationW, WTSQueryUserToken,
+                WTSUserName,
+            },
+            SystemInformation::{
+                OSVERSIONINFOEXW, VER_SUITENAME, VerSetConditionMask, VerifyVersionInfoW,
             },
             Threading::{
                 CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, CreateProcessW,
@@ -36,6 +42,12 @@ use windows::{
 
 use crate::{Doing, WinError, accounts::account_of, wide};
 
+/// Windows has this for a server that lets in only a few administrators, and for every
+/// PC that is made for one person.
+const ONE_PERSON: u16 = 0x100;
+/// Asks whether Windows has all of the given suites.
+const HAS_ALL: u8 = 6;
+
 /// The rights of a signed-in user. Only the service may ask for them.
 pub struct UserToken(OwnedHandle);
 
@@ -46,24 +58,88 @@ impl UserToken {
     }
 }
 
-/// The session that someone is using right now: the one at the PC itself if
-/// there is one, or else one over Remote Desktop. `None` at the sign-in screen.
-pub fn in_use() -> Option<u32> {
+/// The sessions that somebody is looking at right now, and then the one at the PC
+/// itself, which may be waiting for somebody to sign in.
+fn active() -> (Vec<u32>, u32) {
     let mut list = std::ptr::null_mut();
     let mut count = 0;
     // SAFETY: Windows fills `list` with `count` entries, which are copied before
     // the memory is given back.
     unsafe {
-        WTSEnumerateSessionsW(None, 0, 1, &mut list, &mut count).ok()?;
-        let sessions = std::slice::from_raw_parts(list, count as usize);
-        let active: Vec<u32> = sessions
-            .iter()
-            .filter(|session| session.State == WTSActive)
-            .map(|session| session.SessionId)
-            .collect();
-        WTSFreeMemory(list.cast());
         let here = WTSGetActiveConsoleSessionId();
-        active.iter().find(|session| **session == here).or(active.first()).copied()
+        if WTSEnumerateSessionsW(None, 0, 1, &mut list, &mut count).is_err() {
+            return (Vec::new(), here);
+        }
+        let sessions = std::slice::from_raw_parts(list, count as usize);
+        let active = sessions.iter().filter(|session| session.State == WTSActive);
+        let active = active.map(|session| session.SessionId).collect();
+        WTSFreeMemory(list.cast());
+        (active, here)
+    }
+}
+
+/// The session that someone is using right now: the one at the PC itself if
+/// there is one, or else one over Remote Desktop. `None` at the sign-in screen.
+pub fn in_use() -> Option<u32> {
+    let (active, here) = active();
+    active.iter().find(|session| **session == here).or(active.first()).copied()
+}
+
+/// The session at the PC itself, if someone is using it.
+pub fn at_the_pc() -> Option<u32> {
+    let (active, here) = active();
+    active.contains(&here).then_some(here)
+}
+
+/// The sessions that are in use over Remote Desktop.
+pub fn from_elsewhere() -> Vec<u32> {
+    let (mut active, here) = active();
+    active.retain(|session| *session != here);
+    active
+}
+
+pub fn is_active(session: u32) -> bool {
+    active().0.contains(&session)
+}
+
+/// Which session a program runs in. `None` once it has ended.
+pub fn of_process(process: u32) -> Option<u32> {
+    let mut session = 0;
+    // SAFETY: Windows writes the number there.
+    unsafe { ProcessIdToSessionId(process, &mut session) }.ok()?;
+    Some(session)
+}
+
+/// The name with which somebody has signed in to a session.
+pub fn user_name(session: u32) -> Option<String> {
+    let mut name = PWSTR::null();
+    let mut bytes = 0;
+    // SAFETY: Windows hands out text that ends in a zero, which is copied before the
+    // memory is given back.
+    let name = unsafe {
+        WTSQuerySessionInformationW(None, session, WTSUserName, &mut name, &mut bytes).ok()?;
+        let copied = String::from_utf16_lossy(name.as_wide());
+        WTSFreeMemory(name.0.cast());
+        copied
+    };
+    (!name.is_empty()).then_some(name)
+}
+
+/// Whether this is a server that is there for many people to work on at the same time.
+/// Any other lets one person in, or a few administrators.
+pub fn is_for_many() -> bool {
+    let mut version = OSVERSIONINFOEXW {
+        dwOSVersionInfoSize: size_of::<OSVERSIONINFOEXW>() as u32,
+        wSuiteMask: ONE_PERSON,
+        ..Default::default()
+    };
+    // SAFETY: Windows only reads `version`, and it knows its size.
+    unsafe {
+        let has_all = VerSetConditionMask(0, VER_SUITENAME, HAS_ALL);
+        match VerifyVersionInfoW(&mut version, VER_SUITENAME, has_all) {
+            Ok(()) => false,
+            Err(error) => error.code() == ERROR_OLD_WIN_VERSION.to_hresult(),
+        }
     }
 }
 
@@ -346,6 +422,27 @@ mod tests {
         assert_eq!(sorted, "apples\r\npears\r\n");
         child.wait();
         assert!(!child.is_running());
+    }
+
+    /// This looks at whatever PC it runs on, so it can only compare the answers.
+    #[test]
+    fn sessions_are_at_the_pc_or_elsewhere() {
+        let own = of_process(std::process::id()).unwrap();
+        assert_eq!(of_process(u32::MAX), None);
+        let elsewhere = from_elsewhere();
+        if let Some(here) = at_the_pc() {
+            assert_eq!(in_use(), Some(here));
+            assert!(!elsewhere.contains(&here) && is_active(here));
+        }
+        assert!(elsewhere.iter().all(|session| is_active(*session)));
+        if is_active(own) {
+            let name = std::env::var("USERNAME").unwrap();
+            assert_eq!(user_name(own).map(|name| name.to_lowercase()), Some(name.to_lowercase()));
+        }
+        // The very last number stands for one's own session.
+        assert_eq!(user_name(u32::MAX - 1), None);
+        // Tests run on PCs that are made for one person.
+        assert!(!is_for_many());
     }
 
     #[test]
