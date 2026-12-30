@@ -2,12 +2,12 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Answer, Blocked, CodecError, EquipmentCommand, EquipmentState, HardwareAddress, HelpCommand,
-    InputEvent, MIN_PROTOCOL_VERSION, MediaPacket, MessageId, MonitorChoice, MonitorInfo,
-    PROTOCOL_VERSION, PowerState, PublicKey, RecordOptions, RequestId, Role, RulesCommand,
-    RulesState, RunCommand, RunningProgram, ScreenState, ShareCommand, ShareEvent, StreamId,
-    SystemReport, TalkCommand, TerminalCommand, TerminalEvent, UsageCommand, UsagePage, UsageState,
-    ViewOptions, VoiceCommand, VoiceEvent, VoicePacket, WallOptions,
+    Answer, Blocked, CameraCommand, CameraEvent, CodecError, EquipmentCommand, EquipmentState,
+    HardwareAddress, HelpCommand, InputEvent, MIN_PROTOCOL_VERSION, MediaPacket, MessageId,
+    MonitorChoice, MonitorInfo, PROTOCOL_VERSION, PowerState, PublicKey, RecordOptions, RequestId,
+    Role, RulesCommand, RulesState, RunCommand, RunningProgram, ScreenState, ShareCommand,
+    ShareEvent, StreamId, SystemReport, TalkCommand, TerminalCommand, TerminalEvent, UsageCommand,
+    UsagePage, UsageState, ViewOptions, VoiceCommand, VoiceEvent, VoicePacket, WallOptions,
     files::{FileCommand, FileReply},
     frame::Channel,
 };
@@ -92,6 +92,7 @@ pub enum Command {
     /// What this PC is and has. Only administrators also see who uses it.
     System,
     Voice(VoiceCommand),
+    Camera(CameraCommand),
 }
 
 impl Command {
@@ -109,7 +110,8 @@ impl Command {
             | Command::Rules(_)
             | Command::Equipment(_)
             | Command::System
-            | Command::Voice(_) => Role::Teacher,
+            | Command::Voice(_)
+            | Command::Camera(_) => Role::Teacher,
             Command::Files(files) => files.required_role(),
             Command::Usage(UsageCommand::Read { .. }) => Role::Teacher,
             // Whoever can type commands can do everything that the student can, and what
@@ -232,6 +234,7 @@ pub enum StudentEvent {
     /// Something has come or gone, or belongs to the PC now or no longer.
     Equipment(EquipmentState),
     Voice(VoiceEvent),
+    Camera(CameraEvent),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
