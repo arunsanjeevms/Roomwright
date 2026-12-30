@@ -14,7 +14,7 @@ import { Screen, type Work } from "./Screen";
 import { Student } from "./Student";
 import { Title } from "./Title";
 import { Tour } from "./Tour";
-import { DOWNLOAD, LICENCE, REPOSITORY } from "./links";
+import { DOWNLOAD, GUIDE, LICENCE, REPOSITORY } from "./links";
 import { useRising } from "./motion";
 import { pictures } from "./pictures";
 
@@ -66,6 +66,7 @@ export function App() {
           <ScreenshotsLink />
           <a href="#rust">Rust</a>
           <a href="#pricing">Pricing</a>
+          <a href={GUIDE}>Guide</a>
           <a href={REPOSITORY}>GitHub</a>
           <a className="button primary small" href={DOWNLOAD}>
             Download
@@ -87,7 +88,7 @@ export function App() {
           <Title id="last-title" text="Try it with a class that can’t complain" />
           <p data-rise>
             Install the console, open the practice class, and 24 made-up students take their seats.
-            Nothing leaves your PC.
+            Nothing leaves your PC, and <a href={GUIDE}>the guide</a> shows you around.
           </p>
           <div className="actions" data-rise>
             <a className="button primary" href={DOWNLOAD}>
