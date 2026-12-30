@@ -16,7 +16,7 @@ use std::{
 use i_slint_backend_testing::ElementHandle;
 use jiff::tz::TimeZone;
 use roomwright_console::{
-    app::{App, Mailbox, OpenPractice, Surroundings},
+    app::{App, Mailbox, NewFile, OpenPractice, Surroundings},
     files::Wanted,
     pictures::{CLOSE_UP, Pictures},
     profiles::{FIRST, Profiles},
@@ -100,6 +100,8 @@ pub struct Teacher {
     pub folder: TempDir,
     /// Where the "save file" dialog says to save.
     pub save_as: Rc<RefCell<Option<PathBuf>>>,
+    /// What that dialog was opened for last.
+    pub last_new_file: Rc<Cell<Option<NewFile>>>,
     /// What gets picked in the dialogs for files and folders, and which were opened.
     pub picks: Rc<RefCell<Vec<PathBuf>>>,
     pub asked_for: Rc<RefCell<Vec<Wanted>>>,
@@ -184,6 +186,7 @@ impl Teacher {
         let (console, events) = runtime.block_on(starting).unwrap();
 
         let save_as = Rc::<RefCell<Option<PathBuf>>>::default();
+        let last_new_file = Rc::<Cell<Option<NewFile>>>::default();
         let picks = Rc::<RefCell<Vec<PathBuf>>>::default();
         let asked_for = Rc::<RefCell<Vec<Wanted>>>::default();
         let shown_folders = Rc::<RefCell<Vec<PathBuf>>>::default();
@@ -201,8 +204,11 @@ impl Teacher {
                 move |_| raised.set(raised.get() + 1)
             }),
             ask_where: Box::new({
-                let save_as = Rc::clone(&save_as);
-                move |_what, _suggested, done| done(save_as.borrow().clone())
+                let (save_as, last) = (Rc::clone(&save_as), Rc::clone(&last_new_file));
+                move |what, _suggested, done| {
+                    last.set(Some(what));
+                    done(save_as.borrow().clone());
+                }
             }),
             ask_which: Box::new({
                 let (picks, asked_for) = (Rc::clone(&picks), Rc::clone(&asked_for));
@@ -269,6 +275,7 @@ impl Teacher {
             runtime,
             folder,
             save_as,
+            last_new_file,
             picks,
             asked_for,
             shown_folders,
