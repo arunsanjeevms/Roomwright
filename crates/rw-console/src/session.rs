@@ -428,8 +428,13 @@ pub(crate) async fn serve(
             Ok(ToConsole::Event(StudentEvent::Usage(state))) => {
                 shared.heard_about_usage(key, state);
             }
+            // Its hardware is the server's, which has its own list.
+            Ok(ToConsole::Event(StudentEvent::Equipment(_))) if shared.is_workplace(&key) => {}
             Ok(ToConsole::Event(StudentEvent::Equipment(state))) => {
                 shared.heard_about_equipment(key, state);
+            }
+            Ok(ToConsole::Event(StudentEvent::Workplaces(there))) => {
+                shared.heard_about_workplaces(key, &there);
             }
             Ok(ToConsole::Event(StudentEvent::Blocked(what))) => {
                 shared.emit(ConsoleEvent::Blocked { pc: key, what });

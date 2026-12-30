@@ -61,6 +61,7 @@ async fn console_as(identity: Identity, pc: u8, name: &str, users: &[&str]) -> T
         group: vec!["Year 8".into()],
         place: None,
         cards: Vec::new(),
+        server: None,
     };
     teacher.handle.change_settings(|all| all.pcs.push(known)).unwrap();
     teacher

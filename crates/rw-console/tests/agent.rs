@@ -28,8 +28,8 @@ use rw_proto::{
 };
 use rw_store::SettingsFile;
 use rw_student::{
-    Deed, Node, NodeConfig, Password, SimulatedPc, StudentAction, StudentSettings, Switchboard,
-    run_agent,
+    Deed, Kind, Node, NodeConfig, Password, SimulatedPc, StudentAction, StudentSettings,
+    Switchboard, run_agent,
 };
 use tempfile::TempDir;
 use tokio::{sync::oneshot, task::JoinHandle};
@@ -91,6 +91,7 @@ async fn start_as(role: Role) -> (Teacher, Service, PublicKey) {
         listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
         media: Capabilities::default(),
         dry_run: true,
+        kind: Kind::Pc,
     };
     let (board, machine) = (Switchboard::start(), Arc::new(SimulatedPc::new(0)));
     let identity = Identity::generate().unwrap();

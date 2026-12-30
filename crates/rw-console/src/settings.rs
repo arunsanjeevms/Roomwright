@@ -40,6 +40,10 @@ pub struct KnownPc {
     /// Its network cards when it was last connected. They wake it up.
     #[serde(default)]
     pub cards: Vec<HardwareAddress>,
+    /// The server that brought it, if it isn't a PC but where somebody works over Remote
+    /// Desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<PublicKey>,
 }
 
 impl KnownPc {
@@ -260,6 +264,8 @@ impl ConsoleSettings {
     /// same PCs. With the plan they get the seats, names, groups and rules as well.
     pub fn for_colleague(&self, name: &str, library: PublicKey, with_plan: bool) -> Self {
         let mut pcs = self.pcs.clone();
+        // Servers will tell the colleague themselves who works on them.
+        pcs.retain(|pc| pc.server.is_none());
         if !with_plan {
             for pc in &mut pcs {
                 (pc.nickname, pc.place) = (None, None);
@@ -288,7 +294,7 @@ impl ConsoleSettings {
     /// enrolment, so the others would never hear of it. Returns whether anything is new.
     pub fn learn_from(&mut self, colleague: &Self, is_newer: bool, now: Timestamp) -> bool {
         let before = (self.pcs.clone(), self.enrolments.clone());
-        for theirs in &colleague.pcs {
+        for theirs in colleague.pcs.iter().filter(|pc| pc.server.is_none()) {
             if self.removed.contains(&theirs.key) {
                 continue;
             }
@@ -362,6 +368,7 @@ mod tests {
             group: vec![],
             place: None,
             cards: vec![],
+            server: None,
         };
         assert_eq!(pc.label(), "LAB-04");
         pc.nickname = Some("Window seat".into());
@@ -377,6 +384,7 @@ mod tests {
             group: vec!["Year 8".into()],
             place: Some(Place { x: 1.0, y: 2.0 }),
             cards: Vec::new(),
+            server: None,
         }
     }
 

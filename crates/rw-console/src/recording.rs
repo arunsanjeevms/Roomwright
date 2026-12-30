@@ -780,6 +780,7 @@ mod tests {
             group: group.iter().map(|&name| name.to_owned()).collect(),
             place: None,
             cards: vec![],
+            server: None,
         }
     }
 

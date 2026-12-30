@@ -10,7 +10,8 @@ use rw_link::{EnrolmentFile, Identity};
 use rw_proto::{Capabilities, MediaPacket, Part, PublicKey, Role, StreamId};
 use rw_store::SettingsFile;
 use rw_student::{
-    Desk, DeskHandle, EnrolledConsole, Node, NodeConfig, SimulatedPc, StudentSettings, Watching,
+    Desk, DeskHandle, EnrolledConsole, Kind, Node, NodeConfig, SimulatedPc, StudentSettings,
+    Watching,
 };
 use tempfile::TempDir;
 use tokio::{sync::mpsc, time::timeout};
@@ -211,6 +212,7 @@ impl Student {
             listen: Some(SocketAddr::from(([127, 0, 0, 1], port))),
             media,
             dry_run: true,
+            kind: Kind::Pc,
         };
         let desk = Desk::start(pc.clone());
         let private = *identity.private_bytes();

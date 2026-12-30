@@ -23,6 +23,7 @@ mod usage;
 mod voice;
 mod voice_tape;
 mod wake;
+mod workplaces;
 
 pub use camera::{CAMERA, CameraEnd, CameraStage, CameraState};
 pub use console::{

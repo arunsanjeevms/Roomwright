@@ -634,6 +634,7 @@ impl Shared {
                     group: Vec::new(),
                     place: None,
                     cards: cards.to_vec(),
+                    server: None,
                 });
                 // It has yet to hear what everybody notes.
                 if settings.reports.notes.is_some() {
@@ -748,14 +749,18 @@ impl Shared {
 
     /// Stops waiting longer and longer between calls to a PC that has been away,
     /// because it may be back soon.
-    fn call_often_again(self: &Arc<Self>, key: PublicKey) {
+    pub(crate) fn call_often_again(self: &Arc<Self>, key: PublicKey) {
         if self.sessions().contains_key(&key) {
             return;
         }
-        if let Some(task) = lock(&self.dialling).remove(&key) {
+        self.stop_dialling(&key);
+        self.keep_dialling(key);
+    }
+
+    pub(crate) fn stop_dialling(&self, key: &PublicKey) {
+        if let Some(task) = lock(&self.dialling).remove(key) {
             task.abort();
         }
-        self.keep_dialling(key);
     }
 }
 
@@ -791,7 +796,9 @@ impl Console {
         let wanted = config
             .listen
             .or(settings.listen_port.map(|port| SocketAddr::from(([0, 0, 0, 0], port))));
-        let known: Vec<_> = settings.pcs.iter().map(|pc| pc.key).collect();
+        // Servers will say who works on them.
+        let known = settings.pcs.iter().filter(|pc| pc.server.is_none());
+        let known: Vec<_> = known.map(|pc| pc.key).collect();
         let speed_limit = settings.files.speed_limit();
         let (events, inbox) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
@@ -1039,11 +1046,15 @@ impl ConsoleHandle {
         outcome.recv().await.unwrap_or(Err(AddError::NotEnrolled))
     }
 
-    /// Removes a PC. It can only come back with a new enrolment.
+    /// Removes a PC. It can only come back with a new enrolment. Whoever works on a server
+    /// goes with it. Somebody who is removed alone comes back when they sign in again.
     pub fn forget(&self, pc: &PublicKey) -> Result<(), StoreError> {
-        if let Some(task) = lock(&self.shared.dialling).remove(pc) {
-            task.abort();
+        let is_own_pc = self.shared.settings().pc(pc).is_some_and(|pc| pc.server.is_none());
+        let workplaces = self.shared.settings().workplaces_of(pc);
+        for workplace in workplaces {
+            self.forget(&workplace)?;
         }
+        self.shared.stop_dialling(pc);
         self.shared.stop_waking(pc);
         if let Some(session) = self.shared.sessions().remove(pc) {
             session.close();
@@ -1066,7 +1077,9 @@ impl ConsoleHandle {
         }
         self.shared.change(|settings| {
             settings.pcs.retain(|known| known.key != *pc);
-            settings.removed.push(*pc);
+            if is_own_pc {
+                settings.removed.push(*pc);
+            }
             settings.rules.waiting.retain(|waiting| waiting.pc != *pc);
             settings.reports.waiting.retain(|waiting| waiting != pc);
             settings.reports.to_forget.retain(|waiting| waiting != pc);
