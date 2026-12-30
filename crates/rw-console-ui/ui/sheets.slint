@@ -422,12 +422,32 @@ export component SettingsSheet inherits Sheet {
 
 export component ActionLogSheet inherits Sheet {
     in property <[LogRow]> rows;
+    // Whether other consoles share their history with this one.
+    in property <bool> has-others;
+    // 0: this console, 1: every one that shares its history
+    in-out property <int> from;
+    in property <bool> busy;
+    in property <string> problem;
+    callback other-from;
     title: @tr("Action log");
-    sheet-width: 820px;
+    sheet-width: root.from == 1 ? 940px : 820px;
 
-    Words {
-        text: @tr("Everything this console asked student PCs to do. Each PC keeps its own copy.");
-        wrap: word-wrap;
+    HorizontalLayout {
+        spacing: 16px;
+        cross-axis-alignment: center;
+
+        Words {
+            horizontal-stretch: 1;
+            text: root.from == 1 ? @tr("What was done at every console that shares its history.")
+                : @tr("Everything this console asked student PCs to do. Each PC keeps its own copy.");
+            wrap: word-wrap;
+        }
+        if root.has-others: Segmented {
+            label: @tr("Whose actions");
+            options: [@tr("This console"), @tr("All consoles")];
+            current <=> root.from;
+            chosen => { root.other-from(); }
+        }
     }
 
     Rectangle {
@@ -438,7 +458,7 @@ export component ActionLogSheet inherits Sheet {
         clip: true;
 
         if root.rows.length == 0: Fine {
-            text: @tr("Nothing yet.");
+            text: root.busy ? @tr("Reading…") : root.problem != "" ? "" : @tr("Nothing yet.");
             font-size: Theme.body;
             horizontal-alignment: center;
         }
@@ -455,6 +475,7 @@ export component ActionLogSheet inherits Sheet {
                     padding-right: 12px;
                     spacing: 14px;
                     Fine { width: 128px; text: row.time; }
+                    if root.from == 1: Words { width: 130px; text: row.who; overflow: elide; }
                     Words { width: 130px; text: row.pc; overflow: elide; font-weight: 500; }
                     Words { horizontal-stretch: 1; text: row.action; overflow: elide; }
                     Words { width: 190px; text: row.outcome; overflow: elide; color: row.failed ? Theme.red : Theme.soft; }
@@ -462,6 +483,8 @@ export component ActionLogSheet inherits Sheet {
             }
         }
     }
+
+    if root.problem != "": Notice { text: root.problem; }
 }
 
 export component AboutSheet inherits Sheet {
