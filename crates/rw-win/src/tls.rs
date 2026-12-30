@@ -687,7 +687,7 @@ mod tests {
         let mut tls = start(true).unwrap();
         for size in [1, 100, 16_384, 16_385, 2_000_000] {
             let data: Vec<u8> = (0..size).map(|index: u32| (index * 7 / 3) as u8).collect();
-            tls.write_all(&(size as u32).to_be_bytes()).unwrap();
+            tls.write_all(&size.to_be_bytes()).unwrap();
             tls.write_all(&data).unwrap();
             let mut back = vec![0; data.len()];
             tls.read_exact(&mut back).unwrap();
