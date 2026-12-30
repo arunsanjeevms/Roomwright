@@ -9,8 +9,20 @@ use std::{
 };
 
 use rw_media::{CaptureError, CapturePath, DesktopSource, Grab, ScreenSource};
-use rw_proto::{MonitorChoice, MonitorInfo};
-use windows::Win32::System::Threading::{GR_GDIOBJECTS, GetCurrentProcess, GetGuiResources};
+use rw_proto::{MonitorChoice, MonitorInfo, ScreenState};
+use windows::{
+    Win32::{
+        Foundation::GENERIC_ALL,
+        System::{
+            StationsAndDesktops::{
+                CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, DESKTOP_SWITCHDESKTOP, HDESK,
+                OpenDesktopW, SwitchDesktop,
+            },
+            Threading::{GR_GDIOBJECTS, GetCurrentProcess, GetGuiResources},
+        },
+    },
+    core::w,
+};
 
 const TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -128,5 +140,65 @@ fn a_source_can_move_between_threads() {
             grab.map(|_| source)
         });
         moved.join().unwrap().unwrap();
+    }
+}
+
+/// Another desktop in front, until this is dropped. For sign-in and administrator prompts
+/// Windows does the same.
+struct Covered {
+    usual: HDESK,
+    other: HDESK,
+}
+
+impl Covered {
+    fn new() -> Self {
+        let none = DESKTOP_CONTROL_FLAGS(0);
+        // SAFETY: the names end with a zero, and nothing else is a pointer.
+        unsafe {
+            let usual = OpenDesktopW(w!("Default"), none, false, DESKTOP_SWITCHDESKTOP.0).unwrap();
+            let name = w!("Roomwright test");
+            let other = CreateDesktopW(name, None, None, none, GENERIC_ALL.0, None).unwrap();
+            SwitchDesktop(other).unwrap();
+            Self { usual, other }
+        }
+    }
+}
+
+impl Drop for Covered {
+    fn drop(&mut self) {
+        // SAFETY: both were opened in `new`, and nothing else uses them.
+        unsafe {
+            let _ = SwitchDesktop(self.usual);
+            let _ = CloseDesktop(self.other);
+            let _ = CloseDesktop(self.usual);
+        }
+    }
+}
+
+/// Takes the screen away from whoever uses this PC for some seconds.
+#[test]
+#[ignore = "shows an empty desktop for some seconds"]
+fn pictures_come_back_after_windows_has_shown_another_desktop() {
+    let _alone = alone();
+    for mut source in both_ways() {
+        let mut see = |wanted: fn(&Grab) -> bool, state| {
+            let since = Instant::now();
+            loop {
+                let grab = source.next_frame(MonitorChoice::Primary, TIMEOUT).unwrap();
+                if wanted(&grab) && source.state() == state {
+                    return since.elapsed();
+                }
+                assert!(since.elapsed() < Duration::from_secs(20), "still {:?}", source.state());
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        let is_picture = |grab: &Grab| matches!(grab, Grab::Frame(_));
+        see(is_picture, ScreenState::Live);
+        let covered = Covered::new();
+        let hidden = see(|grab| matches!(grab, Grab::Blocked(_)), ScreenState::Protected);
+        drop(covered);
+        let back = see(is_picture, ScreenState::Live);
+        println!("hidden after {hidden:.0?}, and back after {back:.0?}");
+        assert!(hidden < Duration::from_secs(3) && back < Duration::from_secs(5));
     }
 }

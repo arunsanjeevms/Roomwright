@@ -78,6 +78,8 @@ jobs:
             text_survives_the_clipboard the_lock_ends_when_it_is_dropped \
             files_go_to_the_recycle_bin real_browsers_show_their_page \
             real_private_windows_are_left_alone || failed=1
+          cargo test --locked --package rw-media --test real_screen -- --ignored --nocapture \
+            || failed=1
           cargo test --locked --package roomwright-console --test closing --test on_screen \
             --no-fail-fast -- --ignored --test-threads 1 || failed=1
           exit $failed
