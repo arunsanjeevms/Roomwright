@@ -214,6 +214,14 @@ impl Feed {
     }
 }
 
+/// What a teacher writes to students is between them, so nobody else gets to read it.
+pub(crate) fn without_letters(mut record: ActionRecord) -> ActionRecord {
+    if record.action.starts_with("talk.") || record.action == "help.eyes-up" {
+        record.detail.clear();
+    }
+    record
+}
+
 struct Desk {
     outbox: Outbox,
     hook: Option<Arc<Hook>>,
@@ -391,10 +399,9 @@ impl Desk {
     fn in_words(&mut self, at: Timestamp, news: News) -> Option<String> {
         let (kind, pc, details) = match news {
             News::Event(event) => self.event_in_words(event)?,
-            News::Action(ActionRecord { actor, target, action, detail, outcome }) => {
-                // What a teacher writes to students is between them.
-                let is_letter = action.starts_with("talk.") || action == "help.eyes-up";
-                let detail = if is_letter { String::new() } else { detail };
+            News::Action(record) => {
+                let ActionRecord { actor, target, action, detail, outcome } =
+                    without_letters(record);
                 let (outcome, reason) = match outcome {
                     Outcome::Done => ("done", None),
                     Outcome::Refused(reason) => ("refused", Some(reason)),
