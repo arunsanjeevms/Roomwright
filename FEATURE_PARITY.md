@@ -144,10 +144,10 @@ with “Differs” means that Roomwright does the job in another way on purpose.
 |---|---|---|---|---|
 | CON-01 | Shared history in PostgreSQL | 8 | Planned | |
 | CON-02 | Save recordings to a network folder | 6 | Next | If the folder can't be reached, the console says so and tries again. [recorder tests](crates/rw-console/src/recorder.rs). Not tried with a real file server yet |
-| CON-03 | Upload to S3-compatible storage, Google Cloud, Azure, WebDAV | 8 | Planned | |
-| CON-04 | Upload over SFTP | 8 | Planned | Depends on finding a library that needs no C compiler |
-| CON-05 | Send events to a web address as JSON | 8 | Planned | |
-| CON-06 | Upload over FTP with encryption | 8 | Planned | Differs: Plain FTP isn't offered |
+| CON-03 | Upload to S3-compatible storage, Google Cloud, Azure, WebDAV | 8 | Next | Straight to an account of the school's own. A recording is sent once it is finished, and tried again until it has arrived. Before that, nothing deletes it because of its age. Passwords are sealed by Windows and only used for the account they were typed for. [storage tests](crates/rw-cloud/tests/storage.rs), [console tests](crates/rw-console/tests/sending.rs), [interface tests](apps/console/tests/interface/storage.rs). Requests match Amazon's published examples. Tried with a made-up server here, not with a real provider yet |
+| CON-04 | Upload over SFTP | 8 | Next | With the OpenSSH that comes with Windows, and a password or a key file. Somebody has to confirm the server's key once. [SFTP tests](crates/rw-cloud/tests/sftp.rs), [interface tests](apps/console/tests/interface/storage.rs). Tried with a made-up server here, not with a real one yet |
+| CON-05 | Send events to a web address as JSON | 8 | Next | Signed, and kept on the disk until the other side has taken them. Off unless somebody switches it on. What was written in answers and messages is never sent. [The format](EVENTS.md), [network tests](crates/rw-console/tests/feed.rs), [interface tests](apps/console/tests/interface/storage.rs) |
+| CON-06 | Upload over FTP with encryption | 8 | Next | Differs: Plain FTP isn't offered. The server needs a certificate that the PC trusts. [FTP tests](crates/rw-cloud/tests/ftps.rs). A whole upload was only tried by hand with a made-up server |
 
 ## Install
 
