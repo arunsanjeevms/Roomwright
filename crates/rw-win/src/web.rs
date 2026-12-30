@@ -147,6 +147,7 @@ struct Handle(*mut c_void);
 // SAFETY: WinHTTP handles may be used from any thread. Only reading from one request on
 // two threads at once would be wrong, and requests never leave the function that made them.
 unsafe impl Send for Handle {}
+// SAFETY: as above.
 unsafe impl Sync for Handle {}
 
 impl Handle {
