@@ -5,6 +5,7 @@ import { Icons } from "@rw/icons.slint";
 import { Words, Fine, Glyph, FocusRing } from "@rw/controls.slint";
 import { DeskView, DeskState, States, TapeState } from "types.slint";
 import { TapeMark } from "recording.slint";
+import { VoiceState } from "voice.slint";
 
 component Badge {
     in property <image> icon;
@@ -79,6 +80,9 @@ export component DeskTile inherits Rectangle {
         + (root.desk.gone != "" ? ". " + root.desk.gone : "")
         + (root.desk.tape == TapeState.running ? ". " + @tr("Is being recorded")
             : root.desk.tape == TapeState.problem ? ". " + @tr("Can't be recorded") : "")
+        + (root.desk.voice == VoiceState.talking ? ". " + @tr("Talking with you")
+            : root.desk.voice == VoiceState.calling ? ". " + @tr("Being called")
+            : root.desk.voice == VoiceState.deaf ? ". " + @tr("Can't hear you") : "")
         + (root.desk.note != "" ? ". " + root.desk.note : "");
     accessible-item-selectable: true;
     accessible-item-selected: root.desk.selected;
@@ -159,6 +163,10 @@ export component DeskTile inherits Rectangle {
                     TapeMark { tape: root.desk.tape; size: 14px; }
                 }
 
+                if root.desk.voice == VoiceState.deaf: Mark {
+                    Glyph { source: Icons.sound-off; size: 14px; colorize: Theme.orange; }
+                }
+
                 if root.desk.ruled: Mark {
                     Glyph { source: Icons.rules; size: 14px; colorize: Theme.blue; }
                 }
@@ -181,6 +189,13 @@ export component DeskTile inherits Rectangle {
                     icon: Icons.warning;
                     text: root.width < 160px ? root.desk.gone-short : root.desk.gone;
                     wash: Theme.red;
+                    marker: Theme.on-marker;
+                }
+
+                if root.desk.voice == VoiceState.calling || root.desk.voice == VoiceState.talking: Badge {
+                    icon: Icons.talk;
+                    text: root.desk.voice == VoiceState.talking ? @tr("Talking") : @tr("Calling…");
+                    wash: Theme.orange;
                     marker: Theme.on-marker;
                 }
 
