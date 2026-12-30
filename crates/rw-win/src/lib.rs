@@ -10,6 +10,7 @@ pub mod closing;
 pub mod desktop;
 pub mod dialogs;
 pub mod files;
+pub mod firewall;
 pub mod folders;
 pub mod hardware;
 pub mod input;
