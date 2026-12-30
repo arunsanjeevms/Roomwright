@@ -389,8 +389,14 @@ fn nobody() -> StudentStatus {
 /// A command that the agent hasn't answered yet.
 struct Waiting {
     reply: Answering,
-    /// Whose shared screen it is about, if it is.
-    shows: Option<SessionId>,
+    /// What the next agent must not try again if this one couldn't.
+    lasts: Option<(SessionId, Lasting)>,
+}
+
+#[derive(Clone, Copy)]
+enum Lasting {
+    Share,
+    Speech,
 }
 
 struct Board {
@@ -465,6 +471,8 @@ impl Board {
                     staying: Vec::new(),
                     share: None,
                     loudest: None,
+                    speech: None,
+                    call: None,
                     terminals: HashSet::new(),
                 };
                 self.sessions.insert(session, known);
@@ -524,7 +532,11 @@ impl Board {
 
     fn run(&mut self, session: SessionId, command: Command, reply: Answering) {
         let lasting = self.remember(session, &command);
-        let shows = matches!(command, Command::Share(_)).then_some(session);
+        let lasts = match command {
+            Command::Share(_) => Some((session, Lasting::Share)),
+            Command::Voice(VoiceCommand::Speak(_)) => Some((session, Lasting::Speech)),
+            _ => None,
+        };
         if self.agent.is_none() {
             // It happens as soon as someone signs in.
             let _ = reply.send(if lasting { Ok(Reply::Done) } else { Err(Refusal::NoUser) });
@@ -545,7 +557,7 @@ impl Board {
             Ok(command) => {
                 let id = self.next;
                 self.next = self.next.wrapping_add(1);
-                self.waiting.insert(id, Waiting { reply, shows });
+                self.waiting.insert(id, Waiting { reply, lasts });
                 self.tell(ToAgent::Run { id, session, command });
             }
             Err(error) => {
@@ -583,6 +595,11 @@ impl Board {
             Command::Share(ShareCommand::Show(options)) => known.share = Some(options.clone()),
             Command::Share(ShareCommand::Stop) => known.share = None,
             Command::Run(RunCommand::LimitVolume(loudest)) => known.loudest = *loudest,
+            Command::Voice(VoiceCommand::Speak(call)) => known.speech = Some(*call),
+            Command::Voice(VoiceCommand::End(call)) => {
+                known.speech.take_if(|speech| speech == call);
+                known.call.take_if(|known| known == call);
+            }
             _ => return false,
         }
         true
@@ -664,6 +681,8 @@ impl Board {
                 let limit = RunCommand::LimitVolume(known.loudest);
                 again.push((session, Command::Run(limit)));
             }
+            let speech = known.speech.map(VoiceCommand::Speak);
+            again.extend(speech.map(|speech| (session, Command::Voice(speech))));
             self.tell(ToAgent::Attach { session, viewer });
         }
         if self.leaving.is_some() {
@@ -708,9 +727,9 @@ impl Board {
             Some(FromAgent::Reply { id, result }) => {
                 let Some(waiting) = self.waiting.remove(&id) else { return };
                 if result.is_err()
-                    && let Some(session) = waiting.shows
+                    && let Some((session, what)) = waiting.lasts
                 {
-                    self.forget_share(session);
+                    self.forget(session, what);
                 }
                 let _ = waiting.reply.send(result);
             }
@@ -728,8 +747,14 @@ impl Board {
                     known.share = known.share.take().filter(|share| share.offer != offer);
                 }
                 if let Some(known) = self.sessions.get_mut(&session) {
-                    if let StudentEvent::Terminal(TerminalEvent::Ended(id)) = &event {
-                        known.terminals.remove(id);
+                    match &event {
+                        StudentEvent::Terminal(TerminalEvent::Ended(id)) => {
+                            known.terminals.remove(id);
+                        }
+                        StudentEvent::Voice(VoiceEvent::Ended { call, .. }) => {
+                            known.call.take_if(|known| known == call);
+                        }
+                        _ => {}
                     }
                     known.port.send_event(event);
                 }
@@ -755,9 +780,12 @@ impl Board {
     }
 
     /// The next agent must not open what this one couldn't.
-    fn forget_share(&mut self, session: SessionId) {
+    fn forget(&mut self, session: SessionId, what: Lasting) {
         if let Some(known) = self.sessions.get_mut(&session) {
-            known.share = None;
+            match what {
+                Lasting::Share => known.share = None,
+                Lasting::Speech => known.speech = None,
+            }
         }
     }
 }
