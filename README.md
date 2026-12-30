@@ -97,13 +97,14 @@ SHA-256 checksum, so you can compare it, or you can [build it yourself](#build-i
 | Remote control, keyboard lock, eyes up, clipboard, key sequences | Working with made-up students. Needs testing with a real keyboard, on a second PC |
 | Messages, questions with collected answers, hand-up button | Working |
 | Student service, tray icon, banner and panel | Built. Needs testing on a second PC |
-| Screen sharing, speaking to the class, calls, cameras that students switch on, files, programs, sound, power, command line, recording, sending recordings to the school's own storage, events for other systems, reports, name lists, missing hardware, what each PC is and has, a password and profile for each teacher | Working with made-up students, in the source here. They come with the next version |
+| Screen sharing, speaking to the class, calls, cameras that students switch on, files, programs, sound, power, command line, recording, sending recordings to the school's own storage, events for other systems, a history that several consoles share in a database, reports, name lists, missing hardware, what each PC is and has, a password and profile for each teacher | Working with made-up students, in the source here. They come with the next version |
 | Rules for programs, websites, the internet, USB drives, printing and time | The same. What they change in Windows needs testing on a second PC |
 | Installer for the teacher console, with a practice class | Working. The student program joins it after its tests on a second PC |
-| A shared history in a database, several students on one Remote Desktop server | Planned |
+| Several students on one Remote Desktop server | Planned |
 
 [FEATURE_PARITY.md](FEATURE_PARITY.md) lists every planned feature and its state.
-[EVENTS.md](EVENTS.md) is for whoever connects another system.
+[EVENTS.md](EVENTS.md) is for whoever connects another system, and
+[DATABASE.md](DATABASE.md) for whoever runs the database that several consoles share.
 [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) has the milestones and the reasons
 behind the larger decisions.
 
@@ -201,7 +202,7 @@ License.
 ## Screenshots
 
 <!-- screenshots -->
-All 131 of them show the program itself with its practice class, where every student is made up.
+All 135 of them show the program itself with its practice class, where every student is made up.
 Click one to see it in full size, or [turn the pages on the website](https://roomwright.arunsanjeev.dev).
 
 <details open>
@@ -487,7 +488,7 @@ Click one to see it in full size, or [turn the pages on the website](https://roo
 </details>
 
 <details open>
-<summary><b>Connect</b> (5 pictures)</summary>
+<summary><b>Connect</b> (9 pictures)</summary>
 <br>
 
 <table>
@@ -499,6 +500,12 @@ Click one to see it in full size, or [turn the pages on the website](https://roo
 <tr>
 <td width="33%" valign="top"><a href="site/src/shots/recordings-storage-problem.webp"><img src="site/src/shots/small/recordings-storage-problem.webp" alt="The server doesn’t accept the key. The list says why, which recordings are waiting and when it tries again. They stay on the PC until they have arrived."></a><br><b>Nothing gets lost when it fails</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/events.webp"><img src="site/src/shots/small/events.webp" alt="The dialog for events: a web address, a secret for the signature, and what is told. PCs, missing equipment and what teachers do are chosen. Raised hands, rules and recordings aren’t."></a><br><b>Let other systems know</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/history.webp"><img src="site/src/shots/small/history.webp" alt="The dialog for the shared history: which PostgreSQL database, which account, and for how long entries stay there. A line says that everything has arrived."></a><br><b>One history for several consoles</b></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="site/src/shots/history-certificate.webp"><img src="site/src/shots/small/history-certificate.webp" alt="The console shows the fingerprint of a server that this PC doesn’t know, and asks whether it is the right one."></a><br><b>Is it really that database?</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/reports-everyone.webp"><img src="site/src/shots/small/reports-everyone.webp" alt="A report about the PCs of a colleague’s console, with the room behind each name. A switch leads back to this console’s own PCs."></a><br><b>A report about every room</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/action-log-everyone.webp"><img src="site/src/shots/small/action-log-everyone.webp" alt="The action log of every console that shares its history, with the teacher, the PC and what was done."></a><br><b>What colleagues did</b></td>
 </tr>
 </table>
 </details>
