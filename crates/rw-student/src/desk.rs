@@ -1060,8 +1060,18 @@ impl Desk {
             fastest.is_some()
         });
 
-        let scene = self.scene();
+        let mut scene = self.scene();
         let locked = scene.locked_by.is_some();
+        // Whether somebody is listened to is up to them alone.
+        let is_free = match scene.voice.as_ref().map(|voice| voice.stage) {
+            Some(VoiceStage::Ringing) => !locked && self.control.is_none(),
+            Some(VoiceStage::Talking) => !locked,
+            Some(VoiceStage::Speech) | None => true,
+        };
+        if !is_free {
+            self.end_call(&HungUp::NotFree);
+            scene = self.scene();
+        }
         // Someone who can't type should always see why, and never the reverse.
         if locked && scene != self.shown {
             self.platform.show(&scene);
