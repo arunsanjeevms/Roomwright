@@ -96,7 +96,7 @@ impl Scram {
         let theirs = mac(&*salted, &[b"Server Key"]);
         let last = format!("c={},r={nonce}", BASE64.encode(NO_CHANNEL.as_bytes()));
         let said = format!("{},{question},{last}", self.first);
-        let signature = mac(&Sha256::digest(&*ours), &[said.as_bytes()]);
+        let signature = mac(&Sha256::digest(ours.as_slice()), &[said.as_bytes()]);
         let proof: Vec<u8> = ours.iter().zip(signature.iter()).map(|(a, b)| a ^ b).collect();
         Some((format!("{last},p={}", BASE64.encode(&proof)), Expected { key: theirs, said }))
     }
@@ -145,7 +145,7 @@ impl Judge {
         let proof = BASE64.decode(proof.as_bytes()).ok()?;
         let password = stringprep::saslprep(self.password.text()).ok()?;
         let salted = stretch(password.as_bytes(), Self::SALT, Self::ROUNDS);
-        let theirs = Sha256::digest(&*mac(&*salted, &[b"Client Key"]));
+        let theirs = Sha256::digest(mac(&*salted, &[b"Client Key"]).as_slice());
         let said = format!("{},{},{last}", self.first, self.question);
         let signature = mac(&theirs, &[said.as_bytes()]);
         let key: Vec<u8> = proof.iter().zip(signature.iter()).map(|(a, b)| a ^ b).collect();
