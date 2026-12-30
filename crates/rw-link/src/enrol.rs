@@ -106,6 +106,9 @@ pub struct EnrolmentFile {
     /// web page, and not only what the website is called.
     #[serde(default)]
     pub may_note_pages: bool,
+    /// Whether a teacher may ask students to switch their camera on.
+    #[serde(default)]
+    pub may_ask_for_camera: bool,
     pub expires: Timestamp,
 }
 
@@ -126,6 +129,7 @@ impl EnrolmentFile {
             token: Token::generate()?,
             console_addresses: Vec::new(),
             may_note_pages: false,
+            may_ask_for_camera: false,
             expires,
         })
     }
@@ -177,6 +181,7 @@ mod tests {
         let mut file = sample();
         file.console_addresses = vec!["10.0.4.2:47800".into()];
         file.may_note_pages = true;
+        file.may_ask_for_camera = true;
         assert_eq!(EnrolmentFile::from_text(&file.to_text().unwrap(), now()).unwrap(), file);
     }
 
@@ -189,7 +194,7 @@ mod tests {
 
         let newer = "format = 2\nsomething_new = true\n";
         assert!(matches!(EnrolmentFile::from_text(newer, now()), Err(EnrolmentError::TooNew)));
-        let short = text.replace("may_note_pages = false\n", "");
+        let short = text.replace("may_note_pages = false\nmay_ask_for_camera = false\n", "");
         assert!(short != text && EnrolmentFile::from_text(&short, now()).unwrap() == file);
 
         for damaged in [
