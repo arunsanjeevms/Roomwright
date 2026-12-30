@@ -25,7 +25,7 @@ type Scene = (&'static str, fn(&Show) -> Done);
 /// The alarm goes off when the class starts, so this comes first.
 const ALARM: &str = "equipment";
 
-const CLASS: [Scene; 38] = [
+const CLASS: [Scene; 39] = [
     (ALARM, equipment),
     ("room", room),
     ("chosen", chosen),
@@ -63,6 +63,7 @@ const CLASS: [Scene; 38] = [
     ("places", places),
     ("settings", settings),
     ("add-pcs", add_pcs),
+    ("library", library),
     ("teachers", teachers),
 ];
 
@@ -1010,6 +1011,19 @@ fn places(show: &Show) -> Done {
     show.click("Finish arranging desks");
     show.escape();
     Ok(())
+}
+
+/// Students who work on a server over Remote Desktop.
+fn library(show: &Show) -> Done {
+    show.library(|show| {
+        show.click("amira.khan");
+        show.save("library")?;
+        show.colours(ColorScheme::Dark);
+        show.save("library-dark")?;
+        show.colours(ColorScheme::Light);
+        show.escape();
+        Ok(())
+    })
 }
 
 /// Several teachers at one PC. Nobody else gets in once this scene is over, so it

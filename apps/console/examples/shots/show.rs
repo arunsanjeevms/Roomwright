@@ -29,7 +29,8 @@ use roomwright_console::{
 use rw_cloud::{PretendDatabase, PretendServer, SharedAction, SharedHistory, SharedNote};
 use rw_console::{
     Console, ConsoleConfig, ConsoleSettings, DatabaseSettings, EventGroup, FeedSettings,
-    HistorySettings, Secret, SendingSettings, SharedPc, Sound, StorageKind, StorageSettings,
+    HistorySettings, KnownPc, Place, Secret, SendingSettings, SharedPc, Sound, StorageKind,
+    StorageSettings,
 };
 use rw_link::Identity;
 use rw_media::voice::{Listener, Singer, Tone};
@@ -426,6 +427,67 @@ impl Show {
     pub fn dialog(&self, sheet: SheetKind) {
         self.window().invoke_open(sheet);
         self.wait(Duration::from_millis(50));
+    }
+
+    /// For a moment, the library has a server on which some of the class are working.
+    pub fn library(&self, action: impl FnOnce(&Self) -> Done) -> Done {
+        const SERVER: &str = "LIBRARY-TS";
+        let handle = self.console.handle();
+        let before = handle.settings().pcs;
+        let desk = |name: &str| before.iter().position(|pc| pc.label() == name);
+        // Nobody is working at the server itself.
+        let server = desk("Leo Rossi").ok_or("a server")?;
+        let on_it: Option<Vec<_>> = [
+            ("Amira Khan", "amira.khan"),
+            ("Ben Otieno", "ben.otieno"),
+            ("Dev Patel", "dev.patel"),
+            ("Kira Tanaka", "kira.tanaka"),
+            ("Maya Cohen", "maya.cohen"),
+            ("Olivia Costa", "olivia.costa"),
+            ("Tala Haddad", "tala.haddad"),
+        ]
+        .into_iter()
+        .map(|(name, account)| Some((desk(name)?, account)))
+        .collect();
+        let on_it = on_it.ok_or("somebody on the server")?;
+        let set_up = |index: usize, name: String, place: usize| KnownPc {
+            name,
+            nickname: None,
+            group: vec!["Library".into()],
+            place: Some(Place { x: (place % 4) as f32, y: (place / 4) as f32 }),
+            ..before[index].clone()
+        };
+        let mut there = vec![(server, set_up(server, SERVER.into(), 0))];
+        for (place, (index, account)) in on_it.into_iter().enumerate() {
+            let desk = set_up(index, account.into(), place + 1);
+            there.push((index, KnownPc { server: Some(before[server].key), ..desk }));
+        }
+        handle.change_settings(|settings| {
+            for (index, pc) in there {
+                settings.pcs[index] = pc;
+            }
+        })?;
+        self.draw_again()?;
+        let window = self.window();
+        let group = window.get_group_filters().iter().position(|group| group == "Library");
+        window.set_group_filter(group.ok_or("the library")? as i32);
+        window.invoke_filter_changed();
+        self.wait(Duration::from_millis(1_500));
+        let done = action(self);
+        window.set_group_filter(0);
+        window.invoke_filter_changed();
+        handle.change_settings(|settings| settings.pcs = before)?;
+        self.draw_again()?;
+        done
+    }
+
+    /// After the settings have changed behind the window's back.
+    fn draw_again(&self) -> Done {
+        let name = "Zoe Papadakis";
+        self.click(name);
+        self.window().invoke_rename(name.into());
+        self.escape();
+        Ok(())
     }
 
     /// Two colleagues begin to use this PC, one of them without a password.
