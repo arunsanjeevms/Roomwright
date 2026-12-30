@@ -201,7 +201,7 @@ License.
 ## Screenshots
 
 <!-- screenshots -->
-All 126 of them show the program itself with its practice class, where every student is made up.
+All 131 of them show the program itself with its practice class, where every student is made up.
 Click one to see it in full size, or [turn the pages on the website](https://roomwright.arunsanjeev.dev).
 
 <details open>
@@ -482,6 +482,23 @@ Click one to see it in full size, or [turn the pages on the website](https://roo
 <td width="33%" valign="top"><a href="site/src/shots/rename.webp"><img src="site/src/shots/small/rename.webp" alt="The name on the board can be anything. Without one, it is the PC’s own."></a><br><b>A name for every desk</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/action-log.webp"><img src="site/src/shots/small/action-log.webp" alt="What this console asked the student PCs to do, when, and whether it worked. Each PC keeps its own copy."></a><br><b>Everything is written down</b></td>
 <td width="33%" valign="top"><a href="site/src/shots/remove.webp"><img src="site/src/shots/small/remove.webp" alt="The console forgets the PC and can’t see it any more. To bring it back, someone has to install a new enrolment file there."></a><br><b>Let a PC go</b></td>
+</tr>
+</table>
+</details>
+
+<details open>
+<summary><b>Connect</b> (5 pictures)</summary>
+<br>
+
+<table>
+<tr>
+<td width="33%" valign="top"><a href="site/src/shots/storage.webp"><img src="site/src/shots/small/storage.webp" alt="The dialog for the storage: Amazon S3 and compatible ones, Google, Azure, WebDAV, SFTP or FTP with encryption. New recordings go there by themselves, or only those that the teacher chooses."></a><br><b>Recordings in the school’s own storage</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/storage-sftp.webp"><img src="site/src/shots/small/storage-sftp.webp" alt="The first time, an SFTP server shows its key as a row of letters. Somebody compares them and confirms the server. After that, no other one can take its place."></a><br><b>Is it really that server?</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/recordings-storage.webp"><img src="site/src/shots/small/recordings-storage.webp" alt="Four recordings. Three of them are also in the storage, which a green cloud shows. Of the fourth, 26% has been sent."></a><br><b>What has arrived, and what is on its way</b></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="site/src/shots/recordings-storage-problem.webp"><img src="site/src/shots/small/recordings-storage-problem.webp" alt="The server doesn’t accept the key. The list says why, which recordings are waiting and when it tries again. They stay on the PC until they have arrived."></a><br><b>Nothing gets lost when it fails</b></td>
+<td width="33%" valign="top"><a href="site/src/shots/events.webp"><img src="site/src/shots/small/events.webp" alt="The dialog for events: a web address, a secret for the signature, and what is told. PCs, missing equipment and what teachers do are chosen. Raised hands, rules and recordings aren’t."></a><br><b>Let other systems know</b></td>
 </tr>
 </table>
 </details>
