@@ -15,8 +15,8 @@ use std::{
 
 use jiff::{Timestamp, tz::TimeZone};
 use rw_console::{
-    Colours, ConsoleEvent, ConsoleHandle, LinkState, LoggedAction, Outcome, Place, ViewSettings,
-    WindowPlace,
+    CAMERA, Colours, ConsoleEvent, ConsoleHandle, LinkState, LoggedAction, Outcome, Place,
+    ViewSettings, WindowPlace,
 };
 use rw_link::discover::{self, FoundPc};
 use rw_proto::{
@@ -31,6 +31,7 @@ use slint::{
 use tokio::{runtime::Handle, sync::mpsc::UnboundedReceiver};
 
 use crate::{
+    camera::CameraWork,
     equipment::EquipmentWork,
     files::{AskWhich, FileWork},
     look::Look,
@@ -236,6 +237,7 @@ pub struct App {
     pub(crate) last_message: Cell<u64>,
     pub(crate) on_show: OnShow,
     pub(crate) voice: VoiceWork,
+    pub(crate) cameras: CameraWork,
     /// What runs on the PCs that the dialog about programs is about.
     pub(crate) programs: RefCell<ProgramList>,
     pub(crate) files: FileWork,
@@ -299,6 +301,7 @@ impl App {
             last_message: Cell::default(),
             on_show: OnShow::default(),
             voice: VoiceWork::default(),
+            cameras: CameraWork::default(),
             programs: RefCell::default(),
             files: FileWork::default(),
             rules: RulesWork::default(),
@@ -349,6 +352,7 @@ impl App {
         self.connect_lesson();
         self.connect_share();
         self.connect_voice();
+        self.connect_cameras();
         self.connect_run();
         self.connect_files();
         self.connect_rules();
@@ -528,6 +532,7 @@ impl App {
         self.show_audience(&room, now);
         self.show_share(&room);
         self.show_voice(&room);
+        self.show_cameras(&room);
         self.show_leaving(&room, now);
         self.show_recording(&room);
 
@@ -659,9 +664,12 @@ impl App {
         for ((pc, stream), shown) in self.pictures.take() {
             if stream == CLOSE_UP {
                 self.with_look(|look| look.show(pc, shown));
-                continue;
-            }
-            if let Some(picture) = shown.picture {
+            } else if stream == CAMERA {
+                if self.show_face(pc, shown) {
+                    self.with_look(|look| look.show_face(self, pc));
+                    has_changed = true;
+                }
+            } else if let Some(picture) = shown.picture {
                 self.images.borrow_mut().insert(pc, Image::from_rgba8(picture));
                 is_first |= self.room.borrow_mut().set_has_picture(&pc, true);
                 has_changed = true;
@@ -726,6 +734,8 @@ impl App {
             ConsoleEvent::ShareChanged => self.share_changed(),
             ConsoleEvent::VoiceChanged => self.voice_changed(),
             ConsoleEvent::CallEnded { pc, why } => self.call_ended(pc, why),
+            ConsoleEvent::CamerasChanged => self.cameras_changed(),
+            ConsoleEvent::CameraEnded { pc, why } => self.camera_ended(*pc, why.clone()),
             ConsoleEvent::RecordingChanged => self.recording_changed(),
             ConsoleEvent::UsageChanged => return self.usage_changed(),
             ConsoleEvent::Equipment { pc, lost } => self.equipment_changed(*pc, lost),
