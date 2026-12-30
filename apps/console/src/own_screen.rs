@@ -2,7 +2,7 @@
 //! windows stay out of the picture, and what a student may do on it.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell},
     sync::Arc,
 };
 
@@ -11,7 +11,7 @@ use rw_media::DesktopSource;
 use rw_proto::{InputEvent, MonitorChoice, MonitorInfo};
 use rw_ui::handle_of;
 use rw_win::{
-    input::{Injector, dot},
+    input::{Injector, InputQueue, dot},
     place::{self, Area},
 };
 use slint::{ComponentHandle, PlatformError, Window, winit_030::winit::window::WindowAttributes};
@@ -57,7 +57,8 @@ pub fn window_attributes(mut attributes: WindowAttributes) -> WindowAttributes {
 pub struct RealScreen {
     /// Made-up students have no business with the real mouse and keyboard.
     pub for_practice: bool,
-    injector: RefCell<Injector>,
+    /// From the first time a student uses it.
+    queue: OnceCell<InputQueue>,
 }
 
 impl RealScreen {
@@ -111,21 +112,29 @@ impl OwnScreen for RealScreen {
         if self.for_practice {
             return;
         }
-        let monitors = self.monitors();
-        let in_roomwright = match event {
-            InputEvent::Button { x, y, .. } => {
-                dot((x, y), choice, &monitors).is_some_and(place::is_own_at)
-            }
-            InputEvent::Wheel { .. } => place::is_own_under_pointer(),
-            InputEvent::Key { .. } | InputEvent::Text(_) => place::is_own_in_front(),
-            InputEvent::Move { .. } | InputEvent::ReleaseAll => false,
-        };
-        if is_allowed(event, in_roomwright)
-            && let Err(error) = self.injector.borrow_mut().apply(event, choice, &monitors)
-        {
-            // Windows shields programs that run with more rights than this one.
-            tracing::debug!(%error, "a student's input could not be passed on");
+        let queue = self
+            .queue
+            .get_or_init(|| InputQueue::new(for_a_student).expect("Windows can start a thread"));
+        queue.add(event, choice);
+    }
+}
+
+/// Looks where something would go right before it does.
+fn for_a_student(injector: &mut Injector, event: InputEvent, choice: MonitorChoice) {
+    let monitors = rw_media::monitors().unwrap_or_default();
+    let in_roomwright = match event {
+        InputEvent::Button { x, y, .. } => {
+            dot((x, y), choice, &monitors).is_some_and(place::is_own_at)
         }
+        InputEvent::Wheel { .. } => place::is_own_under_pointer(),
+        InputEvent::Key { .. } | InputEvent::Text(_) => place::is_own_in_front(),
+        InputEvent::Move { .. } | InputEvent::ReleaseAll => false,
+    };
+    if is_allowed(event, in_roomwright)
+        && let Err(error) = injector.apply(event, choice, &monitors)
+    {
+        // Windows shields programs that run with more rights than this one.
+        tracing::debug!(%error, "a student's input could not be passed on");
     }
 }
 
