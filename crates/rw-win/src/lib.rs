@@ -31,6 +31,7 @@ pub mod session;
 pub mod sound;
 pub mod system;
 pub mod terminal;
+pub mod tls;
 pub mod usage;
 pub mod web;
 
