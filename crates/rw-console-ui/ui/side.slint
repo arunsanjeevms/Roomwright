@@ -140,6 +140,8 @@ export component SidePanel inherits Rectangle {
     in property <AudienceView> audience;
     in property <ShareView> share;
     in property <VoiceView> voice;
+    // A PC lets this console ask for its camera.
+    in property <bool> has-cameras;
     in property <[NeedView]> needs;
     in property <[SentView]> sent;
     in property <[TransferView]> transfers;
@@ -156,6 +158,7 @@ export component SidePanel inherits Rectangle {
     callback show-or-stop;
     callback speak-or-stop;
     callback talk-or-stop;
+    callback toggle-cameras;
     callback open-things;
     callback programs;
     callback hand-out;
@@ -274,13 +277,35 @@ export component SidePanel inherits Rectangle {
                         clicked => { root.toggle-lock(); }
                     }
 
-                    SideRow {
+                    if !root.has-cameras: SideRow {
                         icon: Icons.share;
                         tint: root.share.on ? Theme.orange : Theme.blue;
                         text: root.share.on ? @tr("Stop showing the screen") : @tr("Show my screen…");
                         active: root.share.on;
                         enabled: root.share.on || root.reachable;
                         clicked => { root.show-or-stop(); }
+                    }
+
+                    if root.has-cameras: Pair {
+                        Half {
+                            icon: Icons.share;
+                            tint: root.share.on ? Theme.orange : Theme.blue;
+                            text: root.share.on ? @tr("Showing") : @tr("My screen…");
+                            label: root.share.on ? @tr("Stop showing the screen") : @tr("Show my screen…");
+                            active: root.share.on;
+                            enabled: root.share.on || root.reachable;
+                            clicked => { root.show-or-stop(); }
+                        }
+
+                        Half {
+                            icon: Icons.camera;
+                            tint: root.audience.seen ? Theme.orange : Theme.blue;
+                            text: @tr("Cameras");
+                            label: root.audience.seen ? @tr("Stop the cameras of these students") : @tr("Ask for their cameras");
+                            active: root.audience.seen;
+                            enabled: root.audience.seen || root.audience.can-be-seen;
+                            clicked => { root.toggle-cameras(); }
+                        }
                     }
 
                     Pair {
