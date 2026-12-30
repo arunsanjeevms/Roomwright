@@ -34,6 +34,8 @@ struct Memory {
     actions: BTreeMap<(i64, i64, String), Values>,
     pcs: BTreeMap<String, Values>,
     refusal: Option<(String, String)>,
+    /// Text that nobody can store here.
+    odd: Option<String>,
     only_writes: bool,
     visits: usize,
 }
@@ -109,6 +111,11 @@ impl PretendDatabase {
 
     pub fn accept(&self) {
         lock(&self.memory).refusal = None;
+    }
+
+    /// Takes nothing that has this text in it.
+    pub fn refuse_text(&self, odd: &str) {
+        lock(&self.memory).odd = Some(odd.to_owned());
     }
 
     /// Nobody may read or delete anything from now on.
@@ -317,6 +324,11 @@ impl Memory {
     ) -> Result<(Vec<Values>, usize), Refused> {
         if let Some(refused) = &self.refusal {
             return Err(refused.clone());
+        }
+        if let Some(odd) = &self.odd
+            && values.iter().flatten().any(|value| value.contains(odd))
+        {
+            return Err(("22021".into(), "invalid byte sequence".into()));
         }
         let is_closed =
             matches!(question, READ_NOTES | READ_ACTIONS | FORGET_NOTES | FORGET_ACTIONS)
