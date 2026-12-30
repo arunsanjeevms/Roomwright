@@ -25,6 +25,8 @@ export component LookWindow inherits Window {
     // The class sees this screen.
     in property <bool> on-show;
     in property <bool> recorded;
+    // The teacher talks with this student, or is calling them.
+    in property <bool> on-call;
     in-out property <bool> share-clipboard;
     in property <[string]> sequences;
     in property <string> toast;
@@ -37,6 +39,7 @@ export component LookWindow inherits Window {
     callback toggle-eyes-up;
     callback toggle-share;
     callback toggle-record;
+    callback toggle-talk;
     callback press-keys(keys: string);
     callback press-sequence(index: int);
     callback send-clipboard;
@@ -123,6 +126,14 @@ export component LookWindow inherits Window {
                         checked: root.on-show;
                         enabled: root.on-show || root.has-picture;
                         clicked => { root.toggle-share(); }
+                    }
+
+                    IconButton {
+                        icon: Icons.talk;
+                        label: root.on-call ? @tr("Hang up") : @tr("Talk with this student");
+                        tint: root.on-call ? Theme.orange : Theme.ink;
+                        checked: root.on-call;
+                        clicked => { root.toggle-talk(); }
                     }
 
                     IconButton {
