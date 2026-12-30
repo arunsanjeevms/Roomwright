@@ -990,6 +990,18 @@ fn an_empty_room_offers_a_practice_class() {
     assert_eq!(teacher.practice_opened.get(), 1);
 }
 
+#[test]
+fn the_guide_is_one_key_away() {
+    let teacher = Teacher::new();
+    teacher.main().key(Key::F1);
+    assert_eq!(teacher.guide_opened.get(), 1);
+    // Also while a dialog has a question.
+    teacher.app.window().invoke_open(SheetKind::Settings);
+    assert_eq!(teacher.sheet(), SheetKind::Settings);
+    teacher.main().key(Key::F1);
+    assert_eq!(teacher.guide_opened.get(), 2);
+}
+
 /// A room of 40 desks, which is too many for the usual size of a desk.
 fn large_room() -> Vec<KnownPc> {
     let pc = |index: u8| KnownPc {

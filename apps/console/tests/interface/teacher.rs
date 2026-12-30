@@ -112,6 +112,7 @@ pub struct Teacher {
     pub shown_folders: Rc<RefCell<Vec<PathBuf>>>,
     pub search_targets: Rc<RefCell<Vec<SocketAddr>>>,
     pub practice_opened: Rc<Cell<u32>>,
+    pub guide_opened: Rc<Cell<u32>>,
     /// What is on the teacher's own clipboard.
     pub clipboard: Rc<RefCell<String>>,
     /// How often a window that was open already came to the front.
@@ -198,6 +199,7 @@ impl Teacher {
         let shown_folders = Rc::<RefCell<Vec<PathBuf>>>::default();
         let search_targets = Rc::<RefCell<Vec<SocketAddr>>>::default();
         let practice_opened = Rc::<Cell<u32>>::default();
+        let guide_opened = Rc::<Cell<u32>>::default();
         let clipboard = Rc::<RefCell<String>>::default();
         let raised = Rc::<Cell<u32>>::default();
         let screen = Seen::default();
@@ -270,6 +272,13 @@ impl Teacher {
                 move || alarms.set(alarms.get() + 1)
             }),
             teacher: (!practice).then_some(signed_in),
+            open_guide: Box::new({
+                let opened = Rc::clone(&guide_opened);
+                move || {
+                    opened.set(opened.get() + 1);
+                    Ok(())
+                }
+            }),
             open_practice: (!practice).then(|| -> OpenPractice {
                 let opened = Rc::clone(&practice_opened);
                 Box::new(move || {
@@ -295,6 +304,7 @@ impl Teacher {
             shown_folders,
             search_targets,
             practice_opened,
+            guide_opened,
             clipboard,
             raised,
             media,
