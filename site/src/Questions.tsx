@@ -7,9 +7,10 @@ const questions: [question: string, answer: ReactNode][] = [
   [
     "Can I use it with my class now?",
     <>
-      Not for a lesson that has to go well. Everything is tested with made-up students, but the
-      program for student PCs hasn’t been used in a real lab yet, and Roomwright hasn’t been through
-      an independent security review. Start with the practice class and one spare PC.
+      Not for a lesson that has to go well. Everything is tested with made-up students, and the
+      program for student PCs has been installed, used and removed on real Windows 11 and Windows
+      Server. But no school has used it yet, and nobody independent has reviewed how secure it is.
+      Start with the practice class and one spare PC.
     </>,
   ],
   [

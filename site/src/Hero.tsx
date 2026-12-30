@@ -40,7 +40,7 @@ export function Hero() {
         <p className="fine">
           RoomwrightSetup.exe, version {release.version}, {release.size}, for 64-bit Windows 10 and
           11 (tested on 11). It has the teacher console with a practice class of 24 made-up
-          students, and the program for student PCs. That one hasn’t been used in a real lab yet, so{" "}
+          students, and the program for student PCs. No school has used that one yet, so{" "}
           <a href="#questions-title">try it on one spare PC first</a>.
         </p>
       </div>
