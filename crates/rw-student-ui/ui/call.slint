@@ -1,0 +1,91 @@
+// A teacher would like to talk with whoever is using this PC. Nobody is heard before
+// they accept, and as long as they talk this stays where it can be seen.
+
+import { Theme } from "@rw/theme.slint";
+import { Icons } from "@rw/icons.slint";
+import { Words, Fine, Glyph, PushButton, Tone } from "@rw/controls.slint";
+
+export component CallWindow inherits Window {
+    in property <string> from;
+    // The student has accepted, and their microphone is on.
+    in property <bool> talking;
+    in property <bool> recorded;
+    out property <length> wanted-height: all.preferred-height;
+    callback accept;
+    // Says no, or hangs up.
+    callback hang-up;
+
+    property <color> marker: root.recorded ? Theme.red : root.talking ? Theme.orange : Theme.blue;
+
+    title: @tr("Roomwright");
+    icon: Icons.mark;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+    width: 400px;
+    height: all.preferred-height;
+
+    all := HorizontalLayout {
+        Rectangle {
+            border-radius: 10px;
+            border-width: 2px;
+            border-color: root.marker;
+            background: Theme.panel;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: start;
+                        Glyph {
+                            source: root.talking ? Icons.microphone : Icons.talk;
+                            size: 24px;
+                            colorize: root.marker;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 3px;
+                        Words {
+                            text: root.talking ? @tr("You are talking with {}", root.from)
+                                : @tr("{} would like to talk with you", root.from);
+                            font-weight: 700;
+                            wrap: word-wrap;
+                            accessible-role: AccessibleRole.text;
+                        }
+                        Fine {
+                            text: root.recorded ? @tr("Your microphone is on, and {} is recording what you both say.", root.from)
+                                : root.talking ? @tr("Your microphone is on. {} hears you until one of you hangs up.", root.from)
+                                : @tr("Your microphone goes on if you accept. You can hang up whenever you like.");
+                            wrap: word-wrap;
+                            accessible-role: AccessibleRole.text;
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    vertical-stretch: 0;
+                    // Hanging up is somewhere else, so that a double click on "Accept" doesn't.
+                    padding-left: 36px;
+                    alignment: root.talking ? start : end;
+                    spacing: 8px;
+                    PushButton {
+                        text: root.talking ? @tr("Hang up") : @tr("Not now");
+                        tone: root.talking ? Tone.danger : Tone.plain;
+                        clicked => { root.hang-up(); }
+                    }
+                    if !root.talking: PushButton {
+                        text: @tr("Accept");
+                        tone: Tone.primary;
+                        clicked => { root.accept(); }
+                    }
+                }
+            }
+        }
+    }
+}
