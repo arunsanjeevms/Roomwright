@@ -128,6 +128,19 @@ pub(crate) enum Order {
     Caught(Caught),
     /// This command line has come to its end, or never opened.
     TerminalEnded(SessionId, TerminalId),
+    /// Whether this PC has a camera, for a console that wants to see its student.
+    CameraFound {
+        session: SessionId,
+        camera: CameraId,
+        found: bool,
+        reply: Answering,
+    },
+    /// Why there are no pictures of the student although the camera is on, or `None`.
+    CameraTrouble {
+        session: SessionId,
+        camera: CameraId,
+        reason: Option<String>,
+    },
 }
 
 /// Sends work to a [`Desk`].
@@ -460,6 +473,20 @@ impl Desk {
                 self.caught(caught);
                 return;
             }
+            Order::CameraFound { session, camera, found, reply } => {
+                let result = self.camera_found(session, camera, found);
+                let settled = self.settle().map_err(Refusal::Failed);
+                let _ = reply.send(result.and_then(|done| settled.map(|()| done)));
+                return;
+            }
+            Order::CameraTrouble { session, camera, reason } => {
+                let Some(console) = self.attached.get_mut(&session) else { return };
+                let lens = console.lens.as_mut().filter(|lens| lens.id() == camera);
+                let Some(lens) = lens else { return };
+                lens.trouble.clone_from(&reason);
+                let event = CameraEvent::Trouble { camera, reason };
+                console.port.send_event(StudentEvent::Camera(event));
+            }
             Order::TerminalEnded(session, id) => {
                 if let Some(console) = self.attached.get_mut(&session) {
                     console.terminals.remove(&id);
@@ -514,6 +541,12 @@ impl Desk {
             Command::Talk(talk) => self.talk(session, talk),
             Command::Share(share) => self.share(session, share),
             Command::Voice(voice) => self.voice(session, voice),
+            Command::Camera(CameraCommand::Ask(options)) => {
+                self.look_for_camera(session, options, reply);
+                let _ = self.settle();
+                return;
+            }
+            Command::Camera(CameraCommand::End(camera)) => self.stop_camera(session, camera),
             Command::Run(run) if !run.is_valid() => Err(Refusal::Unsupported),
             Command::Run(RunCommand::LimitVolume(loudest)) => {
                 self.attached(session).map(|console| {
@@ -883,6 +916,100 @@ impl Desk {
             if let Some(line) = console.line.take_if(|line| line.stage != VoiceStage::Speech) {
                 let event = VoiceEvent::Ended { call: line.call, why: why.clone() };
                 console.port.send_event(StudentEvent::Voice(event));
+            }
+        }
+    }
+
+    /// Finds out whether there is a camera, before anybody is asked to switch it on.
+    fn look_for_camera(&mut self, session: SessionId, options: CameraOptions, reply: Answering) {
+        if let Err(refusal) = self.clear_lens(session).and_then(|()| self.can_agree()) {
+            let _ = reply.send(Err(refusal));
+            return;
+        }
+        if let Ok(console) = self.attached(session) {
+            console.lens = Some(Lens::new(options));
+        }
+        let (platform, door, camera) = (Arc::clone(&self.platform), self.door.clone(), options.id);
+        tokio::spawn(async move {
+            let found = spawn_blocking(move || platform.has_camera()).await.unwrap_or(false);
+            if let Some(door) = door.upgrade() {
+                let _ = door.send(Order::CameraFound { session, camera, found, reply }).await;
+            }
+        });
+    }
+
+    /// Only one teacher at a time sees the student, so that it's clear who does.
+    fn clear_lens(&mut self, session: SessionId) -> Result<(), Refusal> {
+        let viewer = &self.attached(session)?.viewer;
+        if !viewer.may_ask_for_camera {
+            let reason = "cameras weren't allowed when this PC was added";
+            return Err(Refusal::Failed(reason.into()));
+        }
+        let key = viewer.key;
+        for other in self.attached.values_mut().filter(|console| console.lens.is_some()) {
+            if other.viewer.key != key {
+                let name = &other.viewer.name;
+                return Err(Refusal::Failed(format!("{name} has asked for this camera already")));
+            }
+            other.lens = None;
+        }
+        Ok(())
+    }
+
+    fn camera_found(
+        &mut self,
+        session: SessionId,
+        camera: CameraId,
+        found: bool,
+    ) -> Result<Reply, Refusal> {
+        let lens = &mut self.attached(session)?.lens;
+        if !found {
+            lens.take_if(|lens| lens.id() == camera);
+            return Err(Refusal::Failed("this PC has no camera".into()));
+        }
+        // The teacher may have changed their mind in the meantime.
+        if let Some(lens) = lens.as_mut().filter(|lens| lens.id() == camera) {
+            lens.stage = LensStage::Asked;
+        }
+        Ok(Reply::Done)
+    }
+
+    fn stop_camera(&mut self, session: SessionId, camera: CameraId) -> Result<Reply, Refusal> {
+        let console = self.attached(session)?;
+        if let Some(lens) = console.lens.take_if(|lens| lens.id() == camera)
+            && lens.stage == LensStage::Asked
+        {
+            let from = console.viewer.name.clone();
+            self.platform.tell(&News { from, deed: Deed::WantedToSee });
+        }
+        Ok(Reply::Done)
+    }
+
+    fn switch_camera_on(&mut self) {
+        let platform = Arc::clone(&self.platform);
+        for (session, console) in &mut self.attached {
+            let lens = console.lens.as_mut().filter(|lens| lens.stage == LensStage::Asked);
+            let Some(lens) = lens else { continue };
+            let camera = lens.id();
+            let event = match lens.switch_on(*session, &platform, &console.port, self.door.clone())
+            {
+                Ok(()) => CameraEvent::On(camera),
+                Err(error) => {
+                    tracing::error!(%error, "the camera could not be switched on");
+                    console.lens = None;
+                    CameraEvent::Ended { camera, why: CameraOff::Broken(error.to_string()) }
+                }
+            };
+            console.port.send_event(StudentEvent::Camera(event));
+        }
+    }
+
+    fn end_camera(&mut self, why: &CameraOff) {
+        for console in self.attached.values_mut() {
+            // While the PC is still looking for one, the student doesn't know about it.
+            if let Some(lens) = console.lens.take_if(|lens| lens.stage != LensStage::Looking) {
+                let event = CameraEvent::Ended { camera: lens.id(), why: why.clone() };
+                console.port.send_event(StudentEvent::Camera(event));
             }
         }
     }
