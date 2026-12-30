@@ -114,6 +114,7 @@ impl PracticeClass {
         let mut enrolment = console.create_enrolment(Role::Admin, 1, vec![])?;
         // Nobody real is behind these pages, so that everything can be tried out.
         enrolment.may_note_pages = true;
+        enrolment.may_ask_for_camera = true;
         let teacher = enrolment.console_name.clone();
         let today = Timestamp::now().to_zoned_datetime(TimeZone::system()).date();
         // The PCs were switched off then.
