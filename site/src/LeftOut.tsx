@@ -9,7 +9,7 @@ const missing: [what: string, why: string][] = [
   ],
   [
     "Cameras and microphones",
-    "The console can’t switch them on. Nobody is heard before they accept a call, and once cameras arrive, students start their own.",
+    "The console can only ask. Nobody is heard before they accept a call, or seen before they switch their own camera on.",
   ],
   ["Collecting passwords", "No saved Wi-Fi keys, no mail profiles and no signing in as a student."],
   [
