@@ -10,18 +10,27 @@ use crate::StoreError;
 
 const RECORDINGS: TableDefinition<u64, &[u8]> = TableDefinition::new("recordings-1");
 
+/// What a recording is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RecordedAs {
+    Film,
+    /// A folder full of pictures instead of one file.
+    Pictures,
+    /// A conversation with the student. There is nothing to see.
+    Voices,
+}
+
 /// One recording that was made here.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecordingEntry {
-    /// The key of the PC whose screen it shows.
+    /// The key of the PC whose screen it shows, or whose user can be heard.
     pub pc: [u8; 32],
     /// What the teacher called that PC at the time.
     pub name: String,
     /// Who was signed in when it began.
     pub user: Option<String>,
     pub path: PathBuf,
-    /// It is a folder full of pictures instead of one file.
-    pub is_folder: bool,
+    pub what: RecordedAs,
     pub is_sealed: bool,
     /// In milliseconds since 1970.
     pub began: i64,
@@ -121,7 +130,7 @@ mod tests {
             name: "Amira".into(),
             user: Some("akhan".into()),
             path: r"R:\2026-12-29\Amira 10.15.03.mp4".into(),
-            is_folder: false,
+            what: RecordedAs::Film,
             is_sealed: true,
             began,
             length: None,
