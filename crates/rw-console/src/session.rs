@@ -403,6 +403,9 @@ pub(crate) async fn serve(
             Ok(ToConsole::Event(StudentEvent::Voice(event))) => {
                 shared.heard_about_voice(&key, event);
             }
+            Ok(ToConsole::Event(StudentEvent::Camera(event))) => {
+                shared.heard_about_camera(&key, event);
+            }
             Ok(ToConsole::Event(StudentEvent::Power(state))) => {
                 shared.emit(ConsoleEvent::Power { pc: key, state });
             }
@@ -437,6 +440,7 @@ pub(crate) async fn serve(
     };
     shared.left_share(&key, connection, was_current);
     shared.left_voice(&key, connection, was_current);
+    shared.left_camera(&key, connection);
     if was_current {
         shared.left_recording(&key);
         shared.stockroom.was_here(&key);
