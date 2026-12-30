@@ -26,7 +26,8 @@ use windows::{
         UI::Shell::{
             FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData,
             FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Profile, FOLDERID_ProgramData,
-            FOLDERID_Programs, FOLDERID_Videos, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+            FOLDERID_ProgramFiles, FOLDERID_Programs, FOLDERID_Videos, KF_FLAG_DEFAULT,
+            SHGetKnownFolderPath,
         },
     },
     core::{GUID, PCWSTR, w},
@@ -56,6 +57,11 @@ pub fn local_app_data() -> Result<PathBuf, WinError> {
 /// Where this user's own programs belong.
 pub fn programs() -> Result<PathBuf, WinError> {
     Ok(local_app_data()?.join("Programs"))
+}
+
+/// Where programs for everybody belong. Only administrators can change anything there.
+pub fn program_files() -> Result<PathBuf, WinError> {
+    known(&FOLDERID_ProgramFiles).doing("finding the folder for programs")
 }
 
 /// The folder that has all the others of this user in it.
@@ -224,6 +230,7 @@ mod tests {
         assert!(pictures().unwrap().is_absolute());
         assert!(local_app_data().unwrap().is_dir());
         assert!(program_data().unwrap().is_dir());
+        assert!(program_files().unwrap().is_dir());
         assert!(start_menu().unwrap().is_dir());
         for folder in [desktop(), documents(), downloads(), music(), videos()] {
             assert!(folder.unwrap().is_absolute());
