@@ -33,6 +33,7 @@ use tokio::{runtime::Handle, sync::mpsc::UnboundedReceiver};
 use crate::{
     camera::CameraWork,
     equipment::EquipmentWork,
+    events::EventsWork,
     files::{AskWhich, FileWork},
     look::Look,
     own_screen::OwnScreen,
@@ -44,6 +45,7 @@ use crate::{
     roster::Plan,
     rules::RulesWork,
     share::OnShow,
+    storage::{KeepSecret, StorageWork},
     system::SystemWork,
     talk::Talk,
     teachers::{SignedIn, TeacherWork},
@@ -186,6 +188,8 @@ pub struct Surroundings {
     pub screen: Box<dyn OwnScreen>,
     /// Keeps the key of a new password for recordings.
     pub keep_key: KeepKey,
+    /// Keeps a password for the storage, or the address that hears about events.
+    pub keep_secret: KeepSecret,
     /// Whether this PC can play H.264.
     pub plays_video: Box<dyn Fn() -> bool>,
     /// Makes itself heard when something has gone missing.
@@ -243,6 +247,8 @@ pub struct App {
     pub(crate) files: FileWork,
     pub(crate) rules: RulesWork,
     pub(crate) recording: RecordWork,
+    pub(crate) storage: StorageWork,
+    pub(crate) events: EventsWork,
     pub(crate) reports: Reports,
     pub(crate) command_lines: CommandLines,
     /// Which PCs didn't do something a moment ago, and why.
@@ -306,6 +312,8 @@ impl App {
             files: FileWork::default(),
             rules: RulesWork::default(),
             recording: RecordWork::default(),
+            storage: StorageWork::default(),
+            events: EventsWork::default(),
             reports: Reports::default(),
             command_lines: CommandLines::default(),
             failures: RefCell::default(),
@@ -357,6 +365,8 @@ impl App {
         self.connect_files();
         self.connect_rules();
         self.connect_recording();
+        self.connect_storage();
+        self.connect_events();
         self.connect_reports();
         self.connect_roster();
         self.connect_equipment();
@@ -737,6 +747,8 @@ impl App {
             ConsoleEvent::CamerasChanged => self.cameras_changed(),
             ConsoleEvent::CameraEnded { pc, why } => self.camera_ended(*pc, why.clone()),
             ConsoleEvent::RecordingChanged => self.recording_changed(),
+            ConsoleEvent::SendingChanged => self.sending_changed(),
+            ConsoleEvent::FeedChanged => self.feed_changed(),
             ConsoleEvent::UsageChanged => return self.usage_changed(),
             ConsoleEvent::Equipment { pc, lost } => self.equipment_changed(*pc, lost),
             // These come in many times a second while files are on their way.
@@ -828,6 +840,7 @@ impl App {
         }
         self.with_look(Look::tick);
         self.recordings_tick();
+        self.events_tick();
         self.voice_tick();
         self.keep_share_in_place();
     }
@@ -981,6 +994,8 @@ impl App {
             SheetKind::Recordings | SheetKind::RecordSettings => {
                 self.recording_sheet_opening(kind);
             }
+            SheetKind::Storage => self.storage_sheet_opening(),
+            SheetKind::Events => self.events_sheet_opening(),
             SheetKind::Equipment => self.equipment_sheet_opening(),
             SheetKind::System => self.system_sheet_opening(),
             SheetKind::Teachers => self.teachers_sheet_opening(),
@@ -1438,6 +1453,9 @@ fn action_in_words(name: &str) -> &str {
         "look.record.stop" => "Stopped recording the screen",
         "look.record.copy" => "Saved a copy of a recording",
         "look.record.delete" => "Deleted a recording",
+        "look.record.send" => "Sent a recording to the storage",
+        "look.record.storage" => "Changed the storage for recordings",
+        "events.change" => "Changed what other systems hear",
         "help.control.start" => "Took the mouse and keyboard",
         "help.control.end" => "Gave the mouse and keyboard back",
         "help.eyes-up" => "Eyes up",
