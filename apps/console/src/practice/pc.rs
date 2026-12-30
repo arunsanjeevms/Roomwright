@@ -8,7 +8,8 @@ use std::{
 };
 
 use rw_media::{
-    CaptureError, Grab, ScreenSource,
+    CaptureError, Frame, Grab, ScreenSource,
+    camera::{Camera, CameraError, Portrait, PortraitCamera},
     voice::{Microphone, SoundError, Speaker},
 };
 use rw_policy::apps::TrustedDirs;
@@ -18,9 +19,9 @@ use rw_proto::{
     SystemReport, TerminalSize,
 };
 use rw_student::{
-    AskAgain, CommandLine, Disk, InFront, InUse, Inventory, Machine, MachineRules, News, OpenPage,
-    OpenProgram, Platform, ProcessCost, Scene, ShellSetting, SimulatedShell, Sounds, made_up_parts,
-    made_up_report,
+    AskAgain, Cameras, CommandLine, Disk, InFront, InUse, Inventory, Machine, MachineRules, News,
+    OpenPage, OpenProgram, Platform, ProcessCost, Scene, ShellSetting, SimulatedShell, Sounds,
+    made_up_parts, made_up_report,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -36,6 +37,11 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// Overnight somebody has taken a memory module out of this one.
 const ROBBED: usize = 20;
 const STOLEN: &str = "DIMM B1";
+/// Nobody can be seen here.
+const WITHOUT_CAMERA: usize = screens::SILENT;
+/// Another program already uses this one.
+const BUSY_CAMERA: usize = 9;
+const CAMERA_SIZE: (u32, u32) = (480, 360);
 const LEAVING: &str = "the practice class is over";
 
 pub struct PracticePc {
@@ -209,6 +215,24 @@ impl Sounds for PracticePc {
     fn open_microphone(&self) -> Result<Box<dyn Microphone>, SoundError> {
         Ok(voice::microphone(&self.facts, self.seat))
     }
+}
+
+impl Cameras for PracticePc {
+    fn has_camera(&self) -> bool {
+        self.seat != WITHOUT_CAMERA
+    }
+
+    fn open_camera(&self) -> Result<Box<dyn Camera>, CameraError> {
+        if self.seat == BUSY_CAMERA {
+            return Err(CameraError::InUse);
+        }
+        let (width, height) = CAMERA_SIZE;
+        let portrait = Portrait::new(self.seat as u32, width, height);
+        Ok(Box::new(PortraitCamera::new(portrait)))
+    }
+
+    /// A student sees it, but it is in no picture of their screen.
+    fn show_camera(&self, _picture: &Frame) {}
 }
 
 impl InUse for PracticePc {
