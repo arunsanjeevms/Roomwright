@@ -1255,6 +1255,7 @@ dependencies = [
  "fiat-crypto",
  "rustc_version",
  "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -4607,6 +4608,8 @@ dependencies = [
 name = "rw-cloud"
 version = "0.2.0"
 dependencies = [
+ "aes-gcm",
+ "curve25519-dalek",
  "data-encoding",
  "getrandom 0.4.4",
  "hmac",
@@ -4625,8 +4628,10 @@ name = "rw-console"
 version = "0.2.0"
 dependencies = [
  "bytes",
+ "data-encoding",
  "getrandom 0.4.4",
  "jiff",
+ "rw-cloud",
  "rw-link",
  "rw-media",
  "rw-policy",
@@ -4635,6 +4640,7 @@ dependencies = [
  "rw-store",
  "rw-student",
  "serde",
+ "serde_json",
  "sha2",
  "tempfile",
  "thiserror 2.0.24",

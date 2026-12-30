@@ -22,3 +22,7 @@ tempfile.workspace = true
 thiserror.workspace = true
 url.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+aes-gcm = "0.11"
+curve25519-dalek = "5.1"
