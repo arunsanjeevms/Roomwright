@@ -21,8 +21,8 @@ use crate::{
     leaving::{self, Away, PcPower},
     rules_words::{DeskRules, Standing, Waiting},
     ui::{
-        DeskState, DeskView, Direction, FactView, NeedKind, NeedView, SelectionView, TapeState,
-        VoiceState,
+        CameraLook, DeskState, DeskView, Direction, FactView, NeedKind, NeedView, SelectionView,
+        TapeState, VoiceState,
     },
 };
 
@@ -115,6 +115,7 @@ struct Desk {
     moving: Option<f32>,
     tape: TapeState,
     voice: VoiceState,
+    camera: CameraLook,
     /// What has gone missing from it.
     gone: Gone,
 }
@@ -228,6 +229,7 @@ impl Room {
                     moving: None,
                     tape: TapeState::None,
                     voice: VoiceState::None,
+                    camera: CameraLook::None,
                     gone: Gone::default(),
                 },
             };
@@ -274,6 +276,13 @@ impl Room {
     pub fn set_voices(&mut self, voices: HashMap<PublicKey, VoiceState>) {
         for desk in &mut self.desks {
             desk.voice = voices.get(&desk.pc.key).copied().unwrap_or(VoiceState::None);
+        }
+    }
+
+    /// Whose cameras are on, and who has been asked.
+    pub fn set_cameras(&mut self, cameras: &HashMap<PublicKey, CameraLook>) {
+        for desk in &mut self.desks {
+            desk.camera = cameras.get(&desk.pc.key).copied().unwrap_or(CameraLook::None);
         }
     }
 
@@ -328,6 +337,8 @@ impl Room {
             | ConsoleEvent::TransferChanged
             | ConsoleEvent::VoiceChanged
             | ConsoleEvent::CallEnded { .. }
+            | ConsoleEvent::CamerasChanged
+            | ConsoleEvent::CameraEnded { .. }
             | ConsoleEvent::RecordingChanged
             | ConsoleEvent::UsageChanged
             | ConsoleEvent::SharedInput { .. }
@@ -837,6 +848,7 @@ impl Room {
         now: Timestamp,
         zone: &TimeZone,
         picture: impl Fn(&PublicKey) -> Image,
+        face: impl Fn(&PublicKey) -> Image,
     ) -> Vec<DeskView> {
         self.shown()
             .map(|desk| {
@@ -863,6 +875,8 @@ impl Room {
                     ruled: desk.standing(now).is_some_and(|rules| rules.applies()),
                     tape: desk.tape,
                     voice: desk.voice,
+                    camera: desk.camera,
+                    face: face(&desk.pc.key),
                     gone: desk.gone.badge.as_str().into(),
                     gone_short: desk.gone.small_badge.as_str().into(),
                 }
