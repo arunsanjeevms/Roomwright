@@ -22,6 +22,7 @@ defaults:
 env:
   # Another C compiler on the PC must not take part: Roomwright needs none.
   STRAY_COMPILERS: strawberry|^/c/mingw|chocolatey|llvm
+  TOOLCHAIN: stable-x86_64-pc-windows-gnu
 
 jobs:
   installer:
@@ -32,6 +33,7 @@ jobs:
       - name: Build the installer
         run: |
           export PATH="$(tr ':' '\n' <<< "$PATH" | grep -viE "$STRAY_COMPILERS" | paste -sd:)"
+          rustup toolchain install "$TOOLCHAIN" --profile minimal
           source tools/env.sh
           cargo run --locked --release --package xtask -- dist
       - run: cat dist/RoomwrightSetup.exe.sha256
@@ -52,6 +54,7 @@ jobs:
       - name: Run all tests
         run: |
           export PATH="$(tr ':' '\n' <<< "$PATH" | grep -viE "$STRAY_COMPILERS" | paste -sd:)"
+          rustup toolchain install "$TOOLCHAIN" --profile minimal
           source tools/env.sh
           cargo test --locked --workspace --no-fail-fast
 
