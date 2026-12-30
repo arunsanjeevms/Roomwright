@@ -269,6 +269,7 @@ fn open(
     handle.set_recording_keys(kept.current, kept.older);
     handle.set_sending_secret(secrets.load(SecretFor::Storage));
     handle.set_feed_secret(secrets.load(SecretFor::Events));
+    handle.set_history_secret(secrets.load(SecretFor::History));
     let class = match teacher {
         None => Some(runtime.block_on(PracticeClass::start(&handle))?),
         Some(_) => None,
