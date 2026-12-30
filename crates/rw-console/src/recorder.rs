@@ -19,13 +19,13 @@ use jiff::{Timestamp, tz::TimeZone};
 use rw_media::{H264Encoder, jpeg};
 use rw_proto::{MediaPacket, MediaPayload};
 use rw_record::{FilmFile, FilmWriter, Header, Kind, Parameters, RecordingKey, picture_name};
-use rw_store::{RecordingEntry, RecordingIndex, file_name, reserve_name};
+use rw_store::{RecordedAs, RecordingEntry, RecordingIndex, file_name, reserve_name};
 
 use crate::{RecordingFormat, recording::Room};
 
 /// Pictures that may wait for the drive. Beyond that some are left out.
 const WAITING: usize = 24;
-const TICK: Duration = Duration::from_secs(1);
+pub(crate) const TICK: Duration = Duration::from_secs(1);
 /// How long a PC may be away before its film ends. A short dropout doesn't cut it.
 const PATIENCE: Duration = Duration::from_secs(60);
 /// How long to wait after something went wrong with the drive.
@@ -780,7 +780,7 @@ mod tests {
         rig.picture(5).unwrap();
         rig.desk.finish(rig.start + SECOND * 6).unwrap();
         let entries = rig.entries();
-        assert_eq!((entries.len(), entries[0].is_folder), (2, true));
+        assert_eq!((entries.len(), entries[0].what), (2, RecordedAs::Pictures));
         assert_eq!(fs::read_dir(&first).unwrap().count(), 3);
         let names: Vec<_> = fs::read_dir(&first)
             .unwrap()
