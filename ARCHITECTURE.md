@@ -87,6 +87,10 @@ those PCs answer, with their name and port. Somebody who scans the network learn
 Somebody who overhears the question could repeat it and learn which PCs answer, but still
 couldn't connect to them.
 
+**Strangers.** A PC that is asked by a console it doesn't know says just that, once the
+handshake is complete. Without this message the console couldn't tell a PC that needs its
+enrolment file from one that is only slow.
+
 **Roles.** Viewer, Teacher and Admin. `Command::required_role` in `rw-proto` is the one
 place that says which role a command needs, and the student PC checks it. A changed
 console gains nothing.
@@ -119,13 +123,34 @@ The guard runs with the student's rights. Somebody who knows Windows well can en
 the moment until the service starts it again. The policies and the internet filter
 don't have that gap.
 
+## Servers with many people
+
+On a server for Remote Desktop, everybody has a session of their own. The service opens a
+*workplace* for each: a node like that of a PC, with its own key, port, rules, notes and
+agent. It closes when the person signs out, and its folder waits for the next time.
+
+Nobody enrols these workplaces. The server tells its consoles their keys, names and ports
+over the connection it already has with them, and a console believes it because it knows
+the server. A server can only speak for places nobody else has claimed: a key that belongs
+to another PC is ignored, and there can't be more than 250. The consoles that may see the
+server, with the same roles, may see whoever works on it.
+
+Rules for one person go into the part of the registry that belongs to their account, where
+Windows and browsers look as well and where only administrators can write. Printing and
+the internet filter exist only once for a server, so a workplace refuses them, as it does
+with shutting down.
+
+`Kind` in `rw-student` tells the three kinds of nodes apart, and
+`apps/student/src/workplaces.rs` opens and closes them.
+
 ## What is kept where
 
 | Where | What | Protection |
 |---|---|---|
 | Teacher's `%LOCALAPPDATA%\Roomwright\Console` | Settings, seating plan, log, reports, one folder for each further teacher | The Windows account. The key and all passwords for servers are sealed with DPAPI |
 | Teacher's `Videos\Roomwright`, or a folder of your choice | Recordings | Optional: ChaCha20-Poly1305 in chunks, with a key that a password opens |
-| Student PC, `%ProgramData%\Roomwright` | Key, enrolled consoles, rules, notes, log | Only administrators and the system can open it |
+| Student PC, `%ProgramData%\Roomwright` | Key, enrolled consoles, rules, notes, log. On a server also a folder for each account | Only administrators and the system can open it |
+| Student PC, `%ProgramFiles%\Roomwright` | The programs | Only administrators can change them, and the service refuses to run from anywhere else |
 
 Passwords that a PC has to check, such as the one for more time, are kept as
 PBKDF2-SHA-256 with a salt.
@@ -161,6 +186,10 @@ password for a teacher is for. **No independent review has been done yet.**
 - **Made-up outsiders:** a storage server, an SFTP and an FTPS server, a web hook and a
   PostgreSQL server that speak the real protocols.
 - **Thirty students:** `cargo xtask e2e` starts 30 student programs and measures.
+- **Real student PCs:** `cargo xtask real` installs the finished program on a PC that is
+  there for tests, holds a lesson with it, and checks that Windows is as before once it is
+  removed. GitHub Actions does that on three kinds of Windows. On a server a second person
+  signs in over Remote Desktop.
 - **The practice class** is the same code as a real class, with a made-up PC behind each
   student. Everything that would change a PC goes through the traits `Platform`, `Machine`
   and `Disk`, which have a real and a made-up version.
