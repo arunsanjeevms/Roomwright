@@ -2,7 +2,7 @@
 
 use std::{
     io,
-    path::Path,
+    path::{Path, PathBuf},
     sync::Arc,
     thread,
     time::{Duration, Instant},
@@ -16,7 +16,9 @@ use crate::{
     Secret,
     azure::Azure,
     dav::WebDav,
+    ftps::Ftps,
     s3::{S3, Signer},
+    sftp::{ServerKey, Sftp, host_and_port, known_server},
     words::{element, short},
 };
 
@@ -29,6 +31,14 @@ const STEP: Duration = Duration::from_millis(50);
 
 const GOOGLE: &str = "https://storage.googleapis.com";
 
+/// A file, and where it goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Parcel {
+    pub from: PathBuf,
+    /// The path on the other side, folder by folder.
+    pub to: Vec<String>,
+}
+
 /// A place where files can go. Whoever sends has to wait, so this belongs on a thread of
 /// its own.
 pub trait Storage: Send + Sync {
@@ -36,6 +46,17 @@ pub trait Storage: Send + Sync {
     /// there already is replaced.
     fn send(&self, file: &Path, to: &[String], watch: Watch<'_>) -> Result<(), SendError>;
     fn delete(&self, to: &[String]) -> Result<(), SendError>;
+
+    /// Sends several files. Some places are much faster at that than one by one.
+    fn send_all(&self, parcels: &[Parcel], watch: Watch<'_>) -> Result<(), SendError> {
+        let mut before = 0;
+        for Parcel { from, to } in parcels {
+            let length = std::fs::metadata(from).map_err(SendError::File)?.len();
+            self.send(from, to, &|sent| watch(before + sent))?;
+            before += length;
+        }
+        Ok(())
+    }
 
     /// Sends a small file into this folder and takes it away again.
     fn try_out(&self, folder: &[String]) -> Result<(), SendError> {
@@ -58,6 +79,13 @@ pub enum SendError {
     Refused { status: u16, words: String },
     #[error("the server's answer isn't what this kind of storage says")]
     NotUnderstood,
+    /// In the words of whoever says it.
+    #[error("{0}")]
+    Said(String),
+    #[error(
+        "\"{0}\" isn't on this PC. It comes with \"OpenSSH Client\", an optional feature of Windows"
+    )]
+    NoProgram(String),
     #[error("the file changed while it was sent")]
     Changed,
     #[error("the file can't be read: {0}")]
@@ -80,8 +108,8 @@ impl SendError {
     pub fn is_about_the_file(&self) -> bool {
         match self {
             Self::Changed | Self::File(_) | Self::Web(WebError::File(_)) => true,
-            Self::Refused { status, .. } => matches!(status, 400 | 409..=422 | 431),
-            Self::Web(_) | Self::NotUnderstood => false,
+            Self::Refused { status, .. } => matches!(status, 400 | 409 | 411..=422 | 431),
+            Self::Web(_) | Self::NotUnderstood | Self::Said(_) | Self::NoProgram(_) => false,
         }
     }
 
@@ -144,6 +172,9 @@ pub enum StorageKind {
     Google,
     Azure,
     WebDav,
+    Sftp,
+    /// FTP with encryption.
+    Ftps,
 }
 
 /// Where recordings are sent, as somebody has filled it in. The secret isn't here.
@@ -159,6 +190,12 @@ pub struct StorageSettings {
     /// The name of an account or of a key.
     pub user: String,
     pub folder: String,
+    /// For SFTP, instead of a password.
+    pub key_file: Option<PathBuf>,
+    /// By which an SFTP server is known, once somebody has confirmed it.
+    pub server_key: String,
+    /// In kilobytes per second.
+    pub fastest: Option<u32>,
 }
 
 /// What is wrong with the settings.
@@ -182,14 +219,19 @@ pub enum Problem {
     BadBucket,
     #[error("The account or key ID is missing.")]
     NoUser,
+    #[error("The name of the account can't have this in it: {0}")]
+    BadUser(char),
     #[error("The password or secret key is missing.")]
     NoSecret,
+    /// Not a mistake, but somebody has to look at the key first.
+    #[error("Nobody has confirmed yet that this is the right server.")]
+    UnknownServer,
     #[error("This isn't a shared access signature. It has the letters \"sig=\" in it.")]
     BadPermission,
-    #[error("A folder can't be called \".\" or \"..\".")]
+    #[error("A folder can't be called \".\" or \"..\", or have quotation marks in it.")]
     BadFolder,
-    #[error("Windows can't get ready for the web: {0}")]
-    Web(String),
+    #[error("Windows can't get ready to send anything: {0}")]
+    Windows(String),
 }
 
 impl StorageSettings {
@@ -231,26 +273,46 @@ impl StorageSettings {
         format!("{:?}\n{address}\n{}", self.kind, self.user)
     }
 
+    /// Where it is, short enough for people.
+    pub fn place(&self) -> String {
+        match self.kind {
+            Some(StorageKind::S3 | StorageKind::Google) => self.bucket.clone(),
+            Some(StorageKind::Azure) => {
+                let path = self.address.trim_end_matches('/');
+                path.rsplit('/').next().unwrap_or_default().to_owned()
+            }
+            _ => {
+                let host = self.address.split("://").last().unwrap_or_default();
+                host.split('/').next().unwrap_or_default().to_owned()
+            }
+        }
+    }
+
     /// The parts of the path to the folder for recordings.
     pub fn folders(&self) -> Result<Vec<String>, Problem> {
         let parts = self.folder.split(['/', '\\']).map(str::trim).filter(|part| !part.is_empty());
         let parts: Vec<_> = parts.map(str::to_owned).collect();
-        let is_odd = parts.iter().any(|part| part == "." || part == "..");
+        let has_odd = |part: &String| part.contains(|c: char| c == '"' || c.is_control());
+        let is_odd = parts.iter().any(|part| part == "." || part == ".." || has_odd(part));
         if is_odd { Err(Problem::BadFolder) } else { Ok(parts) }
     }
 }
 
-/// Gets ready to send files to the place that the settings describe.
+/// Gets ready to send files to the place that the settings describe. `asker` is a program
+/// that begins with [`answer_if_asked`](crate::answer_if_asked).
 pub fn open_storage(
     settings: &StorageSettings,
     secret: &Secret,
+    asker: &Path,
 ) -> Result<Arc<dyn Storage>, Problem> {
     let kind = settings.kind.ok_or(Problem::NoKind)?;
     settings.folders()?;
-    let web = || Web::new().map_err(|error| Problem::Web(error.to_string()));
+    let from_top = settings.folder.starts_with(['/', '\\']);
+    let fastest = settings.fastest.map(|speed| speed.max(1));
+    let web = || Web::new().map_err(|error| Problem::Windows(error.to_string()));
     let has_user = || if settings.user.is_empty() { Err(Problem::NoUser) } else { Ok(()) };
     let has_secret = || if secret.is_empty() { Err(Problem::NoSecret) } else { Ok(()) };
-    Ok(match kind {
+    let storage: Arc<dyn Storage> = match kind {
         StorageKind::S3 | StorageKind::Google => {
             let is_google = kind == StorageKind::Google;
             let server = if is_google { GOOGLE } else { &settings.address };
@@ -290,7 +352,76 @@ pub fn open_storage(
             has_secret()?;
             Arc::new(WebDav::new(web()?, root, settings.user.clone(), secret.clone()))
         }
+        StorageKind::Sftp => {
+            let (host, port) = host_and_port(&settings.address, 22)?;
+            has_user()?;
+            // It stands at the beginning, where OpenSSH would take it for an option.
+            if settings.user.starts_with('-') {
+                return Err(Problem::BadUser('-'));
+            }
+            if settings.key_file.is_none() {
+                has_secret()?;
+            }
+            let key = ServerKey::read(&settings.server_key).ok_or(Problem::UnknownServer)?;
+            let known = known_server(&key).map_err(|error| Problem::Windows(error.to_string()))?;
+            let (user, secret) = (settings.user.clone(), secret.clone());
+            let (key_file, asker) = (settings.key_file.clone(), asker.to_owned());
+            return Ok(Arc::new(Sftp {
+                host,
+                port,
+                user,
+                secret,
+                key_file,
+                known,
+                from_top,
+                fastest,
+                asker,
+            }));
+        }
+        StorageKind::Ftps => {
+            let (host, port) = host_and_port(&settings.address, 21)?;
+            has_user()?;
+            if settings.user.contains(':') {
+                return Err(Problem::BadUser(':'));
+            }
+            has_secret()?;
+            let (user, password) = (settings.user.clone(), secret.clone());
+            return Ok(Arc::new(Ftps { host, port, user, password, from_top, fastest }));
+        }
+    };
+    Ok(match fastest {
+        Some(fastest) => Arc::new(Slowed { storage, fastest }),
+        None => storage,
     })
+}
+
+/// Leaves some of the line to others. The programs for SFTP and FTP do that themselves.
+struct Slowed {
+    storage: Arc<dyn Storage>,
+    /// In kilobytes per second.
+    fastest: u32,
+}
+
+impl Storage for Slowed {
+    fn send(&self, file: &Path, to: &[String], watch: Watch<'_>) -> Result<(), SendError> {
+        let start = Instant::now();
+        let slowly = |sent: u64| {
+            let due = Duration::from_secs_f64(sent as f64 / (f64::from(self.fastest) * 1024.0));
+            loop {
+                let is_wanted = watch(sent);
+                let left = due.saturating_sub(start.elapsed());
+                if left.is_zero() || !is_wanted {
+                    return is_wanted;
+                }
+                thread::sleep(left.min(STEP));
+            }
+        };
+        self.storage.send(file, to, &slowly)
+    }
+
+    fn delete(&self, to: &[String]) -> Result<(), SendError> {
+        self.storage.delete(to)
+    }
 }
 
 /// Reads an address as people write it. Without a beginning, it gets the safe one.
@@ -348,7 +479,7 @@ mod tests {
     }
 
     fn problem(settings: &StorageSettings, secret: &str) -> Option<Problem> {
-        open_storage(settings, &Secret::new(secret)).err()
+        open_storage(settings, &Secret::new(secret), Path::new("asker.exe")).err()
     }
 
     #[test]
@@ -378,6 +509,13 @@ mod tests {
         assert_eq!(with(&|it| it.user.clear()), Some(Problem::NoUser));
         assert_eq!(with(&|it| it.folder = "a/../b".into()), Some(Problem::BadFolder));
         assert_eq!(good.folders().unwrap(), ["Roomwright", "Room 12"]);
+
+        assert_eq!(good.place(), "hill-school");
+        let dav = StorageSettings {
+            address: "https://cloud.hill.example/remote.php/dav".into(),
+            ..settings(StorageKind::WebDav)
+        };
+        assert_eq!(dav.place(), "cloud.hill.example");
 
         let google = StorageSettings { address: String::new(), ..settings(StorageKind::Google) };
         assert_eq!(problem(&google, "secret"), None);

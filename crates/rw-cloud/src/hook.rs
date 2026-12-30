@@ -38,7 +38,7 @@ impl Hook {
         }
         let text = secret.text().strip_prefix(PREFIX).unwrap_or(secret.text());
         let key = BASE64.decode(text.as_bytes()).map_err(|_| Problem::NoSecret)?;
-        let web = Web::new().map_err(|error| Problem::Web(error.to_string()))?;
+        let web = Web::new().map_err(|error| Problem::Windows(error.to_string()))?;
         Ok(Self { web, address, key: key.into() })
     }
 
