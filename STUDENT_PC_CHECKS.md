@@ -103,7 +103,20 @@ For each: begin the rule, look, end it, and look whether everything is as before
       down, take a module out and start again: the alarm names what is missing.
 - [ ] Switching a monitor off isn't taken for a theft.
 
-## 7. Several teachers and a longer run
+## 7. A Remote Desktop server
+
+Only if you have one, and while nobody else needs it.
+
+- [ ] Install Roomwright on the server and add it to the room. Whoever signs in turns up
+      within ten seconds, in the server's group and with their own screen.
+- [ ] Two people at the same time: a message, eyes up and a rule for one of them don't
+      reach the other.
+- [ ] Notes and reports have the right name for each.
+- [ ] Signing out leaves the desk where it is, as **Signed out**. Signing in again brings
+      it back with its rules.
+- [ ] **Power…** for one of them says that others may be working on the same server.
+
+## 8. Several teachers and a longer run
 
 - [ ] Install a second teacher's enrolment file. Both see the PC, and only one at a time
       has the mouse and keyboard.
