@@ -34,6 +34,8 @@ use tokio::{sync::mpsc, time::timeout};
 
 use crate::{build, root};
 
+mod long;
+
 const PATIENCE: Duration = Duration::from_secs(60);
 /// How often something short is timed.
 const ROUNDS: u64 = 21;
@@ -48,6 +50,9 @@ pub struct Options {
     /// How long to measure, in seconds.
     #[arg(long, default_value_t = 15)]
     seconds: u64,
+    /// Go on with a lesson for so many minutes, and watch what fills up.
+    #[arg(long)]
+    minutes: Option<u64>,
     /// Use the optimised programs.
     #[arg(long)]
     release: bool,
@@ -130,6 +135,8 @@ pub struct Teacher {
     pub handle: ConsoleHandle,
     events: mpsc::UnboundedReceiver<ConsoleEvent>,
     links: HashMap<PublicKey, LinkState>,
+    /// How often a connection has ended.
+    ended: usize,
     /// What each PC said about itself last.
     pub statuses: HashMap<PublicKey, StudentStatus>,
     arrived: Arc<AtomicU64>,
@@ -156,7 +163,7 @@ impl Teacher {
         let (console, events) = Console::start(config, Identity::generate()?, media).await?;
         let handle = console.handle();
         let (links, statuses) = (HashMap::new(), HashMap::new());
-        Ok(Self { console, handle, events, links, statuses, arrived, pictures })
+        Ok(Self { console, handle, events, links, ended: 0, statuses, arrived, pictures })
     }
 
     pub fn online(&self) -> Vec<PublicKey> {
@@ -177,7 +184,9 @@ impl Teacher {
             let event = event.with_context(|| format!("gave up waiting until {what}"))?;
             let event = event.context("the console stopped")?;
             if let ConsoleEvent::Link { pc, state, connection } = &event {
-                self.links.insert(*pc, *state);
+                let before = self.links.insert(*pc, *state);
+                let was_online = before == Some(LinkState::Online);
+                self.ended += usize::from(was_online && *state != LinkState::Online);
                 self.pictures.link(*pc, *connection, *state == LinkState::Online);
             }
             if let ConsoleEvent::Status { pc, status } = &event {
@@ -257,6 +266,11 @@ async fn classroom(options: &Options) -> anyhow::Result<String> {
     hold_and_talk(&mut teacher, &everyone, &mut note).await?;
     move_files(&mut teacher, &everyone, place.path(), &mut note).await?;
     recover(&mut teacher, &mut students, &program, place.path(), &mut note).await?;
+    if let Some(minutes) = options.minutes.filter(|minutes| *minutes > 0) {
+        let class = (&mut teacher, everyone.as_slice(), wall);
+        let places = (program.as_path(), place.path());
+        long::lesson(minutes, class, &mut students, places, &mut note).await?;
+    }
     refuse_strangers(place.path(), &students, &program, &mut note).await?;
 
     let since = Instant::now();
@@ -440,6 +454,7 @@ async fn move_files(
     for copy in copies {
         ensure!(std::fs::read(copy.path())? == film, "{:?} is damaged", copy.file_name());
     }
+    std::fs::remove_dir_all(&collected)?;
     let all = everyone.len() as f64 * film.len() as f64 / 1024.0 / 1024.0;
     for (what, time) in [("handed out to everyone", sent), ("collected from everyone", back)] {
         let speed = all / time.as_secs_f64();
