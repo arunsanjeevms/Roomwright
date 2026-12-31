@@ -1,12 +1,14 @@
 # Checks on a real student PC
 
-Everything in Roomwright is tested with made-up students. This list is for the parts
-that need a second PC: a real service, real screens, real rules in Windows. Until they
-have been done, the program for student PCs is marked as "still being tested".
+`cargo xtask real` installs Roomwright on a real Windows, holds a lesson and removes it
+again. GitHub's PCs do that for every release, and [TEST_REPORT.md](TEST_REPORT.md) says
+what came out. This list is for what a program can't judge, or what those PCs don't have:
+a person in front of the screen, loudspeakers, a camera, a second monitor, USB sticks,
+a printer, a power button.
 
 Use a PC that may be changed and restarted, with 64-bit Windows 10 or 11 and nobody's
-work on it. A virtual machine or Windows Sandbox does for parts 1 and 2. Tick a box
-only for what you have seen yourself, and write down what happened if it went wrong.
+work on it. Tick a box only for what you have seen yourself, and write down what happened
+if it went wrong.
 
 ## Prepare
 
