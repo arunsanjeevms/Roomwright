@@ -14,7 +14,8 @@ use windows::Win32::{
             K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
         },
         Threading::{
-            GetCurrentProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+            GetCurrentProcess, GetProcessHandleCount, GetProcessTimes, OpenProcess,
+            PROCESS_QUERY_LIMITED_INFORMATION,
         },
     },
 };
@@ -89,6 +90,23 @@ pub fn of(child: &std::process::Child) -> Result<Usage, WinError> {
     of_handle(HANDLE(child.as_raw_handle()))
 }
 
+/// How many files, connections, events and so on this program has open.
+pub fn own_handles() -> Result<u32, WinError> {
+    // SAFETY: takes no arguments, and the result needs no closing.
+    count_handles(unsafe { GetCurrentProcess() })
+}
+
+pub fn handles_of(child: &std::process::Child) -> Result<u32, WinError> {
+    count_handles(HANDLE(child.as_raw_handle()))
+}
+
+fn count_handles(process: HANDLE) -> Result<u32, WinError> {
+    let mut count = 0;
+    // SAFETY: the pointer is to a value that outlives the call.
+    unsafe { GetProcessHandleCount(process, &raw mut count) }.doing("counting handles")?;
+    Ok(count)
+}
+
 fn of_handle(process: HANDLE) -> Result<Usage, WinError> {
     look_at(process).map(|(usage, _)| usage)
 }
@@ -134,6 +152,17 @@ mod tests {
         let own_again = again.iter().find(|cost| cost.process == own.process).unwrap();
         assert!(own_again.started == own.started);
         assert!(own_again.usage.processor >= own.usage.processor);
+    }
+
+    #[test]
+    fn open_files_are_counted() {
+        let path = std::env::current_exe().unwrap();
+        let before = own_handles().unwrap();
+        let files: Vec<_> = (0..200).map(|_| std::fs::File::open(&path).unwrap()).collect();
+        let more = own_handles().unwrap();
+        drop(files);
+        // Other tests open and close files at the same time.
+        assert!(more > before + 100, "{before} before, {more} with 200 files");
     }
 
     #[test]
