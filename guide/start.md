@@ -4,8 +4,8 @@ Roomwright has two halves. The console is for the teacher. A small program on ea
 PC shows its screen to the console and does what the console asks, and it always tells the
 student about it. One installer has both.
 
-> The half for student PCs is new. Everything is tested with made-up students, but it still
-> needs testing on real PCs. Try it on one spare PC before you set up a whole room.
+> The half for student PCs is new. It has been tried on real Windows 11 and Windows Server,
+> but no school has used it yet. Try it on one spare PC before you set up a whole room.
 
 ## Install the console
 
