@@ -1,0 +1,40 @@
+# A lesson with 30 students that goes on for hours, on a PC that GitHub lends out. It looks
+# for what slowly fills up or wears out.
+name: Long lesson
+
+on:
+  push:
+    branches: ["long/**"]
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How many minutes
+        default: "300"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: long-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lesson:
+    runs-on: windows-2025
+    timeout-minutes: 355
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Hold a long lesson
+        env:
+          MINUTES: ${{ inputs.minutes || '300' }}
+        run: |
+          strays='strawberry|^/c/mingw|chocolatey|llvm'
+          export PATH="$(tr ':' '\n' <<< "$PATH" | grep -viE "$strays" | paste -sd:)"
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          source tools/env.sh
+          cargo run --locked --release --package xtask -- \
+            e2e --students 30 --release --minutes "$MINUTES" --report long.txt
+      - run: cat long.txt >> "$GITHUB_STEP_SUMMARY"
