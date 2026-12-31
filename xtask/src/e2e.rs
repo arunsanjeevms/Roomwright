@@ -16,15 +16,15 @@ use std::{
 };
 
 use anyhow::{Context, bail, ensure};
-use roomwright_console::pictures::{Pictures, Signals, WALL};
+use roomwright_console::pictures::{CLOSE_UP, Pictures, Signals, WALL};
 use rw_console::{
     Collection, Console, ConsoleConfig, ConsoleEvent, ConsoleHandle, ConsoleSettings, HandOut,
     LinkState, Pickup, Sorting, TransferState,
 };
 use rw_link::Identity;
 use rw_proto::{
-    Command, Hold, Letter, LetterKind, MessageId, MonitorChoice, PublicKey, Role, StudentStatus,
-    TalkCommand, TransferId, WallOptions,
+    Codec, Command, Hold, Letter, LetterKind, LookCommand, MessageId, MonitorChoice, PublicKey,
+    Role, StudentStatus, TalkCommand, TransferId, ViewOptions, WallOptions,
     files::{Afterwards, Folder, IfThere, Location},
 };
 use rw_store::SettingsFile;
@@ -39,6 +39,8 @@ mod long;
 const PATIENCE: Duration = Duration::from_secs(60);
 /// How often something short is timed.
 const ROUNDS: u64 = 21;
+/// The student whose screen is looked at closely.
+const CLOSE: u32 = 1;
 /// The file that everyone gets.
 const FILM: u32 = 10 * 1024 * 1024;
 
@@ -104,6 +106,9 @@ impl Student {
             .args(["--listen", &listen.to_string()])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
+        if number == CLOSE {
+            command.arg("--full-hd");
+        }
         if let Some(file) = enrolment {
             command.arg("--enrol").arg(file);
         }
@@ -263,6 +268,7 @@ async fn classroom(options: &Options) -> anyhow::Result<String> {
     note("First picture of everyone after", seconds(since.elapsed()));
 
     measure(options, &teacher, &students, &mut note).await?;
+    look_closer(options, &teacher, &students, &mut note).await?;
     hold_and_talk(&mut teacher, &everyone, &mut note).await?;
     move_files(&mut teacher, &everyone, place.path(), &mut note).await?;
     recover(&mut teacher, &mut students, &program, place.path(), &mut note).await?;
@@ -310,22 +316,90 @@ async fn measure(
     let (after, console_after) = (of_students()?, usage::own()?);
     let time = since.elapsed().as_secs_f64();
     let pictures = teacher.arrived.load(Ordering::Relaxed) - pictures;
-    let cores = std::thread::available_parallelism()?.get() as f64;
-    // As the Task Manager shows it: a share of all cores together.
-    let share = |from: Usage, to: Usage| {
-        (to.processor - from.processor).as_secs_f64() / time / cores * 100.0
-    };
-    let each = before.iter().zip(&after).map(|(from, to)| share(*from, *to));
+    let each = before.iter().zip(&after).map(|(from, to)| share(*from, *to, time));
     let average = each.sum::<f64>() / students.len() as f64;
     let largest = after.iter().map(|usage| usage.memory).max().unwrap_or_default();
     let rate = pictures as f64 / time / students.len() as f64;
     note("Measured for", format!("{time:.0} s, one picture a second wanted"));
     note("Pictures from each PC", format!("{rate:.2} a second"));
-    note("Console core: processor", format!("{:.1}% of this PC", share(console, console_after)));
+    note(
+        "Console core: processor",
+        format!("{:.1}% of this PC", share(console, console_after, time)),
+    );
     note("Console core: most memory", megabytes(worst));
     note("One student: processor", format!("{average:.2}% of this PC"));
     note("One student: most memory", megabytes(largest));
     ensure!(rate > 0.9, "pictures arrive too slowly");
+    Ok(())
+}
+
+/// How much of this PC a program needs, as the Task Manager shows it: a share of all cores
+/// together.
+pub fn share(from: Usage, to: Usage, seconds: f64) -> f64 {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from) as f64;
+    (to.processor - from.processor).as_secs_f64() / seconds / cores * 100.0
+}
+
+/// One student's full HD screen, on which three windows never stop moving, in the best
+/// quality that the console asks for. Everyone else stays on the wall meanwhile.
+async fn look_closer(
+    options: &Options,
+    teacher: &Teacher,
+    students: &[Student],
+    note: &mut impl FnMut(&str, String),
+) -> anyhow::Result<()> {
+    let name = format!("LAB-{CLOSE:02}");
+    let known = teacher.handle.settings().pcs;
+    let pc = known.iter().find(|pc| pc.name == name).context("nobody has that name")?.key;
+    let student = students.iter().find(|student| student.number == CLOSE).context("no student")?;
+    let view = ViewOptions {
+        stream: CLOSE_UP,
+        monitor: MonitorChoice::Primary,
+        max_fps: 20,
+        max_width: 1920,
+        max_height: 1080,
+        quality: 88,
+        codec: Codec::H264,
+        for_class: false,
+    };
+    let seen = || {
+        let shown = teacher.pictures.take().remove(&(pc, CLOSE_UP));
+        shown.map(|shown| (shown.count, shown.picture.map(|it| (it.width(), it.height()))))
+    };
+    let since = Instant::now();
+    teacher.handle.request(&pc, Command::Look(LookCommand::OpenView(view))).await?;
+    let size = loop {
+        ensure!(since.elapsed() < PATIENCE, "no picture came");
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        if let Some((_, Some(size))) = seen() {
+            break size;
+        }
+    };
+    ensure!(size == (1920, 1080), "it is {} × {} pixels large", size.0, size.1);
+    note("Close-up of a full HD screen: first picture after", seconds(since.elapsed()));
+    // Until it has turned into a video.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    seen();
+    let (since, console, before) = (Instant::now(), usage::own()?, usage::of(&student.process)?);
+    let (mut count, mut last, mut longest) = (0, since, Duration::ZERO);
+    while since.elapsed() < Duration::from_secs(options.seconds) {
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        if let Some((more, _)) = seen() {
+            count += more;
+            longest = longest.max(last.elapsed());
+            last = Instant::now();
+        }
+    }
+    let (time, after) = (since.elapsed().as_secs_f64(), usage::of(&student.process)?);
+    let rate = f64::from(count) / time;
+    note("Close-up: pictures", format!("{rate:.1} a second, 20 wanted"));
+    note("Close-up: longest wait for the next one", seconds(longest));
+    note("Close-up: the student", format!("{:.1}% of this PC", share(before, after, time)));
+    let console = share(console, usage::own()?, time);
+    note("Close-up: the console core", format!("{console:.1}% of this PC"));
+    teacher.handle.request(&pc, Command::Look(LookCommand::CloseView(CLOSE_UP))).await?;
+    // The programs for tests are much slower.
+    ensure!(rate >= 15.0 || cfg!(debug_assertions), "that isn't smooth");
     Ok(())
 }
 
