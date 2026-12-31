@@ -79,12 +79,9 @@ impl Stage {
         &self.0.clipboard
     }
 
-    /// Moves the clock to this long after the beginning, for windows that live
-    /// in real time. It never goes back.
-    pub fn catch_up(&self, time: Duration) {
-        let mut clock = self.0.clock.borrow_mut();
-        *clock = (*clock).max(BEGINNING + time);
-        drop(clock);
+    /// Lets time pass all at once, for windows that live in real time.
+    pub fn skip(&self, time: Duration) {
+        *self.0.clock.borrow_mut() += time;
         slint::platform::update_timers_and_animations();
     }
 

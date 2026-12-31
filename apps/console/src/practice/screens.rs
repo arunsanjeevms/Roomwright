@@ -241,8 +241,8 @@ struct Class {
 
 impl Class {
     fn live(mut self, jobs: &mpsc::Receiver<Job>) {
-        let began = Instant::now();
-        let mut next_tick = began;
+        let mut last = Instant::now();
+        let mut next_tick = last;
         loop {
             let wait = next_tick.saturating_duration_since(Instant::now());
             let job = match jobs.recv_timeout(wait) {
@@ -250,7 +250,9 @@ impl Class {
                 Ok(job) => Some(job),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
             };
-            self.stage.catch_up(began.elapsed());
+            let time = last.elapsed();
+            last += time;
+            self.stage.skip(time);
             if let Some(job) = job {
                 self.take(job);
             }
