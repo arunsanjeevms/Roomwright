@@ -1,7 +1,7 @@
 //! A console that nobody sees, used the way a teacher uses it.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     error::Error,
     fs, io,
     net::SocketAddr,
@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use jiff::{Timestamp, tz::TimeZone};
 use roomwright_console::{
     app::{App, Mailbox, Surroundings},
@@ -35,27 +35,27 @@ use rw_console::{
 use rw_link::Identity;
 use rw_media::voice::{Listener, Singer, Tone};
 use rw_proto::{PublicKey, UsageNote, Used};
-use rw_ui::offscreen::{Actor, Stage};
+use rw_ui::offscreen::{Actor, Stage, save_png};
 use slint::{
-    ComponentHandle, Global, Model, ModelRc, SharedString,
+    ComponentHandle, Global, LogicalPosition, LogicalSize, Model, ModelRc, Rgba8Pixel,
+    SharedPixelBuffer, SharedString,
     language::ColorScheme,
     platform::{Key, WindowEvent},
 };
 use tempfile::TempDir;
-use tokio::runtime::Runtime;
+use tokio::{runtime::Runtime, sync::Notify};
 
 use crate::slide::{self, MadeUpScreen};
 
-const PATIENCE: Duration = Duration::from_secs(40);
+const PATIENCE: Duration = Duration::from_secs(90);
 const SIZE: (f32, f32) = (1280.0, 800.0);
 const LOOK_SIZE: (f32, f32) = (1120.0, 760.0);
 const COMMAND_LINE_SIZE: (f32, f32) = (940.0, 620.0);
 const PLAYER_SIZE: (f32, f32) = (1040.0, 760.0);
 const REPORTS_SIZE: (f32, f32) = (1120.0, 780.0);
-/// Pictures are this much larger than on an ordinary screen, so that they stay
-/// sharp on others.
-const SCALE: f32 = 1.5;
-
+/// How often a window is drawn until nothing in there fades any more.
+const AT_LEAST: usize = 3;
+const AT_MOST: usize = 25;
 /// Somewhere without a tooltip or anything that lights up.
 const NOWHERE: (f32, f32) = (520.0, 2.0);
 /// Where the wheel turns the side panel, how far each time, and where it surely ends.
@@ -149,20 +149,28 @@ fn made_up_sound() -> Sound {
 
 pub struct Show {
     out: PathBuf,
-    began: Instant,
+    scale: f32,
+    /// Until when time has passed on the stage.
+    last: Cell<Instant>,
     stage: Stage,
     app: Rc<App>,
     console: Console,
     class: Option<PracticeClass>,
+    /// The class waits for it with its raised hand and its loose cable.
+    cue: Arc<Notify>,
     runtime: Runtime,
     documents: PathBuf,
+    /// How often a window is drawn at most until it lies still.
+    patience: Cell<usize>,
+    /// Whether there is a recording that can be watched.
+    pub recorded: Cell<bool>,
     /// The text that the teacher copied last.
     clipboard: Rc<RefCell<String>>,
     folder: TempDir,
 }
 
 impl Show {
-    pub fn open(out: &Path, with_class: bool) -> Result<Self, Box<dyn Error>> {
+    pub fn open(out: &Path, scale: f32, with_class: bool) -> Result<Self, Box<dyn Error>> {
         let folder = TempDir::new()?;
         let runtime =
             tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
@@ -184,8 +192,12 @@ impl Show {
             settings.display_name = "Ms Okonkwo".into();
             settings.school = "Hill Road School".into();
         })?;
+        let cue = Arc::new(Notify::new());
         let class = match with_class {
-            true => Some(runtime.block_on(PracticeClass::start(&handle))?),
+            true => {
+                let starting = PracticeClass::start_on_cue(&handle, Arc::clone(&cue));
+                Some(runtime.block_on(starting)?)
+            }
             false => None,
         };
         let clipboard = Rc::<RefCell<String>>::default();
@@ -222,14 +234,18 @@ impl Show {
             zone: TimeZone::system(),
         };
         let app = App::start(handle, events, pictures, mailbox, around, runtime.handle().clone())?;
-        stage.show(app.window(), SIZE.0, SIZE.1, SCALE)?;
+        stage.show(app.window(), SIZE.0, SIZE.1, scale)?;
         let show = Self {
             out: out.to_owned(),
-            began: Instant::now(),
+            scale,
+            last: Cell::new(Instant::now()),
+            patience: Cell::new(AT_MOST),
+            recorded: Cell::default(),
             stage,
             app,
             console,
             class,
+            cue,
             runtime,
             documents,
             clipboard,
@@ -246,6 +262,18 @@ impl Show {
         Ok(show)
     }
 
+    /// Priya puts a hand up, and Femi's PC loses its power.
+    pub fn let_things_happen(&self) {
+        self.cue.notify_one();
+        self.until("a hand is up and a PC is off", || {
+            let desks = self.desks();
+            let is_off =
+                |desk: &DeskView| matches!(desk.state, DeskState::Off | DeskState::Offline);
+            desks.iter().any(|desk| desk.hand) && desks.iter().any(is_off)
+        });
+        self.wait(Duration::from_millis(300));
+    }
+
     pub fn close(self) {
         let Self { app, console, class, runtime, .. } = self;
         drop(app);
@@ -257,7 +285,9 @@ impl Show {
 
     fn breathe(&self) {
         self.app.pump();
-        self.stage.catch_up(self.began.elapsed());
+        let time = self.last.get().elapsed();
+        self.last.set(self.last.get() + time);
+        self.stage.skip(time);
     }
 
     /// Lets the class go on in real time.
@@ -400,8 +430,10 @@ impl Show {
         }
         self.click("Look at this screen");
         let window = self.app.look_window().ok_or("no close-up window")?;
-        self.stage.show(&window, LOOK_SIZE.0, LOOK_SIZE.1, SCALE)?;
-        self.until("the picture arrives", || window.get_state() == DeskState::Live);
+        self.stage.show(&window, LOOK_SIZE.0, LOOK_SIZE.1, self.scale)?;
+        self.until("the picture arrives", || {
+            window.get_state() == DeskState::Live && window.get_picture().size().width > 0
+        });
         self.wait(Duration::from_millis(1_500));
         let look = Look { show: self, window };
         let done = action(&look);
@@ -414,7 +446,7 @@ impl Show {
     pub fn command_line(&self, action: impl FnOnce(&CommandLine) -> Done) -> Done {
         self.click("Command line");
         let window = self.app.command_line_windows().pop().ok_or("no command line")?;
-        self.stage.show(&window, COMMAND_LINE_SIZE.0, COMMAND_LINE_SIZE.1, SCALE)?;
+        self.stage.show(&window, COMMAND_LINE_SIZE.0, COMMAND_LINE_SIZE.1, self.scale)?;
         self.until("it is open", || !window.get_opening());
         self.wait(Duration::from_millis(300));
         let line = CommandLine { show: self, window };
@@ -509,7 +541,7 @@ impl Show {
         all.truncate(teachers);
         let sign_in = SignIn::new(profiles, all, |_, _| ())?;
         let height = sign_in.window().get_usual_height();
-        self.stage.show(sign_in.window(), 420.0, height, SCALE)?;
+        self.stage.show(sign_in.window(), 420.0, height, self.scale)?;
         action(&Door { show: self, sign_in })
     }
 
@@ -518,7 +550,7 @@ impl Show {
         self.window().invoke_open_reports();
         self.wait(Duration::from_millis(50));
         let window = self.app.reports_window().ok_or("no window for reports")?;
-        self.stage.show(&window, REPORTS_SIZE.0, REPORTS_SIZE.1, SCALE)?;
+        self.stage.show(&window, REPORTS_SIZE.0, REPORTS_SIZE.1, self.scale)?;
         // Every PC has a lot to tell when the class begins.
         self.wait(Duration::from_secs(3));
         let reports = Reports { show: self, window };
@@ -626,7 +658,7 @@ impl Show {
         self.window().invoke_play_recording(self.recording_of(name));
         self.wait(Duration::from_millis(50));
         let window = self.app.player_window().ok_or("no window for recordings")?;
-        self.stage.show(&window, PLAYER_SIZE.0, PLAYER_SIZE.1, SCALE)?;
+        self.stage.show(&window, PLAYER_SIZE.0, PLAYER_SIZE.1, self.scale)?;
         self.until("it plays", || window.get_state() == PlayerState::Ready);
         let player = Playing { show: self, window };
         let done = action(&player);
@@ -636,21 +668,133 @@ impl Show {
     }
 
     pub fn save(&self, name: &str) -> Done {
-        // Whatever moves begins to do so when it is drawn for the first time.
+        self.photograph(self.window(), name)
+    }
+
+    pub fn draw(&self) -> Done {
         self.main().picture()?;
-        self.wait(Duration::from_millis(250));
-        self.main().save(&self.out.join(format!("{name}.png")))
+        Ok(())
+    }
+
+    /// Saves what is over in a moment.
+    pub fn save_quickly(&self, name: &str) -> Done {
+        self.patience.set(1);
+        let saved = self.save(name);
+        self.patience.set(AT_MOST);
+        saved
+    }
+
+    /// Saves a picture of a window, and beside it a list of what moves in there, so that
+    /// `cargo xtask shots` doesn't take that for a mistake.
+    fn photograph(&self, window: &impl ComponentHandle, name: &str) -> Done {
+        self.photograph_with(window, name, None)
+    }
+
+    /// The same for a window with one more kind of element whose contents depend on the moment.
+    fn photograph_with(
+        &self,
+        window: &impl ComponentHandle,
+        name: &str,
+        also: Option<&str>,
+    ) -> Done {
+        let actor = self.stage.on(window);
+        let mut last = actor.picture()?;
+        // Whatever fades or slides begins to do so when it is drawn for the first time, and
+        // may start something else when it is over.
+        for drawn in 1..=self.patience.get() {
+            self.wait(Duration::from_millis(200));
+            let now = actor.picture()?;
+            let is_same = still_places(&now, self.scale, &parts_of(window, also))
+                .all(|at| last.as_slice().get(at) == now.as_slice().get(at));
+            last = now;
+            if is_same && drawn >= AT_LEAST {
+                break;
+            }
+        }
+        save_png(&self.out.join(format!("{name}.png")), &last)?;
+        let mut list: Vec<String> = Vec::new();
+        for Part { moves, at, size } in parts_of(window, also) {
+            let what = if moves { "moves" } else { "still" };
+            let line = format!("{what} {} {} {} {}", at.x, at.y, size.width, size.height);
+            // The search finds some parts more than once.
+            if !list.contains(&line) {
+                list.push(line);
+            }
+        }
+        Ok(fs::write(self.out.join(format!("{name}.txt")), list.join("\n"))?)
     }
 
     /// Photographs the strip on the shared monitor.
     pub fn save_strip(&self, name: &str) -> Done {
         let strip = self.app.strip().ok_or("no strip")?;
         // It is as wide as what it says.
-        self.stage.show(&strip, 200.0, 46.0, SCALE)?;
+        self.stage.show(&strip, 200.0, 46.0, self.scale)?;
         let width = strip.get_needed_width();
-        let strip = self.stage.show(&strip, width, 46.0, SCALE)?;
+        let strip = self.stage.show(&strip, width, 46.0, self.scale)?;
         strip.save(&self.out.join(format!("{name}.png")))
     }
+}
+
+/// A place in a window that is known to move, or to lie still in front of such a place.
+struct Part {
+    moves: bool,
+    at: LogicalPosition,
+    size: LogicalSize,
+}
+
+/// Where a window never looks the same twice: what students see, short messages, voices and
+/// how far something is. A dialog lies in front of all that and stays still. Later ones lie
+/// in front of earlier ones.
+fn parts_of(window: &impl ComponentHandle, also: Option<&str>) -> Vec<Part> {
+    let also = also.map(ToOwned::to_owned);
+    let moves = move |part: &ElementHandle| {
+        let kind = part.type_name()?;
+        match kind.as_str() {
+            "Image" | "Toast" | "Wave" | "Activity" | "Meter" => Some(true),
+            "ProgressBar" | "TransferLine" | "AnswerRow" | "Bar" | "DayChart" => Some(true),
+            // Some of them began at the same time, so their order is a matter of luck.
+            "RecordingLine" => Some(true),
+            kind if also.as_deref() == Some(kind) => Some(true),
+            _ => (part.accessible_role() == Some(AccessibleRole::Groupbox)).then_some(false),
+        }
+    };
+    let found = ElementQuery::from_root(window)
+        .match_descendants()
+        .match_predicate({
+            let moves = moves.clone();
+            move |part| moves(part).is_some()
+        })
+        .find_all();
+    let part = |part: ElementHandle| Part {
+        moves: moves(&part) == Some(true),
+        at: part.absolute_position(),
+        size: part.size(),
+    };
+    found.into_iter().map(part).collect()
+}
+
+/// Some pixels of every part that should lie still.
+fn still_places(
+    picture: &SharedPixelBuffer<Rgba8Pixel>,
+    scale: f32,
+    parts: &[Part],
+) -> impl Iterator<Item = usize> {
+    const APART: usize = 3;
+    let (width, height) = (picture.width() as usize, picture.height() as usize);
+    let columns = width.div_ceil(APART);
+    let mut is_still = vec![true; columns * height.div_ceil(APART)];
+    let place = |from: f32, long: f32, end: usize| {
+        let place = |at: f32| ((at * scale).max(0.0) as usize).div_ceil(APART);
+        place(from).min(end)..place(from + long + 1.0).min(end)
+    };
+    for part in parts {
+        for row in place(part.at.y, part.size.height, height.div_ceil(APART)) {
+            let columns = place(part.at.x, part.size.width, columns).map(|at| row * columns + at);
+            columns.for_each(|at| is_still[at] = !part.moves);
+        }
+    }
+    let still = is_still.into_iter().enumerate().filter(|(_, is_still)| *is_still);
+    still.map(move |(at, _)| at / columns * APART * width + at % columns * APART)
 }
 
 /// What the teacher has for this lesson, and how it is picked.
@@ -709,9 +853,7 @@ impl Look<'_> {
     }
 
     pub fn save(&self, name: &str) -> Done {
-        self.actor().picture()?;
-        self.show.wait(Duration::from_millis(250));
-        self.actor().save(&self.show.out.join(format!("{name}.png")))
+        self.show.photograph(&self.window, name)
     }
 }
 
@@ -762,9 +904,7 @@ impl CommandLine<'_> {
     }
 
     pub fn save(&self, name: &str) -> Done {
-        self.actor().picture()?;
-        self.show.wait(Duration::from_millis(250));
-        self.actor().save(&self.show.out.join(format!("{name}.png")))
+        self.show.photograph(&self.window, name)
     }
 }
 
@@ -796,10 +936,7 @@ impl Playing<'_> {
     }
 
     pub fn save(&self, name: &str) -> Done {
-        let actor = self.show.stage.on(&self.window);
-        actor.picture()?;
-        self.show.wait(Duration::from_millis(250));
-        actor.save(&self.show.out.join(format!("{name}.png")))
+        self.show.photograph(&self.window, name)
     }
 }
 
@@ -829,10 +966,7 @@ impl Door<'_> {
     }
 
     pub fn save(&self, name: &str) -> Done {
-        let actor = self.show.stage.on(self.window());
-        actor.picture()?;
-        self.show.wait(Duration::from_millis(400));
-        actor.save(&self.show.out.join(format!("{name}.png")))
+        self.show.photograph(self.window(), name)
     }
 }
 
@@ -855,7 +989,10 @@ impl Reports<'_> {
         window.set_period(place(window.get_periods(), period));
         window.set_words(words.into());
         window.invoke_ask();
+        // It is asked once nothing has changed for a moment.
         self.show.wait(Duration::from_millis(400));
+        self.show.breathe();
+        self.show.breathe();
         self.show.until("the report is there", || !window.get_busy());
     }
 
@@ -877,10 +1014,8 @@ impl Reports<'_> {
     }
 
     pub fn save(&self, name: &str) -> Done {
-        let actor = self.show.stage.on(&self.window);
-        actor.picture()?;
-        self.show.wait(Duration::from_millis(400));
-        actor.save(&self.show.out.join(format!("{name}.png")))
+        // Every day has another report.
+        self.show.photograph_with(&self.window, name, Some("ListView"))
     }
 }
 

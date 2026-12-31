@@ -3,7 +3,8 @@
 //! connections and what the students see are real. Only the students are made up,
 //! and nothing appears on this PC's own screen.
 //!
-//! Usage: `cargo run --example shots -- <folder> [parts of names, with commas]`
+//! Usage: `cargo run --example shots -- <folder> [parts of names, with commas] [scale]
+//! [which part of how many, such as 1/3]`
 
 mod show;
 mod slide;
@@ -67,6 +68,9 @@ const CLASS: [Scene; 39] = [
     ("teachers", teachers),
 ];
 
+/// While these are drawn, nobody has a hand up and every PC is there.
+const BEFORE_ANYTHING_HAPPENS: [&str; 6] = [ALARM, "room", "chosen", "eyes-up", "lock", "message"];
+
 /// For so long, a short message covers a part of the window.
 const TOAST: Duration = Duration::from_millis(5_200);
 
@@ -84,25 +88,37 @@ fn main() -> Done {
     let mut args = std::env::args().skip(1);
     let folder = PathBuf::from(args.next().unwrap_or_else(|| "target/shots".into()));
     let filter = args.next().unwrap_or_default();
+    // Larger than on an ordinary screen, so that they stay sharp on others.
+    let scale: f32 = args.next().map_or(Ok(1.5), |scale| scale.parse())?;
+    // Several can share the work, each with a class of its own.
+    let share = args.next().unwrap_or_else(|| "1/1".into());
+    let (part, parts) = share.split_once('/').ok_or("which part of how many?")?;
+    let (part, parts): (usize, usize) = (part.parse()?, parts.parse()?);
     let is_wanted = |name: &str| filter.split(',').any(|part| name.contains(part));
     // Every off-screen stage needs a thread of its own.
-    if is_wanted("empty") {
+    if part == 1 && is_wanted("empty") {
         let folder = folder.clone();
         let empty = std::thread::spawn(move || {
-            let show = Show::open(&folder, false).map_err(|error| error.to_string())?;
+            let show = Show::open(&folder, scale, false).map_err(|error| error.to_string())?;
             let done = show.save("empty").map_err(|error| error.to_string());
             show.close();
             done
         });
         empty.join().expect("the empty room can be drawn")?;
     }
-    let show = Show::open(&folder, true)?;
-    if !is_wanted(ALARM) {
+    let show = Show::open(&folder, scale, true)?;
+    let scenes = CLASS.iter().filter(|(name, _)| is_wanted(name));
+    let scenes: Vec<_> = scenes.skip(part.saturating_sub(1)).step_by(parts.max(1)).collect();
+    if scenes.iter().all(|(name, _)| *name != ALARM) {
         show.window().invoke_hide_alarm();
     }
-    let mut scenes = CLASS.iter().filter(|(name, _)| is_wanted(name));
-    let done = scenes.try_for_each(|(name, scene)| {
+    let mut is_quiet = true;
+    let done = scenes.into_iter().try_for_each(|(name, scene)| {
         println!("{name}");
+        if is_quiet && !BEFORE_ANYTHING_HAPPENS.contains(name) {
+            show.let_things_happen();
+            is_quiet = false;
+        }
         scene(&show)
     });
     show.close();
@@ -111,7 +127,8 @@ fn main() -> Done {
 
 /// Memory that was taken out of a PC overnight.
 fn equipment(show: &Show) -> Done {
-    // It has stopped flashing by then.
+    // It flashes for three seconds, from when it is drawn for the first time.
+    show.draw()?;
     show.wait(Duration::from_millis(3_500));
     show.save("equipment-alarm")?;
     show.click("Uma Berg");
@@ -334,7 +351,7 @@ fn cameras(show: &Show) -> Done {
     let count = |look| show.desks().iter().filter(|desk| desk.camera == look).count();
     show.click("Ask for their cameras");
     show.wait(Duration::from_millis(1_300));
-    show.save("cameras-asked")?;
+    show.save_quickly("cameras-asked")?;
     // One of them is away from the desk, and one camera is in use.
     show.until("they have answered", || count(CameraLook::Asked) == 1);
     show.until("they can all be seen", || {
@@ -602,22 +619,31 @@ fn time_limit(show: &Show) -> Done {
 }
 
 fn record(show: &Show) -> Done {
+    record_three(show, || {
+        show.save("record")?;
+        show.look_at("Dev Patel", |look| look.save("record-student"))?;
+        show.wait(Duration::from_secs(6));
+        show.with_control("2");
+        show.save("record-grid")?;
+        show.with_control("1");
+        Ok(())
+    })
+}
+
+/// Records three students, and does something in the meantime.
+fn record_three(show: &Show, meanwhile: impl FnOnce() -> Done) -> Done {
     show.click("Dev Patel");
     show.main().holding(Key::Control, |_| {
         ["Amira Khan", "Ben Otieno"].iter().for_each(|name| show.click(name));
     });
     show.click("Record");
     show.until("their screens are recorded", || show.desks().iter().any(is_recorded));
-    show.save("record")?;
-    show.look_at("Dev Patel", |look| look.save("record-student"))?;
-    show.wait(Duration::from_secs(6));
-    show.with_control("2");
-    show.save("record-grid")?;
-    show.with_control("1");
+    meanwhile()?;
     show.click("Recording 3 screens");
     show.click("Stop recording");
     show.escape();
     show.escape();
+    show.recorded.set(true);
     Ok(())
 }
 
@@ -626,6 +652,12 @@ fn is_recorded(desk: &DeskView) -> bool {
 }
 
 fn recordings(show: &Show) -> Done {
+    if !show.recorded.get() {
+        record_three(show, || {
+            show.wait(Duration::from_secs(8));
+            Ok(())
+        })?;
+    }
     // One is still being made.
     show.click("Grace Lin");
     show.click("Record");
@@ -687,7 +719,7 @@ fn storage(show: &Show) -> Done {
     show.click("Cancel");
 
     // The storage itself is a made-up one on this PC.
-    let server = show.storage(Some(60))?;
+    let server = show.storage(Some(8))?;
     server.refuse(403);
     show.dialog(SheetKind::Recordings);
     for row in 0..4 {
