@@ -27,21 +27,21 @@ use rw_policy::{
     sites::{SitePattern, SitePolicy},
 };
 use rw_proto::{
-    Blocked, Command, HelpCommand, Hold, InputEvent, KeyStep, Launch, Letter, LetterKind,
+    Blocked, Codec, Command, HelpCommand, Hold, InputEvent, KeyStep, Launch, Letter, LetterKind,
     LookCommand, MessageId, Modifiers, MonitorChoice, PointerButton, Power, PowerAction,
     PowerState, PublicKey, Reply, Role, RunCommand, ScreenState, Shell, SiteDetail, StudentStatus,
     TalkCommand, TerminalCommand, TerminalEvent, TerminalId, TerminalSize, UsageSettings,
-    WallOptions,
+    ViewOptions, WallOptions,
     files::{Afterwards, Folder, IfThere, Location},
 };
-use rw_win::accounts;
+use rw_win::{accounts, usage::CostWatcher};
 use tempfile::TempDir;
 
-use crate::e2e::{Teacher, moved};
+use crate::e2e::{Teacher, moved, share};
 
 mod server;
 
-use roomwright_console::pictures::WALL;
+use roomwright_console::pictures::{CLOSE_UP, WALL};
 use server::Guest;
 
 /// Installs, repairs and removes everything without a console.
@@ -62,6 +62,10 @@ const ALLOWED: &str = "rivers.localhost";
 const TERMINAL: TerminalId = TerminalId(1);
 /// What a teacher types for the student. Every keyboard layout lacks some of it.
 const TYPED: &str = "Grüße, 10 € für Zoë!";
+/// Writes a new line about 30 times a second, and ends by itself.
+const MOVING: &str = "-NoProfile -Command \"$end = (Get-Date).AddSeconds(20); \
+    while ((Get-Date) -lt $end) { Get-ChildItem C:\\Windows | Out-String -Stream | \
+    ForEach-Object { $_; Start-Sleep -Milliseconds 20 } }\"";
 
 #[derive(clap::Args)]
 pub struct Options {
@@ -202,7 +206,9 @@ impl Lesson<'_> {
     async fn teach(&mut self, notes: &mut Notes) {
         notes.say("somebody is signed in, and the screen is live", self.see_who_is_there().await);
         notes.say("a picture of the screen", self.desktop().await);
-        notes.say("the small picture on the desk", self.wall().await);
+        notes.say("the small picture on the desk", self.wall(500).await);
+        notes.say("what it costs while nothing happens", self.rest().await);
+        notes.say("a close-up of something that moves", self.close_up().await);
         notes.say("eyes up covers the screen", self.eyes_up().await);
         notes.say("a message is on the screen", self.message().await);
         notes.say("windows go away for the desktop", self.no_windows().await);
@@ -289,11 +295,11 @@ impl Lesson<'_> {
         Ok(format!("{} × {}, {plain:.0}% have one colour", picture.width, picture.height))
     }
 
-    async fn wall(&self) -> anyhow::Result<String> {
+    async fn wall(&self, interval_ms: u32) -> anyhow::Result<String> {
         let wall = WallOptions {
             stream: WALL,
             monitor: MonitorChoice::Primary,
-            interval_ms: 500,
+            interval_ms,
             max_width: 320,
             max_height: 200,
             quality: 60,
@@ -309,6 +315,72 @@ impl Lesson<'_> {
             ensure!(since.elapsed() < Duration::from_secs(10), "none came");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+
+    /// What the student's half needs of a PC that is on the wall, with nobody at it.
+    async fn rest(&self) -> anyhow::Result<String> {
+        self.wall(1000).await?;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let mut watcher = CostWatcher::default();
+        let mut look = || -> anyhow::Result<Vec<_>> {
+            let mut all = watcher.look()?;
+            all.retain(|cost| {
+                ["roomwright-student.exe", "roomwright-agent.exe"].contains(&&*cost.file)
+            });
+            ensure!(all.len() == 2, "{} programs run instead of two", all.len());
+            Ok(all)
+        };
+        let (since, before) = (Instant::now(), look()?);
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        let (time, after) = (since.elapsed().as_secs_f64(), look()?);
+        let (mut processor, mut memory) = (0.0, 0);
+        for now in &after {
+            let earlier = before.iter().find(|cost| cost.process == now.process);
+            let earlier = earlier.context("one of them was started again")?;
+            processor += share(earlier.usage, now.usage, time);
+            memory += now.usage.memory;
+        }
+        ensure!(processor < 3.0, "it takes {processor:.2}% of the processor");
+        Ok(format!("{processor:.2}% of the processor, {} MB", memory / 1024 / 1024))
+    }
+
+    /// Lines run through a window, and the teacher looks at them in the best quality.
+    async fn close_up(&self) -> anyhow::Result<String> {
+        let launch = Launch { what: "powershell.exe".into(), arguments: MOVING.into() };
+        self.ask(Command::Run(RunCommand::Open(launch))).await?;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let view = ViewOptions {
+            stream: CLOSE_UP,
+            monitor: MonitorChoice::Primary,
+            max_fps: 20,
+            max_width: 5760,
+            max_height: 2160,
+            quality: 88,
+            codec: Codec::H264,
+            for_class: false,
+        };
+        let open = Command::Look(LookCommand::OpenView(view));
+        self.ask(open).await?;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let key = (self.pc, CLOSE_UP);
+        self.teacher.pictures.take();
+        let (since, mut count, mut size) = (Instant::now(), 0, None);
+        while since.elapsed() < Duration::from_secs(8) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            if let Some(shown) = self.teacher.pictures.take().remove(&key) {
+                count += shown.count;
+                size = shown.picture.map(|it| (it.width(), it.height())).or(size);
+            }
+        }
+        let rate = f64::from(count) / since.elapsed().as_secs_f64();
+        let picture = self.picture("1-moving").await;
+        self.ask(Command::Look(LookCommand::CloseView(CLOSE_UP))).await?;
+        // The window goes away by itself, and the next check wants an empty screen.
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        picture?;
+        let (width, height) = size.context("no picture came")?;
+        ensure!(rate >= 10.0, "only {rate:.1} pictures a second");
+        Ok(format!("{width} × {height}, {rate:.1} pictures a second"))
     }
 
     async fn hold(&mut self, hold: Hold) -> anyhow::Result<Duration> {
