@@ -31,7 +31,11 @@ use rw_store::SettingsFile;
 use rw_student::{
     Desk, Machine, PracticeFolder, StudentAction, StudentSettings, leave_list, leave_notes,
 };
-use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
+use tokio::{
+    runtime::Handle,
+    sync::{Notify, watch},
+    task::JoinHandle,
+};
 
 use self::{
     history::{NOTED, Pupil},
@@ -96,12 +100,24 @@ pub struct PracticeClass {
 impl PracticeClass {
     /// Starts the students and gives each a seat in the console's room.
     pub async fn start(console: &ConsoleHandle) -> anyhow::Result<Self> {
-        Self::start_with_haste(console, 1).await
+        Self::begin(console, 1, None).await
+    }
+
+    /// Whatever somebody does by themselves happens on this cue, not after some seconds.
+    pub async fn start_on_cue(console: &ConsoleHandle, cue: Arc<Notify>) -> anyhow::Result<Self> {
+        Self::begin(console, 1, Some(cue)).await
     }
 
     /// Students who read and answer this many times faster than usual.
     pub async fn start_with_haste(console: &ConsoleHandle, haste: u32) -> anyhow::Result<Self> {
-        let haste = haste.max(1);
+        Self::begin(console, haste.max(1), None).await
+    }
+
+    async fn begin(
+        console: &ConsoleHandle,
+        haste: u32,
+        cue: Option<Arc<Notify>>,
+    ) -> anyhow::Result<Self> {
         let folder = PracticeFolder::new();
         let work = CLASS.iter().enumerate().map(|(index, (name, program, number, done))| Work {
             name,
@@ -189,9 +205,14 @@ impl PracticeClass {
             .map(|(pc, node, wishes)| tokio::spawn(pc.live(node, wishes, is_over.clone())))
             .collect();
         let events = tokio::spawn(async move {
-            tokio::time::sleep(HAND_UP_AFTER).await;
+            match &cue {
+                Some(cue) => cue.notified().await,
+                None => tokio::time::sleep(HAND_UP_AFTER).await,
+            }
             curious.student(StudentAction::RaiseHand(true));
-            tokio::time::sleep(UNPLUGGED_AFTER - HAND_UP_AFTER).await;
+            if cue.is_none() {
+                tokio::time::sleep(UNPLUGGED_AFTER - HAND_UP_AFTER).await;
+            }
             // Someone tripped over the cable. The PC can be woken again.
             let _ = unplugged.power(PowerAction::ShutDown, true);
         });
