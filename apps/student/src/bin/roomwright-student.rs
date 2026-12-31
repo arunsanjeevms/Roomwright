@@ -88,6 +88,9 @@ struct TryOptions {
     /// Makes up the student too, and opens no windows. Give each a number.
     #[arg(long, value_name = "NUMBER", conflicts_with_all = ["practice", "test_picture"])]
     simulate: Option<u32>,
+    /// Gives the made-up student a full HD screen.
+    #[arg(long, requires = "simulate")]
+    full_hd: bool,
 }
 
 fn main() -> ExitCode {
@@ -180,7 +183,7 @@ fn as_service() -> anyhow::Result<()> {
 }
 
 fn try_out(options: TryOptions) -> anyhow::Result<()> {
-    let TryOptions { folder, enrol: file, name, listen, practice, test_picture, simulate } =
+    let TryOptions { folder, enrol: file, name, listen, practice, test_picture, simulate, full_hd } =
         options;
     std::fs::create_dir_all(&folder)?;
     start_log(&folder);
@@ -188,7 +191,7 @@ fn try_out(options: TryOptions) -> anyhow::Result<()> {
         enrol(&folder, &file)?;
     }
     let practice = Practice { careful: practice, test_picture };
-    let seat = simulate.map_or(Seat::ThisUser(practice), Seat::MadeUp);
+    let seat = simulate.map_or(Seat::ThisUser(practice), |seed| Seat::MadeUp { seed, full_hd });
 
     // Whoever started this ends it by closing its input.
     let (send, events) = mpsc::channel();

@@ -164,6 +164,12 @@ impl SimulatedPc {
         Self { pace: None, ..Self::new(seed) }
     }
 
+    /// The same PC with a screen of another size, on which something moves as smoothly as
+    /// most monitors show it.
+    pub fn with_screen(self, width: u32, height: u32) -> Self {
+        Self { size: (width, height), pace: Some(Duration::from_millis(16)), ..self }
+    }
+
     pub fn change_status(&self, change: impl FnOnce(&mut StudentStatus)) {
         change(&mut lock(&self.status));
     }

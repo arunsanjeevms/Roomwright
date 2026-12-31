@@ -57,14 +57,18 @@ pub enum Seat {
     /// The person who started this program.
     ThisUser(Practice),
     /// Nobody: a made-up student without any windows.
-    MadeUp(u32),
+    MadeUp {
+        /// Makes this one different from others.
+        seed: u32,
+        full_hd: bool,
+    },
 }
 
 impl Seat {
     fn is_careful(self) -> bool {
         match self {
             Self::SignedInUser(practice) | Self::ThisUser(practice) => practice.careful,
-            Self::MadeUp(_) => true,
+            Self::MadeUp { .. } => true,
         }
     }
 }
@@ -108,8 +112,9 @@ impl Service {
             Ok(Staff { agent, practice })
         };
         let (Hands { desk, machine, keeper }, server) = match seat {
-            Seat::MadeUp(seed) => {
-                let pc = Arc::new(SimulatedPc::new(seed));
+            Seat::MadeUp { seed, full_hd } => {
+                let pc = SimulatedPc::new(seed);
+                let pc = Arc::new(if full_hd { pc.with_screen(1920, 1080) } else { pc });
                 let desk = Desk::start(Arc::clone(&pc) as _);
                 (Hands { desk, machine: pc, keeper: None }, None)
             }
