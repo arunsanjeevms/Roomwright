@@ -39,7 +39,7 @@ const FEW: usize = 4;
 
 #[derive(clap::Args)]
 pub struct Options {
-    /// Only windows with one of these in their names, with commas.
+    /// Only scenes and windows with one of these in their names, with commas.
     #[arg(long, default_value = "")]
     only: String,
     /// Draw everything at 100% and keep it as the approved pictures. Look at the changes
@@ -80,7 +80,7 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     let is_wanted = |name: &str| options.only.split(',').any(|part| name.contains(part));
     if options.approve {
         draw(root, &[("100", 1.0)], &options.only)?;
-        let approved = approve(root, &is_wanted)?;
+        let approved = approve(root, options.only.is_empty(), &is_wanted)?;
         println!("{approved} pictures approved after {:.0?}", began.elapsed());
         return Ok(());
     }
@@ -94,9 +94,12 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     for (name, _) in &all {
         problems.extend(compare(root, name, &is_wanted, &mut seen)?);
     }
-    for picture in pictures(&root.join(APPROVED))?.into_keys() {
-        if is_wanted(&picture) && !seen.contains(&picture) {
-            problems.push(format!("{picture} is approved, but nothing draws it"));
+    // Without some of the scenes, it isn't known who would have drawn it.
+    if options.only.is_empty() {
+        for picture in pictures(&root.join(APPROVED))?.into_keys() {
+            if !seen.contains(&picture) {
+                problems.push(format!("{picture} is approved, but nothing draws it"));
+            }
         }
     }
     problems.iter().for_each(|problem| println!("{problem}"));
@@ -170,15 +173,21 @@ fn pictures(folder: &Path) -> anyhow::Result<BTreeMap<String, PathBuf>> {
     Ok(found)
 }
 
-fn approve(root: &Path, is_wanted: &dyn Fn(&str) -> bool) -> anyhow::Result<usize> {
+/// Keeps what was drawn as the approved pictures. If everything was drawn, approved pictures
+/// that nothing draws any more go away.
+fn approve(
+    root: &Path,
+    everything: bool,
+    is_wanted: &dyn Fn(&str) -> bool,
+) -> anyhow::Result<usize> {
     let folder = root.join(APPROVED);
     fs::create_dir_all(&folder)?;
+    let drawn = pictures(&root.join(ACTUAL).join("100"))?;
     for (name, path) in pictures(&folder)? {
-        if is_wanted(&name) {
+        if everything && !drawn.contains_key(&name) {
             fs::remove_file(path)?;
         }
     }
-    let drawn = pictures(&root.join(ACTUAL).join("100"))?;
     let mut approved = 0;
     for (name, path) in drawn.iter().filter(|(name, _)| is_wanted(name)) {
         let small = Small::of(path, 1.0, None)?;
@@ -458,5 +467,25 @@ mod tests {
         assert_eq!(Small::load(&path).unwrap().dots, picture.dots);
         let found = pictures(folder.path()).unwrap();
         assert_eq!(found.keys().collect::<Vec<_>>(), ["window"]);
+    }
+
+    #[test]
+    fn approving_some_windows_keeps_the_others() {
+        let folder = tempfile::tempdir().unwrap();
+        let (root, drawn) = (folder.path(), folder.path().join(ACTUAL).join("100"));
+        let kept = root.join(APPROVED);
+        for folder in [&drawn, &kept] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        window(1.0, (40, 48)).save(&drawn.join("student-panel.png")).unwrap();
+        for old in ["student-panel", "lock-student", "room"] {
+            fs::write(kept.join(format!("{old}.png")), "old").unwrap();
+        }
+        let names = || pictures(&kept).unwrap().into_keys().collect::<Vec<_>>();
+        assert_eq!(approve(root, false, &|name| name.contains("student")).unwrap(), 1);
+        assert_eq!(names(), ["lock-student", "room", "student-panel"]);
+        assert!(Small::load(&kept.join("student-panel.png")).is_ok(), "the new one");
+        assert_eq!(approve(root, true, &|_| true).unwrap(), 1);
+        assert_eq!(names(), ["student-panel"]);
     }
 }
