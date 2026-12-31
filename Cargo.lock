@@ -7038,6 +7038,7 @@ dependencies = [
  "anyhow",
  "clap",
  "jiff",
+ "png",
  "roomwright-console",
  "roomwright-setup",
  "rw-console",

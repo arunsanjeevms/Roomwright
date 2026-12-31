@@ -3,6 +3,7 @@
 mod dist;
 mod e2e;
 mod real;
+mod shots;
 
 use std::{path::Path, process::Command as Process};
 
@@ -22,6 +23,8 @@ enum Command {
     /// Installs a student PC's half on this PC, tries it and removes it. Only for PCs
     /// that are there for tests.
     Real(real::Options),
+    /// Draws every window at 100 to 200% and compares it with its approved picture.
+    Shots(shots::Options),
     /// Builds the installer, `dist/RoomwrightSetup.exe`.
     Dist,
 }
@@ -51,6 +54,7 @@ fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::E2e(options) => e2e::run(options),
         Command::Real(options) => real::run(options),
+        Command::Shots(options) => shots::run(options),
         Command::Dist => dist::run(),
     }
 }
