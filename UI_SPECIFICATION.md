@@ -163,8 +163,22 @@ and a message that has to be read.
 
 ## Pictures of every window
 
-[The guide](guide/README.md) has a picture of every window with made-up students. These
-commands draw them again after a change:
+`cargo xtask shots` draws every window with made-up students, in light and dark colours
+and at 100, 125, 150 and 200%, and compares each with its approved picture in
+[shots/approved](shots/approved). It takes some minutes, and shows in `shots/diff` what has
+changed.
+
+- An approved picture is a quarter of the window's size: enough to see that something has
+  moved, is missing or has another colour, but not to notice a different letter.
+- One picture counts for all four scalings, because a window has to look the same at each.
+- Whatever never looks the same twice is see-through there and isn't compared: live screens,
+  short messages, voices, and how far something has come.
+
+If a window should look different from now on, look at `shots/actual/100` and run
+`cargo xtask shots --approve`. With `--only room,rules`, both do the windows with these words
+in their names only.
+
+The pictures in [the guide](guide/README.md) come from the same programs:
 
 ```bash
 tools/shots.sh target/shots                  # the console
