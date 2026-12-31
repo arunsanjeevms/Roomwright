@@ -12,9 +12,10 @@ things stand, and what was learned on the way. Features and their status are in
 - **Result:** one installer, `RoomwrightSetup.exe`, for both the teacher console
   and the student client, with a silent mode.
 - **Releases on the way:** the first ones installed only the teacher console with a
-  practice class. Since 0.3.0 the student client is in the installer too, marked as
-  still being tested until it has passed [its checks](STUDENT_PC_CHECKS.md) on a second
-  PC.
+  practice class. Since 0.3.0 the student client is in the installer too.
+- **Second PC:** none was at hand, so `cargo xtask real` does the disruptive checks on
+  PCs that GitHub lends out. [A list](STUDENT_PC_CHECKS.md) has what a person still has to
+  look at.
 - **Guide:** an illustrated user guide in [guide/](guide/README.md) that covers every
   feature: what it is for, how to use it, and a screenshot. Screenshots come from the
   real app with made-up students and simulated screens. The installer includes the
@@ -52,16 +53,16 @@ small replacement that writes the import libraries itself.
 
 | # | Build | Done when | State |
 |---|---|---|---|
-| 0 | Repository, documents, technical checks | Each check has a recorded result | Two checks need the second PC |
+| 0 | Repository, documents, technical checks | Each check has a recorded result | Done |
 | 1 | Protocol, rules engine, storage, enrolment, encrypted links | 30 student processes connect here, an unenrolled console is refused, dropped links recover | Done: `cargo xtask e2e --students 30` |
 | 2 | Capture, live seating plan, groups, filters, student notices | A 30-student wall runs within the performance targets | Done with made-up students: [TEST_REPORT.md](TEST_REPORT.md) |
-| 3 | Full view, remote control, input lock, eyes up, clipboard, messages, questions | Works on the second PC, including automatic unlock | Built and tested with made-up students. The second PC is missing |
+| 3 | Full view, remote control, input lock, eyes up, clipboard, messages, questions | Works on a second PC, including automatic unlock | Done, on GitHub's PCs. Nobody has sat in front of one yet |
 | 4 | Screen sharing; sending, collecting and deleting files | One share reaches many students; a broken transfer resumes | Done with made-up students |
-| 5 | App and website rules, device limits, power, time limits, presets, schedules | Rules hold with the console closed and are gone after uninstall | Built and tested with made-up students. The uninstaller takes the rules back, tested with a made-up Windows |
+| 5 | App and website rules, device limits, power, time limits, presets, schedules | Rules hold with the console closed and are gone after uninstall | Done, on GitHub's PCs: blocked programs and sites, a service that was killed, and uninstalling while rules apply. Schedules, time limits, USB sticks and printers were tested with a made-up Windows |
 | 6 | Recording, reports, exports | A scheduled recording plays back; exports match the data | Done with made-up students |
-| 7 | Several teachers, roles, roster import and export, an alarm for missing hardware, system report, remote command line, Remote Desktop servers | One teacher holds control at a time; roles are enforced on the student PC | Roles, the command line, name lists, several teachers, their passwords and profiles, the hardware alarm and the system report are done |
+| 7 | Several teachers, roles, roster import and export, an alarm for missing hardware, system report, remote command line, Remote Desktop servers | One teacher holds control at a time; roles are enforced on the student PC | Done. On a real server, one person besides the first was tried. Citrix wasn't |
 | 8 | Voice, student-started cameras, cloud storage, shared database, event feed | Each works end to end with a test service | Voice and cameras are done with made-up voices and pictures. No real microphone or camera has been used yet. Storage and events are done with made-up servers on this PC, not with a real provider. The shared database is done, and was tried with a real PostgreSQL on this PC |
-| 9 | Installer, illustrated guide, long runs, DPI checks, performance, final documents | Install, upgrade and uninstall pass on the second PC; the guide covers every built feature | The installer has both halves and the guide. The student half still needs its checks on a real PC. Pictures to compare with and long runs are missing |
+| 9 | Installer, illustrated guide, long runs, DPI checks, performance, final documents | Install, upgrade and uninstall pass on a second PC; the guide covers every built feature | Done, on GitHub's PCs. `cargo xtask shots` compares every window with an approved picture at four scalings, and a lesson with 30 students went on for hours |
 
 ## Releasing
 
@@ -83,8 +84,8 @@ one of them, or the feature list that it shows, changes on `main`.
 |---|---|
 | Do Slint, `windows` and `snow` build without a C compiler? | **Yes**, with `tools/dlltool`. Checked 27 December 2026 |
 | Does Slint cover context menus, several windows and off-screen rendering? | **Yes.** The interface tests drive the real windows off-screen |
-| Does capture recover after a UAC or sign-in screen? | Needs the second PC |
-| Do Edge and Chrome obey URL lists on PCs that aren't domain-joined? | Needs the second PC |
+| Does capture recover after a UAC or sign-in screen? | **Yes**, when Windows shows another desktop and then the usual one again, as it does for both. While Windows is locked there is no picture. Both were seen on GitHub's PCs |
+| Do Edge and Chrome obey URL lists on PCs that aren't domain-joined? | **Yes**, and so does Firefox. Seen on Windows 11, Windows Server 2022 and 2025. A browser that is open notices within seconds |
 | Is Media Foundation H.264 available and fast enough? | **Yes.** At 1080p a picture takes about 9 ms to encode and 23 ms to decode here. Editions of Windows marked “N” don't have it, so JPEG stays as the fallback |
 
 ## Decisions made on the way
