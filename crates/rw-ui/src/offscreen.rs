@@ -108,9 +108,10 @@ impl Stage {
         self.place(window, width, height, scale)?;
         window.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
         let actor = self.on(window);
-        // The first pass lays things out, which can change what comes next.
+        // The first pass lays things out, which can change what comes next. If the colours were
+        // changed while the window was hidden, buttons only begin to fade now.
         actor.picture()?;
-        self.wait(Duration::from_millis(50));
+        self.wait(Duration::from_millis(250));
         Ok(actor)
     }
 
