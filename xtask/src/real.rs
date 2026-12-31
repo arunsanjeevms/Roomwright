@@ -905,7 +905,13 @@ impl Browsers {
         for program in &self.programs {
             let name = program.file_stem().unwrap_or_default().to_string_lossy().into_owned();
             for (site, wanted) in [(ALLOWED, true), (BLOCKED, both)] {
-                let came = self.open(program, site)?;
+                let mut came = self.open(program, site)?;
+                // The very first start of a browser can take longer than a page may.
+                for _ in 0..2 {
+                    if wanted && !came {
+                        came = self.open(program, site)?;
+                    }
+                }
                 ensure!(came == wanted, "{name} reached {site}: {came}");
             }
             names.push(name);
