@@ -3,7 +3,7 @@
 //!
 //! Usage: `cargo run --example student-shots -- <folder> [scale]`
 
-use std::{error::Error, path::PathBuf, rc::Rc, time::Duration};
+use std::{error::Error, fs, path::PathBuf, rc::Rc, time::Duration};
 
 use jiff::{SignedDuration, Timestamp};
 use roomwright_student::{OnlyDrawn, SceneInbox, StudentWindows, ui};
@@ -17,7 +17,7 @@ use rw_student::{
     RulesShown, Scene, SharedScreen, Showing, SoundLimit, TimeLeft, VoiceHere, VoiceStage,
 };
 use rw_ui::offscreen::Stage;
-use slint::{ComponentHandle, Global, language::ColorScheme};
+use slint::{Global, language::ColorScheme};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
@@ -211,8 +211,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         let message = LetterKind::Message { keep_open: false, lock_input: false };
         let text = "Five more minutes. Save your map as Rivers and your name.";
         show(&|scene| scene.letters = vec![letter(text, message.clone())]);
-        let height = windows.letter().window().size().height as f32;
-        stage.show(windows.letter(), 480.0, height.max(210.0), scale)?.save(&file("message"))?;
+        let height = windows.letter().get_wanted_height();
+        stage.show(windows.letter(), 480.0, height, scale)?.save(&file("message"))?;
         let choices = ["Evaporation", "Condensation", "Precipitation"].map(String::from).to_vec();
         let question = LetterKind::Question { choices, several: false, own_words: true };
         show(&|scene| {
@@ -245,14 +245,20 @@ fn main() -> Result<(), Box<dyn Error>> {
             windows.update();
         };
         let draw = |name: &str| -> Result<(), Box<dyn Error>> {
-            stage.show(windows.shared(), 960.0, 640.0, scale)?.save(&file(name))
+            stage.show(windows.shared(), 960.0, 640.0, scale)?.save(&file(name))?;
+            Ok(())
         };
+        // Another scaling gives the made-up screen other edges.
+        let has_picture =
+            |name: &str| fs::write(file(name).with_extension("txt"), "moves 0 48 960 592");
         shared(true, false);
         draw("shared-waiting")?;
         shows(Showing::Picture(&screen));
         draw("shared")?;
+        has_picture("shared")?;
         shared(false, true);
         draw("shared-turn")?;
+        has_picture("shared-turn")?;
         shows(Showing::Paused(ScreenState::Protected));
         draw("shared-paused")?;
     }
