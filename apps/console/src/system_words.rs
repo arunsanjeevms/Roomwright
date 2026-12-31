@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use jiff::{Timestamp, civil::Date, tz::TimeZone};
+use jiff::{SignedDuration, Timestamp, civil::Date, tz::TimeZone};
 use rw_proto::{
     Account, Connection, ConnectionKind, Day, HardwareAddress, Membership, SystemReport, Volume,
 };
@@ -736,12 +736,20 @@ fn time_of(ms: i64, around: &Around<'_>) -> String {
     at.to_zoned_datetime(around.zone.clone()).strftime("%H:%M").to_string()
 }
 
-/// Such as "Today, 08:12" or "21 Dec 2026, 08:12".
+/// After that, the year says more than the time.
+const A_LONG_TIME: SignedDuration = SignedDuration::from_hours(300 * 24);
+
+/// Such as "Today, 08:12", "21 Dec, 08:12" or, if that is long ago, "21 Dec 2024".
 fn moment(ms: i64, around: &Around<'_>) -> String {
     let at = Timestamp::from_millisecond(ms).unwrap_or_default();
     let at = at.to_zoned_datetime(around.zone.clone());
     let is_today = at.date() == around.now.to_zoned_datetime(around.zone.clone()).date();
-    let format = if is_today { "Today, %H:%M" } else { "%-d %b %Y, %H:%M" };
+    let is_recent = around.now.duration_since(at.timestamp()) < A_LONG_TIME;
+    let format = match is_today {
+        true => "Today, %H:%M",
+        false if is_recent => "%-d %b, %H:%M",
+        false => "%-d %b %Y",
+    };
     at.strftime(format).to_string()
 }
 
@@ -752,6 +760,15 @@ mod tests {
     use super::*;
 
     const HOUR: i64 = 3_600_000;
+
+    #[test]
+    fn times_are_short_enough_for_a_column() {
+        let cards = HashMap::new();
+        let moment = |hours: i64| moment(NOW - hours * HOUR, &around(&cards));
+        assert_eq!([moment(2), moment(10)], ["Today, 07:30", "28 Dec, 23:30"]);
+        assert_eq!([moment(24 * 200), moment(24 * 400)], ["12 Jun, 09:30", "24 Nov 2025"]);
+    }
+
     /// Tuesday, 29 December 2026, 09:30 in UTC.
     const NOW: i64 = 1_798_536_600_000;
 
@@ -900,7 +917,7 @@ mod tests {
         let with = [told("LAB-01", report)];
         assert_eq!(
             texts(&view(&with, Page::Accounts, "", &around)),
-            ["amira.khan, Standard, 28 Dec 2026, 07:30", "Guest, Standard, switched off"]
+            ["amira.khan, Standard, 28 Dec, 07:30", "Guest, Standard, switched off"]
         );
         let network = texts(&view(&with, Page::Network, "", &around));
         assert_eq!(network[1], format!("10.0.4.26, LAB-07 ({card})"));
