@@ -44,18 +44,20 @@ const WINDOWS: u16 = 0x5B;
 const RETURN: u16 = 0x0D;
 /// Between the keys of a saved sequence, so that slow programs keep up.
 const KEY_GAP: Duration = Duration::from_millis(12);
-/// Between two letters, so that a program has begun with the first.
+/// Between two letters, if the program doesn't show where it writes.
 const LETTER_GAP: Duration = Duration::from_millis(20);
-/// How long a letter waits for a program that is busy with the one before.
-const PROGRAM_PATIENCE: u32 = 1_000;
+/// How long a letter waits for a program that is busy with the one before. Windows itself
+/// needs almost a second for the first space after somebody has signed in.
+const PROGRAM_PATIENCE: Duration = Duration::from_secs(3);
+/// From when a letter is there until the next one, for whatever else it sets off.
+const AFTERWARDS: Duration = Duration::from_millis(5);
 
 /// Turns a teacher's input into Windows input, and remembers what is held down.
 #[derive(Default)]
 pub struct Injector {
     keys: HashSet<u16>,
     buttons: HashSet<PointerButton>,
-    /// When the last letter was typed.
-    typed: Option<Instant>,
+    letters: Letters,
 }
 
 impl Injector {
@@ -67,17 +69,16 @@ impl Injector {
         monitors: &[MonitorInfo],
     ) -> Result<(), WinError> {
         if matches!(event, InputEvent::Text(_)) {
-            self.typed = Some(Instant::now());
+            self.letters.begin(cursor());
         }
         send(&self.plan(event, choice, monitors))
     }
 
     /// Before a letter, waits until the program in front has taken the one before. That
     /// can take a second.
-    fn get_ready(&self, event: InputEvent) {
-        if let (InputEvent::Text(_), Some(typed)) = (event, self.typed) {
-            std::thread::sleep(LETTER_GAP.saturating_sub(typed.elapsed()));
-            wait_for_program();
+    fn get_ready(&mut self, event: InputEvent) {
+        if matches!(event, InputEvent::Text(_)) {
+            self.letters.wait(cursor, PROGRAM_PATIENCE);
         }
     }
 
@@ -129,14 +130,15 @@ impl Injector {
 
 /// Plays a saved key sequence. It takes as long as its pauses.
 pub fn press_keys(steps: &[KeyStep]) -> Result<(), WinError> {
+    let mut letters = Letters::default();
     for step in steps {
         match step {
             KeyStep::Press { modifiers, key } => send(&with_modifiers(*modifiers, *key))?,
             KeyStep::Text(text) => {
                 for letter in text.chars() {
+                    letters.begin(cursor());
                     send(&type_letter(letter))?;
-                    std::thread::sleep(LETTER_GAP);
-                    wait_for_program();
+                    letters.wait(cursor, PROGRAM_PATIENCE);
                 }
             }
             KeyStep::Pause { milliseconds } => {
@@ -148,11 +150,63 @@ pub fn press_keys(steps: &[KeyStep]) -> Result<(), WinError> {
     Ok(())
 }
 
-/// Waits until the program in front has finished what it is doing.
+/// The text cursor of the program in front: whose it is, and its edges. Many programs draw
+/// their own, and Windows doesn't know about that.
+type Cursor = (isize, [i32; 4]);
+
+fn cursor() -> Option<Cursor> {
+    let mut front =
+        GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    // SAFETY: the structure knows its size and outlives the call.
+    unsafe { GetGUIThreadInfo(0, &mut front) }.ok()?;
+    let at = front.rcCaret;
+    (!front.hwndCaret.is_invalid())
+        .then_some((front.hwndCaret.0 as isize, [at.left, at.top, at.right, at.bottom]))
+}
+
+/// Types one letter after the other.
 ///
-/// Windows only remembers one letter that isn't tied to a key. If a program is so busy
-/// that several wait for it, it gets the last one again and again. The editor of Windows 11
-/// is, at the first space.
+/// Windows only remembers one letter that isn't tied to a key. If several wait for a
+/// program, it gets the last one again and again. So each letter has to wait until the one
+/// before is there, and the text cursor tells when that is. A program can seem to be ready
+/// long before: in Windows 11, letters first go to another program that suggests words.
+#[derive(Default)]
+struct Letters {
+    /// When the last one was sent, and where the text cursor was then.
+    last: Option<(Instant, Option<Cursor>)>,
+    /// A window whose text cursor stays where it is, whatever is typed.
+    unmoved: Option<isize>,
+}
+
+impl Letters {
+    /// Call it right before a letter is sent.
+    fn begin(&mut self, cursor: Option<Cursor>) {
+        self.last = Some((Instant::now(), cursor));
+    }
+
+    /// Waits until the last letter is there.
+    fn wait(&mut self, cursor: impl Fn() -> Option<Cursor>, patience: Duration) {
+        let Some((sent, before)) = self.last.take() else { return };
+        let window = before.map(|(window, _)| window);
+        if window.is_some() && window != self.unmoved {
+            while cursor() == before {
+                if sent.elapsed() > patience {
+                    self.unmoved = window;
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            return std::thread::sleep(AFTERWARDS);
+        }
+        std::thread::sleep(LETTER_GAP.saturating_sub(sent.elapsed()));
+        wait_for_program();
+        if window.is_some() && cursor() != before {
+            self.unmoved = None;
+        }
+    }
+}
+
+/// Waits until the program in front answers.
 fn wait_for_program() {
     let mut front =
         GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
@@ -169,7 +223,8 @@ fn wait_for_program() {
         // The first one may come before the letter, but the second comes after it.
         for _ in 0..2 {
             let (none, how) = ((WPARAM(0), LPARAM(0)), SMTO_ABORTIFHUNG);
-            SendMessageTimeoutW(window, WM_NULL, none.0, none.1, how, PROGRAM_PATIENCE, None);
+            let patience = PROGRAM_PATIENCE.as_millis() as u32;
+            SendMessageTimeoutW(window, WM_NULL, none.0, none.1, how, patience, None);
         }
     }
 }
@@ -197,7 +252,7 @@ impl InputQueue {
     }
 
     fn start(
-        get_ready: impl Fn(&Injector, InputEvent) + Send + 'static,
+        get_ready: impl Fn(&mut Injector, InputEvent) + Send + 'static,
         mut carry_out: impl FnMut(&mut Injector, InputEvent, MonitorChoice) + Send + 'static,
     ) -> io::Result<Self> {
         let (events, waiting) = mpsc::channel::<Waiting>();
@@ -208,7 +263,7 @@ impl InputQueue {
             for Waiting { round, event, choice } in waiting {
                 let is_wanted = || round == now.load(Ordering::Acquire);
                 if is_wanted() {
-                    get_ready(&injector, event);
+                    get_ready(&mut injector, event);
                 }
                 // That may have changed in the meantime.
                 if is_wanted() {
@@ -532,9 +587,11 @@ mod tests {
     fn whatever_waits_is_forgotten_when_all_is_let_go() {
         let (seen, sees) = mpsc::channel();
         let (go, may_go) = mpsc::channel::<()>();
+        let (waits, waiting) = mpsc::channel();
         // A program that is busy before every b.
-        let is_busy = move |_: &Injector, event| {
+        let is_busy = move |_: &mut Injector, event| {
             if event == InputEvent::Text('b') {
+                let _ = waits.send(());
                 let _ = may_go.recv();
             }
         };
@@ -544,8 +601,10 @@ mod tests {
         .unwrap();
         let add = |event| queue.add(event, MonitorChoice::Primary);
         let next = || sees.recv_timeout(Duration::from_secs(10)).unwrap();
+        let until_busy = || waiting.recv_timeout(Duration::from_secs(10)).unwrap();
         "abc".chars().for_each(|letter| add(InputEvent::Text(letter)));
         assert_eq!(next(), InputEvent::Text('a'));
+        until_busy();
         add(InputEvent::ReleaseAll);
         add(InputEvent::Text('d'));
         go.send(()).unwrap();
@@ -553,10 +612,39 @@ mod tests {
 
         "abc".chars().for_each(|letter| add(InputEvent::Text(letter)));
         assert_eq!(next(), InputEvent::Text('a'));
+        until_busy();
         drop(queue);
         go.send(()).unwrap();
         assert_eq!(next(), InputEvent::ReleaseAll, "no key stays down");
         assert!(sees.recv_timeout(Duration::from_secs(10)).is_err(), "and nothing comes later");
+    }
+
+    #[test]
+    fn a_letter_waits_until_the_text_cursor_has_moved() {
+        let (began, patience) = (Instant::now(), Duration::from_millis(400));
+        let at = |x: i32| Some((7, [x, 0, x + 1, 18]));
+        // The program needs a while for this letter.
+        let slow = || at(if began.elapsed() < Duration::from_millis(150) { 16 } else { 24 });
+        let mut letters = Letters::default();
+        letters.begin(slow());
+        letters.wait(slow, patience);
+        assert!((150..400).contains(&began.elapsed().as_millis()), "{:?}", began.elapsed());
+
+        // This one doesn't take letters at all. Only the first one waits for long.
+        let time = |letters: &mut Letters| {
+            let since = Instant::now();
+            letters.begin(at(16));
+            letters.wait(|| at(16), patience);
+            since.elapsed()
+        };
+        assert!(time(&mut letters) > patience);
+        assert_eq!(letters.unmoved, Some(7));
+        assert!(time(&mut letters) >= LETTER_GAP);
+        assert_eq!(letters.unmoved, Some(7));
+        // Now it does.
+        letters.begin(at(16));
+        letters.wait(|| at(24), patience);
+        assert_eq!(letters.unmoved, None);
     }
 
     #[test]
