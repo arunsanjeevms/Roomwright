@@ -32,8 +32,9 @@ on your own network and needs no account and no cloud service.
 
 > **Status: ready to try, not to rely on.** Everything below works with made-up
 > students, and you can see all of it in the practice class. The program for student
-> PCs is in the installer now, but it hasn't been used on real student PCs yet, and
-> nothing here has been through a security review. Try it on one spare PC first.
+> PCs has been installed, used and removed on real Windows 11 and Windows Server, but no
+> school has used it yet, and nobody independent has reviewed how secure it is. Try it on
+> one spare PC first.
 > [What works today](#what-works-today) says exactly where it is.
 
 ![The console: a seating plan with a live picture on every desk](site/src/shots/room.webp)
@@ -97,16 +98,18 @@ SHA-256 checksum, so you can compare it, or you can [build it yourself](#build-i
 | Area | State |
 |---|---|
 | Seating plan with live pictures, close-up view, groups, names, saved pictures | Tested with 30 student programs at once |
-| Mouse and keyboard help, locks, eyes up, messages, questions, raised hands | Tested with made-up students, not with a real keyboard yet |
-| Shared screens, files, programs, sound, power, rules, time limits | The same. What they change in Windows needs testing on a real student PC |
+| Mouse and keyboard help, locks, eyes up, the clipboard, messages, files, programs, the command line, recordings, notes for reports, PC reports | Also seen on real Windows 11 and Windows Server, after installing it there |
+| Rules for programs, websites, the internet | The same. Edge, Chrome and Firefox keep to them, and afterwards Windows is exactly as before |
+| Questions, raised hands, shared screens, time limits | Tested with made-up students |
+| Sound, power, USB sticks, printers, waking PCs | Tested up to what Windows is told. The real PCs had no loudspeakers, sticks or printers |
 | Voice, calls and cameras that students switch on | Tested with made-up voices and pictures, not with real devices yet |
-| Recordings, reports, lists of names, missing equipment, PC reports, the command line, several teachers | Tested with made-up students |
+| Reports, lists of names, missing equipment, several teachers | Tested with made-up students |
 | The school's own storage, events for other systems, a shared history in PostgreSQL | Tested with servers on the same PC, not with a real provider yet |
 | Installer for the console, with a practice class and the guide | Checked with the finished installer on Windows 11 |
-| Installer for student PCs, also without a window | Tested with a made-up Windows. [The checks on a real PC](STUDENT_PC_CHECKS.md) are still to come |
-| Several students on one Remote Desktop server | Planned |
+| Installer for student PCs, also without a window | Checked on Windows 11, Windows Server 2022 and 2025. [What a person still has to look at](STUDENT_PC_CHECKS.md) |
+| Several students on one Remote Desktop server | Checked with two people on Windows Server 2022 and 2025 |
 
-[FEATURE_PARITY.md](FEATURE_PARITY.md) lists every planned feature and its state.
+[FEATURE_PARITY.md](FEATURE_PARITY.md) lists every feature, its state and the tests for it.
 [EVENTS.md](EVENTS.md) is for whoever connects another system, and
 [DATABASE.md](DATABASE.md) for whoever runs the database that several consoles share.
 [ARCHITECTURE.md](ARCHITECTURE.md) explains how it is put together and what it defends
@@ -158,6 +161,8 @@ student its own folder, number, name and port.
 ```bash
 cargo test --workspace                # everything
 cargo xtask e2e --students 30         # one console and 30 student processes
+cargo xtask e2e --minutes 300         # the same, but the lesson goes on for hours
+cargo xtask shots                     # every window at four scalings, beside its approved picture
 ```
 
 Some tests are ignored unless you ask for them. Two open windows of the real
@@ -168,8 +173,11 @@ belong on a PC you can spare.
 After `cargo xtask dist`, `tools/check-setup.ps1` installs, updates, closes and
 removes the console with the finished installer, and checks that nothing is left.
 `tools/check-student.ps1` does the same for a student PC. It changes Windows, so it
-refuses to run unless you say that the PC is for tests.
-[STUDENT_PC_CHECKS.md](STUDENT_PC_CHECKS.md) lists what a person has to look at there.
+refuses to run unless you say that the PC is for tests. `cargo xtask real` goes further
+and holds a whole lesson with the installed program.
+[.github/workflows/windows.yml](.github/workflows/windows.yml) does all of that on PCs that
+GitHub lends out and throws away. [STUDENT_PC_CHECKS.md](STUDENT_PC_CHECKS.md) lists what a
+person still has to look at.
 
 The guide is checked as well. This fails if it leaves out a feature or a menu item, or
 names something that the program doesn't show:
