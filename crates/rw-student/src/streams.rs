@@ -70,13 +70,18 @@ impl Pace {
         self.changed.notify_all();
     }
 
-    /// Waits until the interval has passed since `began`.
-    fn wait(&self, began: Instant) {
+    /// Waits until the interval has passed since the last capture was due, and returns when
+    /// this one was. Windows wakes a thread up to 16 ms late. Counting from when it woke up
+    /// would turn 15 pictures a second into 13.
+    fn wait(&self, last: Instant) -> Instant {
         let mut interval = self.interval.lock().unwrap_or_else(PoisonError::into_inner);
-        while let Some(left) = interval.checked_sub(began.elapsed()).filter(|d| !d.is_zero()) {
+        while let Some(left) = interval.checked_sub(last.elapsed()).filter(|d| !d.is_zero()) {
             interval =
                 self.changed.wait_timeout(interval, left).unwrap_or_else(PoisonError::into_inner).0;
         }
+        let due = last + *interval;
+        // What took longer than that isn't caught up with.
+        if due.elapsed() < *interval { due } else { Instant::now() }
     }
 }
 
@@ -121,6 +126,7 @@ fn capture_loop(
     pace: &Pace,
 ) {
     let mut source: Option<Box<dyn ScreenSource>> = None;
+    let mut due = Instant::now();
     while !publish.is_closed() {
         let began = Instant::now();
         let grabbed = match &mut source {
@@ -145,7 +151,7 @@ fn capture_loop(
                 thread::sleep(RETRY);
             }
         }
-        pace.wait(began);
+        due = pace.wait(due);
         if is_resting {
             // Nothing that anyone has to wake up for.
             publish.send_if_modified(|shot| {
@@ -424,7 +430,8 @@ async fn stream<T: Send + 'static>(
             }
             continue;
         }
-        next = Instant::now() + gap;
+        // Waking up late doesn't put off the picture after this one.
+        next = (next + gap).max(Instant::now());
         let rested = shot.rested.saturating_sub(rested_before);
         rested_before = shot.rested;
         let content = match (shot.content, size.filter(|_| is_record)) {
@@ -491,6 +498,25 @@ mod tests {
         thread::sleep(Duration::from_millis(50));
         pace.set(Duration::from_millis(60));
         assert!(waiter.join().unwrap() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn waking_up_late_does_not_add_up() {
+        const EVERY: Duration = Duration::from_millis(20);
+        let pace = Pace::default();
+        pace.set(EVERY);
+        let twelve = || {
+            let began = Instant::now();
+            (0..12).fold(began, |due, _| pace.wait(due));
+            began.elapsed()
+        };
+        // Late each time, it would take 375 ms. A busy PC may stop for a moment, but not always.
+        let best = (0..10).map(|_| twelve()).min().unwrap();
+        assert!((EVERY * 12..Duration::from_millis(300)).contains(&best), "{best:?}");
+
+        // After a break it goes on at the same pace, without catching up.
+        let due = pace.wait(Instant::now() - Duration::from_secs(5));
+        assert!(due.elapsed() < Duration::from_secs(4));
     }
 
     #[test]
